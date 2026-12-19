@@ -1,0 +1,257 @@
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use crate::command::FfmpegPass;
+use crate::{BridgeError, JobRequest, MediaProbe, ProgressEvent};
+
+static ACTIVE_CHILD: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn child_slot() -> &'static Mutex<Option<Child>> {
+    ACTIVE_CHILD.get_or_init(|| Mutex::new(None))
+}
+
+pub fn cancel() -> bool {
+    CANCELLED.store(true, Ordering::SeqCst);
+    if let Ok(mut guard) = child_slot().lock() {
+        if let Some(child) = guard.as_mut() {
+            let _ = child.kill();
+            return true;
+        }
+    }
+    false
+}
+
+pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, BridgeError> {
+    let output = Command::new(ffmpeg_path)
+        .args(["-nostdin", "-hide_banner", "-i", input_path])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| BridgeError::new("ERR_FFMPEG_SPAWN", Some(e.to_string())))?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let size_bytes = std::fs::metadata(input_path).map(|m| m.len()).unwrap_or(0);
+
+    let mut duration_ms = 0u64;
+    let mut width = 0u32;
+    let mut height = 0u32;
+    let mut fps = 0.0f64;
+    let mut video_codec = "unknown".to_string();
+    let mut audio_codec: Option<String> = None;
+    let mut color_range: Option<String> = None;
+
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+
+        if let Some(rest) = trimmed.strip_prefix("Duration:") {
+            if let Some(time_str) = rest.split(',').next() {
+                duration_ms = parse_duration_ms(time_str.trim());
+            }
+        } else if trimmed.contains("Video:") {
+            if let Some(after_video) = trimmed.split("Video:").nth(1) {
+                let parts: Vec<&str> = after_video.split(',').map(str::trim).collect();
+                if let Some(first) = parts.first() {
+                    video_codec = first
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("unknown")
+                        .to_string();
+                }
+                for part in &parts {
+                    if width == 0 {
+                        if let Some((w, h)) = parse_resolution(part) {
+                            width = w;
+                            height = h;
+                        }
+                    }
+                    if fps == 0.0 {
+                        if let Some(fps_str) = part.strip_suffix(" fps") {
+                            if let Ok(val) = fps_str.trim().parse::<f64>() {
+                                fps = val;
+                            }
+                        }
+                    }
+                    if color_range.is_none() {
+                        if part.contains("(tv") || *part == "tv" {
+                            color_range = Some("tv".to_string());
+                        } else if part.contains("(pc") || *part == "pc" {
+                            color_range = Some("pc".to_string());
+                        }
+                    }
+                }
+            }
+        } else if trimmed.contains("Audio:") && audio_codec.is_none() {
+            if let Some(after_audio) = trimmed.split("Audio:").nth(1) {
+                audio_codec = after_audio
+                    .split(',')
+                    .next()
+                    .and_then(|s| s.split_whitespace().next())
+                    .map(String::from);
+            }
+        }
+    }
+
+    Ok(MediaProbe {
+        duration_ms,
+        width,
+        height,
+        fps,
+        video_codec,
+        audio_codec,
+        color_range,
+        size_bytes,
+    })
+}
+
+pub fn run_compression(
+    ffmpeg_path: &str,
+    passes: &[FfmpegPass],
+    request: &JobRequest,
+    on_progress: &mut impl FnMut(&ProgressEvent),
+) -> Result<String, BridgeError> {
+    CANCELLED.store(false, Ordering::SeqCst);
+    let total_ms = request.duration_ms.unwrap_or(0);
+
+    for pass in passes {
+        if CANCELLED.load(Ordering::SeqCst) {
+            return Err(BridgeError::new("STATUS_CANCELLED", None));
+        }
+
+        let mut child = Command::new(ffmpeg_path)
+            .args(&pass.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| BridgeError::new("ERR_FFMPEG_SPAWN", Some(e.to_string())))?;
+
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+
+        // Tampung stderr di thread terpisah agar buffer pipe tidak penuh
+        // dan kita tetap dapat pesan error asli kalau FFmpeg gagal.
+        let stderr_handle = std::thread::spawn(move || -> String {
+            let mut lines: Vec<String> = Vec::new();
+            if let Some(err_stream) = stderr {
+                for line in BufReader::new(err_stream).lines().map_while(Result::ok) {
+                    if lines.len() >= 25 {
+                        lines.remove(0);
+                    }
+                    lines.push(line);
+                }
+            }
+            lines.join("\n")
+        });
+
+        // Simpan child ke slot global sebelum loop baca stdout,
+        // supaya cancel() dari thread lain bisa langsung kill() tanpa deadlock.
+        if let Ok(mut guard) = child_slot().lock() {
+            *guard = Some(child);
+        }
+
+        let mut current = ProgressEvent {
+            stage: pass.stage.clone(),
+            frame: 0,
+            fps: 0.0,
+            time_ms: 0,
+            percent: 0.0,
+            speed: "0x".to_string(),
+            size_bytes: 0,
+        };
+
+        if let Some(out_stream) = stdout {
+            for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
+                if let Some((key, val)) = line.split_once('=') {
+                    match key.trim() {
+                        "frame" => current.frame = val.trim().parse().unwrap_or(current.frame),
+                        "fps" => current.fps = val.trim().parse().unwrap_or(current.fps),
+                        "total_size" => {
+                            current.size_bytes = val.trim().parse().unwrap_or(current.size_bytes)
+                        }
+                        "out_time_us" | "out_time_ms" => {
+                            if let Ok(us) = val.trim().parse::<u64>() {
+                                current.time_ms = us / 1000;
+                                if total_ms > 0 {
+                                    current.percent =
+                                        ((current.time_ms as f64 / total_ms as f64) * 100.0)
+                                            .clamp(0.0, 99.9);
+                                }
+                            }
+                        }
+                        "speed" => current.speed = val.trim().to_string(),
+                        "progress" => {
+                            if val.trim() == "end" {
+                                current.stage = "finalizing".to_string();
+                                current.percent = 100.0;
+                            }
+                            on_progress(&current);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        let status = child_slot()
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+            .and_then(|mut c| c.wait().ok());
+
+        let stderr_tail = stderr_handle.join().unwrap_or_default();
+
+        if CANCELLED.load(Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&request.output_path);
+            return Err(BridgeError::new("STATUS_CANCELLED", None));
+        }
+
+        match status {
+            Some(s) if s.success() => {}
+            Some(s) => {
+                let _ = std::fs::remove_file(&request.output_path);
+                let detail = if stderr_tail.is_empty() {
+                    format!("FFmpeg exit code: {:?}", s.code())
+                } else {
+                    format!("FFmpeg exit code: {:?}\n{}", s.code(), stderr_tail)
+                };
+                return Err(BridgeError::new("ERR_FFMPEG_FAILED", Some(detail)));
+            }
+            None => {
+                let _ = std::fs::remove_file(&request.output_path);
+                return Err(BridgeError::new(
+                    "ERR_FFMPEG_FAILED",
+                    Some("Proses FFmpeg berhenti tanpa status.".to_string()),
+                ));
+            }
+        }
+    }
+
+    Ok(request.output_path.clone())
+}
+
+fn parse_duration_ms(s: &str) -> u64 {
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 3 {
+        return 0;
+    }
+    let h: f64 = parts[0].parse().unwrap_or(0.0);
+    let m: f64 = parts[1].parse().unwrap_or(0.0);
+    let sec: f64 = parts[2].parse().unwrap_or(0.0);
+    ((h * 3600.0 + m * 60.0 + sec) * 1000.0) as u64
+}
+
+fn parse_resolution(token: &str) -> Option<(u32, u32)> {
+    let clean = token.split_whitespace().next()?;
+    let (w_str, h_str) = clean.split_once('x')?;
+    let w = w_str.parse::<u32>().ok()?;
+    let h = h_str.parse::<u32>().ok()?;
+    if w > 0 && h > 0 {
+        Some((w, h))
+    } else {
+        None
+    }
+}
