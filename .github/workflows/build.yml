@@ -64,7 +64,10 @@ jobs:
 
       - name: Build Rust Core (libcore.so)
         working-directory: rust
-        run: cargo ndk -t arm64-v8a -p "${MIN_SDK_RUST}" -o ../jniLibs build --release
+        env:
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
+          ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
+        run: cargo ndk -t arm64-v8a --platform "${MIN_SDK_RUST}" -o ../jniLibs build --release
 
       - name: Download FFmpeg Binary (libffmpeg.so)
         env:
