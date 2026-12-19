@@ -71,10 +71,9 @@ jobs:
 
       - name: Download FFmpeg Binary (libffmpeg.so)
         env:
-          FFMPEG_URL: ${{ vars.FFMPEG_RELEASE_URL }}
+          FFMPEG_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so"
         run: |
           mkdir -p jniLibs/arm64-v8a
-          test -n "$FFMPEG_URL" || { echo "FFMPEG_RELEASE_URL belum diset di GitHub Variables!"; exit 1; }
           curl -fL "$FFMPEG_URL" -o jniLibs/arm64-v8a/libffmpeg.so
           chmod 755 jniLibs/arm64-v8a/libffmpeg.so
           ls -lh jniLibs/arm64-v8a/
