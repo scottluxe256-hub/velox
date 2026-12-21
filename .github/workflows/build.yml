@@ -15,6 +15,7 @@ env:
   BUILD_TOOLS: "37.0.0"
   MIN_SDK_RUST: "29"
   GRADLE_VERSION: "9.9.4" # Default resmi AGP 9.5 adalah 9.6.0 jika perlu fallback
+  DOWNLOAD_FFMPEG: "no" # Ubah ke "yes" untuk ikut membundle libffmpeg.so (~41 MB)
 
 jobs:
   build-apk:
@@ -76,8 +77,14 @@ jobs:
           DAV1D_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so"
         run: |
           mkdir -p jniLibs/arm64-v8a
-          curl -fL "$FFMPEG_URL" -o jniLibs/arm64-v8a/libffmpeg.so
-          chmod 755 jniLibs/arm64-v8a/libffmpeg.so
+          if [ "$(echo "${DOWNLOAD_FFMPEG}" | tr '[:upper:]' '[:lower:]')" = "yes" ]; then
+            echo "DOWNLOAD_FFMPEG=yes -> Mengunduh libffmpeg.so (~41 MB)..."
+            curl -fL "$FFMPEG_URL" -o jniLibs/arm64-v8a/libffmpeg.so
+            chmod 755 jniLibs/arm64-v8a/libffmpeg.so
+          else
+            echo "DOWNLOAD_FFMPEG=${DOWNLOAD_FFMPEG} -> Skip libffmpeg.so (mode fokus frontend)."
+            rm -f jniLibs/arm64-v8a/libffmpeg.so
+          fi
           curl -fL "$DAV1D_URL" -o jniLibs/arm64-v8a/libdav1d.so
           chmod 755 jniLibs/arm64-v8a/libdav1d.so
           ls -lh jniLibs/arm64-v8a/
