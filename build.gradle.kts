@@ -103,9 +103,19 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
 
     val media3Version = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
+
+    // --- Slot patokan SDK dari Auvalys untuk tahap fitur berikutnya ---
+    // (Aktifkan setelah kunci versi rilis yang kompatibel dengan Kotlin 2.5.0 & BOM 2026.11.01)
+    // - Kyant0/Shapes (continuous rounding / squircle)
+    // - Coil (thumbnail foto/cover & frame preview hemat RAM)
+    // - kotlinx.serialization-json (komunikasi preset Kotlin <-> Rust; tambah rule proguard-rules.pro)
+    // - androidx.datastore:datastore-preferences (bahasa, preset terakhir, setelan)
+    // - androidx.lifecycle:lifecycle-viewmodel-compose (state terpisah dari UI)
 }
