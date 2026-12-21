@@ -172,6 +172,7 @@ class MainActivity : ComponentActivity() {
         } catch (t: Throwable) {
             nativeInitError = t.message ?: t::class.java.simpleName
         }
+            setContent {
 
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -323,6 +324,7 @@ class MainActivity : ComponentActivity() {
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
+                            }
                         }
                     }
                 }
@@ -336,7 +338,6 @@ class MainActivity : ComponentActivity() {
                     fontWeight = FontWeight.SemiBold
                 )
 
-                TestPresets.forEachIndexed { index, preset ->
                 val activePresets = if (isSelectedImage) ImageTestPresets else TestPresets
                 activePresets.forEachIndexed { index, preset ->
                     Row(
@@ -427,12 +428,13 @@ class MainActivity : ComponentActivity() {
                                             context = this@MainActivity,
                                             request = request
                                         ) { event ->
-                                        if (!isEncoding) return@runOnUiThread
                                             runOnUiThread {
-                                                progress = event
-                                                statusText = "Stage: ${event.stage} • ${
-                                                    String.format(Locale.US, "%.1f", event.percent)
-                                                }%"
+                                                if (isEncoding) {
+                                                    progress = event
+                                                    statusText = "Stage: ${event.stage} • ${
+                                                        String.format(Locale.US, "%.1f", event.percent)
+                                                    }%"
+                                                }
                                             }
                                         }
                                     }
