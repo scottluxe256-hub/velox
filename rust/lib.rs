@@ -48,6 +48,12 @@ pub struct JobRequest {
     pub audio_source_path: Option<String>,
     #[serde(default)]
     pub duration_ms: Option<u64>,
+    /// FPS asli dari `probeVideo` / MediaMetadataRetriever (dipakai buat setpts & timescale)
+    #[serde(default)]
+    pub source_fps: Option<f64>,
+    /// Penanda input punya channel alpha (kalau None di mode image, Rust auto-probe)
+    #[serde(default)]
+    pub input_has_alpha: Option<bool>,
     pub preset: PresetConfig,
 }
 
@@ -56,17 +62,32 @@ pub struct JobRequest {
 #[serde(default)]
 pub struct PresetConfig {
     pub name: String,
-    /// "copy" | "h264" | "h265" | "av1"
+    /// "video" | "audio" | "image"
+    pub job_mode: String,
+    /// "copy" | "h264" | "h265" | "av1" | "vp9"
     pub video_codec: String,
     pub crf: Option<u8>,
     pub encoder_preset: Option<String>,
+    /// Format pixel: "yuv420p" (default) atau "yuv420p10le"
+    pub pix_fmt: Option<String>,
+    /// Sisi pendek target (144, 240, 360, 540, 720, 1080, 1440, 2160). None = Asli
+    pub short_side: Option<u32>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Target FPS (misal 24, 30, 60, 120). None / 0 = ikut FPS asli
     pub target_fps: Option<u32>,
     pub use_minterpolate: bool,
+    /// Rapihin micro-jitter VFR pakai setpts=N/(FPS*TB) + -fps_mode cfr
+    pub fix_cfr_setpts: bool,
     pub color_bt709: bool,
     /// "keep" | "tv" | "pc"
     pub color_range: String,
+
+    /// Toggle parameter lanjutan encoder (x265-params, dll.)
+    pub params_enabled: bool,
+    /// "signature" | "balanced" | "fast" | "screen" | "archive" | "anime" | "cinematic" | "game" | "custom"
+    pub tune_profile: Option<String>,
+    pub custom_params: Option<String>,
 
     /// "copy" | "encode" | "replace" | "mute"
     pub audio_mode: String,
@@ -76,8 +97,32 @@ pub struct PresetConfig {
     pub sample_rate: Option<u32>,
     pub use_soxr: bool,
     pub enable_eq: bool,
+    pub audio_vbr_mode: Option<String>,
+    pub audio_tune_profile: Option<String>,
+    pub audio_custom_params: Option<String>,
+    /// Default false biar `apad` nggak nambah durasi hening sembarangan
+    pub pad_audio_to_video: bool,
     pub two_pass: bool,
-
+    /// "avif" | "webp" | "jpg" | "png"
+    pub image_codec: String,
+    /// Skala kualitas universal UI 0..=100 (None = default codec / preset)
+    pub image_quality: Option<u8>,
+    /// Override effort mentah: AVIF cpu-used (0..=8), WebP/PNG compression_level
+    pub image_effort: Option<u8>,
+    /// "lanczos" | "bicubic" | "bilinear" | "neighbor" | "area" | "spline"
+    pub image_scale_algo: Option<String>,
+    /// Bit depth khusus AVIF: Some(8) | Some(10)
+    pub image_bit_depth: Option<u8>,
+    /// "420" | "422" | "444"
+    pub image_chroma: Option<String>,
+    pub image_lossless: bool,
+    pub image_keep_alpha: bool,
+    /// Warna latar saat alpha dibuang / konversi ke JPG (misal "#FFFFFF")
+    pub image_bg_color: Option<String>,
+    pub image_params_enabled: bool,
+    /// "signature" | "balanced" | "fast" | "archive" | "lossless" | "screen" | "anime" | "photo" | "custom"
+    pub image_tune_profile: Option<String>,
+    pub image_custom_params: Option<String>,
     pub strip_metadata: bool,
     pub title: Option<String>,
 }
@@ -86,22 +131,45 @@ impl Default for PresetConfig {
     fn default() -> Self {
         Self {
             name: "Default H.265".to_string(),
+            job_mode: "video".to_string(),
             video_codec: "h265".to_string(),
             crf: Some(25),
-            encoder_preset: Some("slow".to_string()),
+            encoder_preset: Some("medium".to_string()),
+            pix_fmt: Some("yuv420p".to_string()),
+            short_side: None,
             width: None,
             height: None,
             target_fps: None,
             use_minterpolate: false,
+            fix_cfr_setpts: false,
             color_bt709: true,
             color_range: "tv".to_string(),
+            params_enabled: false,
+            tune_profile: Some("signature".to_string()),
+            custom_params: None,
             audio_mode: "encode".to_string(),
             audio_codec: "libfdk_aac".to_string(),
             audio_bitrate_kbps: Some(128),
             sample_rate: Some(48000),
             use_soxr: true,
             enable_eq: false,
+            audio_vbr_mode: None,
+            audio_tune_profile: Some("signature".to_string()),
+            audio_custom_params: None,
+            pad_audio_to_video: false,
             two_pass: false,
+            image_codec: "webp".to_string(),
+            image_quality: None,
+            image_effort: None,
+            image_scale_algo: Some("lanczos".to_string()),
+            image_bit_depth: None,
+            image_chroma: None,
+            image_lossless: false,
+            image_keep_alpha: true,
+            image_bg_color: Some("#FFFFFF".to_string()),
+            image_params_enabled: false,
+            image_tune_profile: Some("signature".to_string()),
+            image_custom_params: None,
             strip_metadata: true,
             title: None,
         }
@@ -121,6 +189,7 @@ pub struct MediaProbe {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color_range: Option<String>,
     pub size_bytes: u64,
+    pub has_alpha: bool,
 }
 
 /// Payload progress real-time yang dikirim ke `ProgressListener.onProgress`.
@@ -174,20 +243,20 @@ fn response_err(err: &BridgeError) -> String {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_scott_velox_RustBridge_initLogger(
+pub extern "system" fn Java_com_scott_aeroshi_RustBridge_initLogger(
     _env: JNIEnv,
     _this: JObject,
 ) {
     android_logger::init_once(
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Debug)
-            .with_tag("VeloxCore"),
+            .with_tag("AeroshiCore"),
     );
-    log::info!("Velox native core initialized");
+    log::info!("Aeroshi native core initialized");
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_scott_velox_RustBridge_probeVideo(
+pub extern "system" fn Java_com_scott_aeroshi_RustBridge_probeVideo(
     mut env: JNIEnv,
     _this: JObject,
     ffmpeg_path_j: JString,
@@ -219,7 +288,7 @@ pub extern "system" fn Java_com_scott_velox_RustBridge_probeVideo(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_scott_velox_RustBridge_startCompression(
+pub extern "system" fn Java_com_scott_aeroshi_RustBridge_startCompression(
     mut env: JNIEnv,
     _this: JObject,
     config_json_j: JString,
@@ -247,13 +316,23 @@ pub extern "system" fn Java_com_scott_velox_RustBridge_startCompression(
         Ok((request, ffmpeg_path))
     })();
 
-    let (request, ffmpeg_path) = match parsed {
+    let (mut request, ffmpeg_path) = match parsed {
         Ok(val) => val,
         Err(err) => {
             log::error!("startCompression rejected: {} ({:?})", err.code, err.detail);
             return to_jstring(&env, response_err(&err));
         }
     };
+
+    if matches!(
+        request.preset.job_mode.trim().to_ascii_lowercase().as_str(),
+        "image" | "photo" | "foto"
+    ) && request.input_has_alpha.is_none()
+    {
+        if let Ok(probe) = runner::probe_video(&ffmpeg_path, &request.input_path) {
+            request.input_has_alpha = Some(probe.has_alpha);
+        }
+    }
 
     let passes = match command::build_passes(&request) {
         Ok(p) => p,
@@ -277,8 +356,6 @@ pub extern "system" fn Java_com_scott_velox_RustBridge_startCompression(
                     "(Ljava/lang/String;)V",
                     &[JValue::Object(&obj)],
                 );
-                // Cegah exception nyangkut di JVM & cegah local ref table overflow
-                // saat proses render panjang mengirim ratusan update progress.
                 if env.exception_check().unwrap_or(false) {
                     let _ = env.exception_clear();
                 }
@@ -302,7 +379,7 @@ pub extern "system" fn Java_com_scott_velox_RustBridge_startCompression(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_scott_velox_RustBridge_cancelCompression(
+pub extern "system" fn Java_com_scott_aeroshi_RustBridge_cancelCompression(
     _env: JNIEnv,
     _this: JObject,
 ) -> jboolean {

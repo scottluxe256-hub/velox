@@ -1,4 +1,4 @@
-package com.scott.velox
+package com.scott.aeroshi
 
 import android.content.ContentValues
 import android.content.Context
@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -115,13 +116,56 @@ private val TestPresets = listOf(
     )
 )
 
+private val ImageTestPresets = listOf(
+    PresetConfig(
+        name = "1. AVIF (libaom-av1 Signature)",
+        jobMode = "image",
+        imageCodec = "avif",
+        imageParamsEnabled = true,
+        imageTuneProfile = "signature",
+        imageKeepAlpha = true,
+        stripMetadata = true
+    ),
+    PresetConfig(
+        name = "2. WebP (libwebp Signature)",
+        jobMode = "image",
+        imageCodec = "webp",
+        imageParamsEnabled = true,
+        imageTuneProfile = "signature",
+        imageKeepAlpha = true,
+        stripMetadata = true
+    ),
+    PresetConfig(
+        name = "3. JPG (mjpeg Signature)",
+        jobMode = "image",
+        imageCodec = "jpg",
+        imageParamsEnabled = true,
+        imageTuneProfile = "signature",
+        imageKeepAlpha = false,
+        imageBgColor = "#FFFFFF",
+        stripMetadata = true
+    ),
+    PresetConfig(
+        name = "4. PNG (png Signature)",
+        jobMode = "image",
+        imageCodec = "png",
+        imageParamsEnabled = true,
+        imageTuneProfile = "signature",
+        imageKeepAlpha = true,
+        stripMetadata = true
+    )
+)
+
 class MainActivity : ComponentActivity() {
 
     private var nativeInitError: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
 
         try {
             RustBridge.init()
@@ -129,23 +173,22 @@ class MainActivity : ComponentActivity() {
             nativeInitError = t.message ?: t::class.java.simpleName
         }
 
-        setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFFFF7A18),
-                    background = Color(0xFF0F0F12),
-                    surface = Color(0xFF19191F)
+                    background = Color(0xFF070A0F),
+                    surface = Color(0xFF141821)
                 )
             ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    VeloxTestScreen()
+                    AeroshiTestScreen()
                 }
             }
         }
     }
 
     @Composable
-    private fun VeloxTestScreen() {
+    private fun AeroshiTestScreen() {
         var selectedFileName by remember { mutableStateOf<String?>(null) }
         var selectedInputPath by remember { mutableStateOf<String?>(null) }
         var selectedMimeType by remember { mutableStateOf<String?>(null) }
@@ -187,7 +230,10 @@ class MainActivity : ComponentActivity() {
                 selectedFileName = copied.displayName
                 selectedInputPath = copied.file.absolutePath
                 selectedMimeType = copied.mimeType
-                isSelectedImage = copied.mimeType.startsWith("image/")
+                val pickedExt = copied.file.extension.lowercase(Locale.US)
+                isSelectedImage = copied.mimeType.startsWith("image/") ||
+                    pickedExt in setOf("avif", "webp", "jpg", "jpeg", "png", "heic", "heif")
+                selectedPresetIndex = 0
 
                 val initErr = nativeInitError
                 if (initErr != null) {
@@ -221,7 +267,7 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Velox — Uji FFmpeg",
+                    text = "Aeroshi — Uji FFmpeg",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -256,17 +302,27 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall
                             )
                             mediaProbe?.let { info ->
-                                Text(
-                                    text = "${info.width}×${info.height} • ${
-                                        String.format(Locale.US, "%.2f", info.fps)
-                                    } fps • ${formatDuration(info.durationMs)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    text = "Video: ${info.videoCodec} • Audio: ${info.audioCodec ?: "-"} • ${formatBytes(info.sizeBytes)}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                                if (isSelectedImage) {
+                                    Text(
+                                        text = "${info.width}×${info.height} • Codec: ${info.videoCodec} • Alpha: ${if (info.hasAlpha) "Ya" else "Tidak"}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = "Ukuran: ${formatBytes(info.sizeBytes)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${info.width}×${info.height} • ${
+                                            String.format(Locale.US, "%.2f", info.fps)
+                                        } fps • ${formatDuration(info.durationMs)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        text = "Video: ${info.videoCodec} • Audio: ${info.audioCodec ?: "-"} • ${formatBytes(info.sizeBytes)}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                         }
                     }
                 }
@@ -281,6 +337,8 @@ class MainActivity : ComponentActivity() {
                 )
 
                 TestPresets.forEachIndexed { index, preset ->
+                val activePresets = if (isSelectedImage) ImageTestPresets else TestPresets
+                activePresets.forEachIndexed { index, preset ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -320,34 +378,40 @@ class MainActivity : ComponentActivity() {
                                 return@Button
                             }
 
-                            val basePreset = TestPresets[selectedPresetIndex]
-                            val effectivePreset = if (isSelectedImage && basePreset.videoCodec != "copy") {
-                                // Foto tidak punya track audio
-                                basePreset.copy(audioMode = "mute")
-                            } else {
-                                basePreset
+                            val activePresets = if (isSelectedImage) ImageTestPresets else TestPresets
+                            val effectivePreset = activePresets.getOrElse(selectedPresetIndex) {
+                                activePresets.first()
                             }
 
-                            val saveAsImage = isSelectedImage && effectivePreset.videoCodec == "copy"
-                            val outExt = if (saveAsImage) {
-                                File(inputPath).extension.ifBlank { "jpg" }
-                            } else {
-                                "mp4"
+                            val saveAsImage = isSelectedImage
+                            val outExt = when {
+                                saveAsImage -> effectivePreset.imageCodec
+                                effectivePreset.videoCodec == "copy" ->
+                                    File(inputPath).extension.ifBlank { "mp4" }
+                                else -> "mp4"
                             }
-                            val outMime = if (saveAsImage) {
-                                selectedMimeType ?: "image/jpeg"
-                            } else {
-                                "video/mp4"
+                            val outMime = when {
+                                saveAsImage -> when (effectivePreset.imageCodec) {
+                                    "avif" -> "image/avif"
+                                    "webp" -> "image/webp"
+                                    "png" -> "image/png"
+                                    else -> "image/jpeg"
+                                }
+                                effectivePreset.videoCodec == "copy" ->
+                                    selectedMimeType?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+                                else -> "video/mp4"
                             }
 
                             val tempDir = File(cacheDir, "ffmpeg_tmp").apply { mkdirs() }
-                            val tempOut = File(tempDir, "velox_out_${System.currentTimeMillis()}.$outExt")
+                            val tempOut = File(tempDir, "aeroshi_out_${System.currentTimeMillis()}.$outExt")
 
                             val request = JobRequest(
                                 inputPath = inputPath,
                                 outputPath = tempOut.absolutePath,
                                 tempDir = tempDir.absolutePath,
                                 durationMs = mediaProbe?.durationMs?.takeIf { it > 0L },
+                                sourceFps = mediaProbe?.fps?.takeIf { it.isFinite() && it > 0.0 },
+                                inputHasAlpha = mediaProbe?.hasAlpha,
                                 preset = effectivePreset
                             )
 
@@ -363,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                             context = this@MainActivity,
                                             request = request
                                         ) { event ->
+                                        if (!isEncoding) return@runOnUiThread
                                             runOnUiThread {
                                                 progress = event
                                                 statusText = "Stage: ${event.stage} • ${
@@ -384,7 +449,7 @@ class MainActivity : ComponentActivity() {
                                     }
 
                                     statusText = "Menyimpan ke folder output..."
-                                    val displayName = "Velox_${System.currentTimeMillis()}.$outExt"
+                                    val displayName = "Aeroshi_${System.currentTimeMillis()}.$outExt"
                                     val savedLocation = withContext(Dispatchers.IO) {
                                         saveToMediaStore(
                                             context = this@MainActivity,
@@ -521,9 +586,9 @@ private fun saveToMediaStore(
         MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     }
     val relativePath = if (isImage) {
-        "${Environment.DIRECTORY_PICTURES}/Velox"
+        "${Environment.DIRECTORY_PICTURES}/Aeroshi"
     } else {
-        "${Environment.DIRECTORY_MOVIES}/Velox"
+        "${Environment.DIRECTORY_MOVIES}/Aeroshi"
     }
 
     val values = ContentValues().apply {

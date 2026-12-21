@@ -1,58 +1,103 @@
-use crate::PresetConfig;
+use super::filters::ColorRange;
+use super::x265_params::{build_x265_params, X265TuneProfile};
 
-/// Menambahkan argumen encoder H.265 (libx265) dan tag container hvc1.
-pub fn push_args(args: &mut Vec<String>, preset: &PresetConfig) {
-    let enc_preset = preset
-        .encoder_preset
-        .as_deref()
+const VALID_PRESETS: [&str; 10] = [
+    "ultrafast",
+    "superfast",
+    "veryfast",
+    "faster",
+    "fast",
+    "medium",
+    "slow",
+    "slower",
+    "veryslow",
+    "placebo",
+];
+
+pub struct H265Options<'a> {
+    pub preset: Option<&'a str>,
+    pub crf: Option<u8>,
+    pub pix_fmt: Option<&'a str>,
+    pub gop_size: Option<u32>,
+    pub keyint_min: Option<u32>,
+    /// FPS bulat dari FilterPlan (buat auto-scaling GOP & keyint_min)
+    pub fps_hint: Option<u32>,
+    pub color_bt709: bool,
+    pub color_range: ColorRange,
+    pub params_enabled: bool,
+    pub tune_profile: Option<&'a str>,
+    pub custom_params: Option<&'a str>,
+}
+
+pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
+    let preset = opts
+        .preset
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("slow");
-    let crf = preset.crf.unwrap_or(25).to_string();
+        .unwrap_or("medium")
+        .to_ascii_lowercase();
+    if !VALID_PRESETS.contains(&preset.as_str()) {
+        return Err(format!("Preset libx265 '{preset}' tidak valid."));
+    }
 
-    let range_param = match preset.color_range.as_str() {
-        "pc" | "full" => "full",
-        _ => "limited",
+    let crf = opts.crf.unwrap_or(25).min(51);
+    let pix_fmt = opts
+        .pix_fmt
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("yuv420p");
+
+    let profile = match pix_fmt {
+        "yuv420p" => "main",
+        "yuv420p10le" => "main10",
+        other => {
+            return Err(format!(
+                "pix_fmt '{other}' belum didukung (gunakan yuv420p atau yuv420p10le)."
+            ));
+        }
     };
 
-    let mut x265_params = String::from(
-        "ref=5:bframes=5:aq-mode=3:aq-strength=0.8:qg-size=32:\
-         psy-rd=1.5:psy-rdoq=1.0:rdoq-level=2:deblock=-1,-1:\
-         rc-lookahead=60:me=umh:merange=24:subme=4:\
-         wpp=1:frame-threads=0:pools=+:no-sao=1",
-    );
+    let (default_gop, default_keyint_min) = match opts.fps_hint {
+        Some(fps) if fps > 0 => {
+            let gop = (fps * 4).clamp(24, 300);
+            (gop, fps.clamp(1, gop))
+        }
+        _ => (240, 24),
+    };
 
-    if preset.color_bt709 {
-        x265_params.push_str(":colorprim=bt709:transfer=bt709:colormatrix=bt709");
+    let gop = opts.gop_size.unwrap_or(default_gop).max(1);
+    let keyint_min = opts.keyint_min.unwrap_or(default_keyint_min).clamp(1, gop);
+
+    let mut args = vec![
+        "-c:v".to_string(),
+        "libx265".to_string(),
+        "-preset".to_string(),
+        preset,
+        "-crf".to_string(),
+        crf.to_string(),
+        "-profile:v".to_string(),
+        profile.to_string(),
+        "-pix_fmt".to_string(),
+        pix_fmt.to_string(),
+        "-g".to_string(),
+        gop.to_string(),
+        "-keyint_min".to_string(),
+        keyint_min.to_string(),
+        "-tag:v".to_string(),
+        "hvc1".to_string(),
+    ];
+
+    let tune = X265TuneProfile::from_opt(opts.tune_profile);
+    if let Some(params) = build_x265_params(
+        opts.params_enabled,
+        tune,
+        opts.custom_params,
+        opts.color_bt709,
+        opts.color_range,
+    ) {
+        args.push("-x265-params".to_string());
+        args.push(params);
     }
-    x265_params.push_str(":range=");
-    x265_params.push_str(range_param);
 
-    args.extend(
-        [
-            "-c:v",
-            "libx265",
-            "-preset",
-            enc_preset,
-            "-crf",
-            &crf,
-            "-profile:v",
-            "main",
-            "-level:v",
-            "4.1",
-            "-pix_fmt",
-            "yuv420p",
-            "-g",
-            "120",
-            "-keyint_min",
-            "30",
-            "-x265-params",
-            &x265_params,
-            "-video_track_timescale",
-            "60000",
-            "-tag:v",
-            "hvc1",
-        ]
-        .into_iter()
-        .map(String::from),
-    );
+    Ok(args)
 }

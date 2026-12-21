@@ -2,19 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Velox murni offline (tanpa INTERNET) dan di Android 10+ pakai
+        Aeroshi murni offline (tanpa INTERNET) dan di Android 10+ pakai
         OpenDocument + MediaStore, jadi tidak butuh izin storage manual.
-        Nanti saat aset ikon sudah masuk ke kotlin/res/mipmap-*/, tambahkan:
-          android:icon="@mipmap/ic_launcher"
-          android:roundIcon="@mipmap/ic_launcher_round"
-        ke tag <application>, lalu ganti android:label="Velox" menjadi
-        "@string/app_name" setelah kotlin/res/values/strings.xml dibuat.
     -->
     <application
         android:allowBackup="false"
-        android:label="Velox"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Aeroshi">
 
         <activity
             android:name=".MainActivity"

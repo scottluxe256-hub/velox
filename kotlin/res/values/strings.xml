@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Aeroshi</string>
+
+    <!-- Pesan error standar dari RustBridge (lib.rs & command.rs) -->
+    <string name="err_invalid_config">Konfigurasi kompresi tidak valid.</string>
+    <string name="err_jni_string">Gagal membaca parameter native (JNI).</string>
+    <string name="err_ffmpeg_missing">Mesin FFmpeg (libffmpeg.so) tidak ditemukan.</string>
+    <string name="err_input_missing">File input tidak ditemukan atau tidak dapat diakses.</string>
+    <string name="err_audio_missing">File audio pengganti tidak ditemukan.</string>
+    <string name="err_unknown">Terjadi kesalahan yang tidak diketahui.</string>
+</resources>

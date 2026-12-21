@@ -43,6 +43,7 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
     let mut video_codec = "unknown".to_string();
     let mut audio_codec: Option<String> = None;
     let mut color_range: Option<String> = None;
+    let mut has_alpha = false;
 
     for line in stderr.lines() {
         let trimmed = line.trim();
@@ -51,7 +52,7 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
             if let Some(time_str) = rest.split(',').next() {
                 duration_ms = parse_duration_ms(time_str.trim());
             }
-        } else if trimmed.contains("Video:") {
+        } else if trimmed.contains("Video:") && width == 0 && !trimmed.contains("(attached pic)") {
             if let Some(after_video) = trimmed.split("Video:").nth(1) {
                 let parts: Vec<&str> = after_video.split(',').map(str::trim).collect();
                 if let Some(first) = parts.first() {
@@ -61,6 +62,7 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
                         .unwrap_or("unknown")
                         .to_string();
                 }
+                let mut tbr_fallback = 0.0f64;
                 for part in &parts {
                     if width == 0 {
                         if let Some((w, h)) = parse_resolution(part) {
@@ -73,6 +75,10 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
                             if let Ok(val) = fps_str.trim().parse::<f64>() {
                                 fps = val;
                             }
+                        } else if let Some(tbr_str) = part.strip_suffix(" tbr") {
+                            if let Ok(val) = tbr_str.trim().parse::<f64>() {
+                                tbr_fallback = val;
+                            }
                         }
                     }
                     if color_range.is_none() {
@@ -82,6 +88,12 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
                             color_range = Some("pc".to_string());
                         }
                     }
+                    if !has_alpha && pix_fmt_has_alpha(part) {
+                        has_alpha = true;
+                    }
+                }
+                if fps == 0.0 && tbr_fallback > 0.0 {
+                    fps = tbr_fallback;
                 }
             }
         } else if trimmed.contains("Audio:") && audio_codec.is_none() {
@@ -104,6 +116,7 @@ pub fn probe_video(ffmpeg_path: &str, input_path: &str) -> Result<MediaProbe, Br
         audio_codec,
         color_range,
         size_bytes,
+        has_alpha,
     })
 }
 
@@ -150,6 +163,14 @@ pub fn run_compression(
         // Simpan child ke slot global sebelum loop baca stdout,
         // supaya cancel() dari thread lain bisa langsung kill() tanpa deadlock.
         if let Ok(mut guard) = child_slot().lock() {
+            if CANCELLED.load(Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                drop(guard);
+                let _ = stderr_handle.join();
+                let _ = std::fs::remove_file(&request.output_path);
+                return Err(BridgeError::new("STATUS_CANCELLED", None));
+            }
             *guard = Some(child);
         }
 
@@ -162,6 +183,8 @@ pub fn run_compression(
             speed: "0x".to_string(),
             size_bytes: 0,
         };
+
+        let mut sent_end = false;
 
         if let Some(out_stream) = stdout {
             for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
@@ -187,6 +210,7 @@ pub fn run_compression(
                             if val.trim() == "end" {
                                 current.stage = "finalizing".to_string();
                                 current.percent = 100.0;
+                                sent_end = true;
                             }
                             on_progress(&current);
                         }
@@ -210,7 +234,16 @@ pub fn run_compression(
         }
 
         match status {
-            Some(s) if s.success() => {}
+            Some(s) if s.success() => {
+                if !sent_end {
+                    current.stage = "finalizing".to_string();
+                    current.percent = 100.0;
+                    current.size_bytes = std::fs::metadata(&request.output_path)
+                        .map(|m| m.len())
+                        .unwrap_or(current.size_bytes);
+                    on_progress(&current);
+                }
+            }
             Some(s) => {
                 let _ = std::fs::remove_file(&request.output_path);
                 let detail = if stderr_tail.is_empty() {
@@ -254,4 +287,22 @@ fn parse_resolution(token: &str) -> Option<(u32, u32)> {
     } else {
         None
     }
+}
+
+fn pix_fmt_has_alpha(token: &str) -> bool {
+    let base = token
+        .split('(')
+        .next()
+        .unwrap_or(token)
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "ya8" | "ya16be" | "ya16le" | "pal8" | "graya"
+    ) || base.starts_with("yuva")
+        || base.starts_with("rgba")
+        || base.starts_with("bgra")
+        || base.starts_with("argb")
+        || base.starts_with("abgr")
+        || base.starts_with("gbrap")
 }

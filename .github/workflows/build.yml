@@ -1,4 +1,4 @@
-name: Build Velox APK
+name: Build Aeroshi APK
 
 on:
   push:
@@ -10,11 +10,11 @@ permissions:
   contents: read
 
 env:
-  NDK_VERSION: "26.1.10909125" # Android NDK r26b
-  ANDROID_API: "35"
-  BUILD_TOOLS: "35.0.0"
+  NDK_VERSION: "30.0.16248370" # Android NDK r30 LTS
+  ANDROID_PLATFORM: "android-37.1" # Wajib 37.1 untuk Compose BOM 2026.11.01
+  BUILD_TOOLS: "37.0.0"
   MIN_SDK_RUST: "29"
-  GRADLE_VERSION: "8.10.2"
+  GRADLE_VERSION: "9.9.4" # Default resmi AGP 9.5 adalah 9.6.0 jika perlu fallback
 
 jobs:
   build-apk:
@@ -22,10 +22,10 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -42,7 +42,8 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install \
-            "platforms;android-${ANDROID_API}" \
+            "platform-tools" \
+            "platforms;${ANDROID_PLATFORM}" \
             "build-tools;${BUILD_TOOLS}" \
             "ndk;${NDK_VERSION}"
           echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
@@ -69,13 +70,16 @@ jobs:
           ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
         run: cargo ndk -t arm64-v8a --platform "${MIN_SDK_RUST}" -o ../jniLibs build --release
 
-      - name: Download FFmpeg Binary (libffmpeg.so)
+      - name: Download Native Libraries (libffmpeg.so & libdav1d.so)
         env:
           FFMPEG_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so"
+          DAV1D_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so"
         run: |
           mkdir -p jniLibs/arm64-v8a
           curl -fL "$FFMPEG_URL" -o jniLibs/arm64-v8a/libffmpeg.so
           chmod 755 jniLibs/arm64-v8a/libffmpeg.so
+          curl -fL "$DAV1D_URL" -o jniLibs/arm64-v8a/libdav1d.so
+          chmod 755 jniLibs/arm64-v8a/libdav1d.so
           ls -lh jniLibs/arm64-v8a/
           file jniLibs/arm64-v8a/*.so
 
@@ -83,17 +87,17 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/velox-release.jks"
-          test -s "$RUNNER_TEMP/velox-release.jks" || { echo "Keystore kosong atau gagal di-decode!"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aeroshi-release.jks"
+          test -s "$RUNNER_TEMP/aeroshi-release.jks" || { echo "Keystore kosong atau gagal di-decode!"; exit 1; }
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
       - name: Build Signed Release APK
         env:
-          KEYSTORE_PATH: ${{ runner.temp }}/velox-release.jks
+          KEYSTORE_PATH: ${{ runner.temp }}/aeroshi-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -101,11 +105,11 @@ jobs:
 
       - name: Clean Up Keystore
         if: always()
-        run: rm -f "$RUNNER_TEMP/velox-release.jks"
+        run: rm -f "$RUNNER_TEMP/aeroshi-release.jks"
 
       - name: Upload Signed APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
-          name: velox-arm64-release
+          name: aeroshi-arm64-release
           path: build/outputs/apk/release/*.apk
           if-no-files-found: error

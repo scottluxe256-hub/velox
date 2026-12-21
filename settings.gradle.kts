@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Velox"
+rootProject.name = "aeroshi"
