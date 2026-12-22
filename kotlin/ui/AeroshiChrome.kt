@@ -114,15 +114,41 @@ fun AeroshiShell(
             .fillMaxSize()
             .background(AeroshiColors.Oled),
     ) {
-        // Area konten sengaja dibiarkan kosong dulu pada tahap shell navigasi.
+        Column(modifier = Modifier.fillMaxSize()) {
+            AeroshiTopHeader(
+                selectedMode = selectedMode,
+                onModeSelect = { selectedMode = it },
+                onInfoClick = onInfoClick,
+                onSettingsClick = onSettingsClick,
+            )
 
-        AeroshiTopHeader(
-            selectedMode = selectedMode,
-            onModeSelect = { selectedMode = it },
-            onInfoClick = onInfoClick,
-            onSettingsClick = onSettingsClick,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                if (selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO) {
+                    AeroshiHomeScreen()
+                } else {
+                    val label = if (selectedNavTab != AeroshiNavTab.HOME) {
+                        selectedNavTab.label
+                    } else {
+                        selectedMode.label
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$label · Coming next",
+                            color = AeroshiColors.TextMuted,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
 
         AeroshiBottomNav(
             selectedTab = selectedNavTab,
