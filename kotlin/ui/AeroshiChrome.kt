@@ -113,6 +113,7 @@ private data class HeaderMetrics(
  * Shell utama Aeroshi (tahap navigasi hardcoded):
  * Top Header + area tengah OLED #000000 kosong + Floating Bottom Navbar.
  */
+
 @Composable
 fun AeroshiShell(
     onInfoClick: () -> Unit = {},
@@ -158,6 +159,9 @@ fun AeroshiShell(
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                }
+            }
+        }
 
         AeroshiBottomNav(
             selectedTab = selectedNavTab,
