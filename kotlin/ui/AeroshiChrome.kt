@@ -44,30 +44,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.AbsoluteAlignment
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
-import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import com.scott.aeroshi.R
 
@@ -273,27 +272,87 @@ private fun ModeSwitchPill(
     metrics: HeaderMetrics,
     modifier: Modifier = Modifier,
 ) {
-    val tabBounds = remember { mutableStateMapOf<AeroshiMode, Pair<Float, Float>>() }
-    var rowHeightPx by remember { mutableIntStateOf(0) }
-    val pillLeft = remember { Animatable(0f) }
-    val pillWidth = remember { Animatable(0f) }
-    var isInitialized by remember { mutableStateOf(false) }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val modes = AeroshiMode.entries
+    val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
 
-    val selectedBounds = tabBounds[selectedMode]
-    LaunchedEffect(selectedMode, selectedBounds) {
-        val (left, width) = selectedBounds ?: return@LaunchedEffect
-        if (!isInitialized) {
-            pillLeft.snapTo(left)
-            pillWidth.snapTo(width)
-            isInitialized = true
-        } else {
-            val slideSpec = spring<Float>(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
+    val iconSlotPx = remember(metrics, density) {
+        ceil(with(density) { (metrics.tabIconSize + metrics.tabIconGap).toPx() })
+    }
+    val tabHPadPx = remember(metrics, density) {
+        with(density) { metrics.tabHPad.toPx() }
+    }
+    val tabTextStyle = remember(metrics.tabFontSize) {
+        TextStyle(
+            fontFamily = IbmPlexSans,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = metrics.tabFontSize,
+            lineHeight = (metrics.tabFontSize.value + 2.5f).sp,
+        )
+    }
+    // Ukur sekali dengan SemiBold agar lebar container luar konstan & teks tidak lompat
+    val baseWidthsPx = remember(metrics, textMeasurer, density, layoutDirection) {
+        modes.map { mode ->
+            val measured = textMeasurer.measure(
+                text = mode.label,
+                style = tabTextStyle,
+                maxLines = 1,
+                softWrap = false,
             )
-            launch { pillLeft.animateTo(left, slideSpec) }
-            launch { pillWidth.animateTo(width, slideSpec) }
+            ceil(measured.size.width.toFloat() + tabHPadPx * 2f + 2f)
         }
+    }
+    val totalInnerWidthPx = remember(baseWidthsPx, iconSlotPx) {
+        baseWidthsPx.sum() + iconSlotPx
+    }
+
+    fun targetLeftFor(index: Int): Float {
+        val before = (0 until index).sumOf { baseWidthsPx[it].toDouble() }.toFloat()
+        return if (layoutDirection == LayoutDirection.Rtl) {
+            totalInnerWidthPx - before - (baseWidthsPx[index] + iconSlotPx)
+        } else {
+            before
+        }
+    }
+
+    fun targetWidthFor(index: Int): Float = baseWidthsPx[index] + iconSlotPx
+
+    val progress = remember { Animatable(1f) }
+    var activeIndex by remember { mutableIntStateOf(selectedIndex) }
+    var fromWeights by remember {
+        mutableStateOf(List(modes.size) { if (it == selectedIndex) 1f else 0f })
+    }
+    var toWeights by remember { mutableStateOf(fromWeights) }
+    var fromPillLeft by remember(metrics, layoutDirection) {
+        mutableFloatStateOf(targetLeftFor(selectedIndex))
+    }
+    var fromPillWidth by remember(metrics, layoutDirection) {
+        mutableFloatStateOf(targetWidthFor(selectedIndex))
+    }
+
+    // 1 progress tunggal menggerakkan pill, lebar tab, dan ikon bersamaan (zero chase-lag)
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex == activeIndex && progress.value >= 1f) return@LaunchedEffect
+        val p = progress.value
+        val curTargetLeft = targetLeftFor(activeIndex)
+        val curTargetWidth = targetWidthFor(activeIndex)
+
+        fromWeights = List(modes.size) { i -> lerpF(fromWeights[i], toWeights[i], p) }
+        toWeights = List(modes.size) { i -> if (i == selectedIndex) 1f else 0f }
+        fromPillLeft = lerpF(fromPillLeft, curTargetLeft, p)
+        fromPillWidth = lerpF(fromPillWidth, curTargetWidth, p)
+        activeIndex = selectedIndex
+
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 250,
+                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            ),
+        )
     }
 
     Box(
@@ -307,54 +366,98 @@ private fun ModeSwitchPill(
             )
             .padding(metrics.pillOuterPad),
     ) {
-        if (isInitialized && rowHeightPx > 0) {
-            Box(
-                modifier = Modifier
-                    .align(AbsoluteAlignment.CenterLeft)
-                    .graphicsLayer {
-                        translationX = pillLeft.value
-                    }
-                    .layout { measurable, _ ->
-                        val w = pillWidth.value.roundToInt().coerceAtLeast(0)
-                        val h = rowHeightPx.coerceAtLeast(0)
-                        val placeable = measurable.measure(
-                            Constraints.fixed(width = w, height = h),
-                        )
-                        layout(width = w, height = h) {
-                            placeable.place(0, 0)
-                        }
-                    }
-                    .fauxGlassSurface(
-                        shape = CircleShape,
-                        fillBrush = AeroshiGradients.NavTabActive,
-                        borderColor = AeroshiColors.SlateBorderStrong,
-                        topRimAlpha = 0.26f,
-                        bottomRimAlpha = 0.10f,
-                    ),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .width(with(density) { totalInnerWidthPx.toDp() })
+                .drawWithCache {
+                    val h = size.height
+                    val radius = CornerRadius(h / 2f, h / 2f)
+                    val borderPx = 1.dp.toPx()
+                    val rimPx = 0.85.dp.toPx()
+                    val rimInset = 1.dp.toPx() + rimPx / 2f
+                    val borderInset = borderPx / 2f
 
-        Row(
-            modifier = Modifier.onPlaced { rowHeightPx = it.size.height },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AeroshiMode.entries.forEach { mode ->
-                ModeTabItem(
-                    mode = mode,
-                    selected = mode == selectedMode,
-                    metrics = metrics,
-                    onBoundsChange = { left, width ->
-                        val current = tabBounds[mode]
-                        if (
-                            current == null ||
-                            abs(current.first - left) > 0.5f ||
-                            abs(current.second - width) > 0.5f
-                        ) {
-                            tabBounds[mode] = left to width
+                    val fillBrush = Brush.verticalGradient(
+                        0.00f to AeroshiColors.Slate4.copy(alpha = 0.26f),
+                        0.55f to AeroshiColors.Slate1.copy(alpha = 0.14f),
+                        1.00f to AeroshiColors.Slate3.copy(alpha = 0.18f),
+                        startY = 0f,
+                        endY = h,
+                    )
+                    val rimBrush = Brush.verticalGradient(
+                        0.00f to Color.White.copy(alpha = 0.26f),
+                        0.26f to Color.Transparent,
+                        0.74f to Color.Transparent,
+                        1.00f to Color.White.copy(alpha = 0.10f),
+                        startY = rimInset,
+                        endY = (h - rimInset).coerceAtLeast(rimInset),
+                    )
+
+                    onDrawBehind {
+                        val p = progress.value
+                        val drawLeft = lerpF(fromPillLeft, targetLeftFor(activeIndex), p)
+                        val drawWidth = lerpF(fromPillWidth, targetWidthFor(activeIndex), p)
+                        if (drawWidth <= 0f || h <= 0f) return@onDrawBehind
+
+                        drawRoundRect(
+                            brush = fillBrush,
+                            topLeft = Offset(drawLeft, 0f),
+                            size = Size(drawWidth, h),
+                            cornerRadius = radius,
+                        )
+
+                        val rimW = (drawWidth - rimInset * 2f).coerceAtLeast(0f)
+                        val rimH = (h - rimInset * 2f).coerceAtLeast(0f)
+                        if (rimW > 0f && rimH > 0f) {
+                            drawRoundRect(
+                                brush = rimBrush,
+                                topLeft = Offset(drawLeft + rimInset, rimInset),
+                                size = Size(rimW, rimH),
+                                cornerRadius = CornerRadius(rimH / 2f, rimH / 2f),
+                                style = Stroke(width = rimPx),
+                            )
                         }
-                    },
-                    onClick = { onModeSelect(mode) },
-                )
+
+                        val bW = (drawWidth - borderPx).coerceAtLeast(0f)
+                        val bH = (h - borderPx).coerceAtLeast(0f)
+                        if (bW > 0f && bH > 0f) {
+                            drawRoundRect(
+                                color = AeroshiColors.SlateBorderStrong,
+                                topLeft = Offset(drawLeft + borderInset, borderInset),
+                                size = Size(bW, bH),
+                                cornerRadius = CornerRadius(bH / 2f, bH / 2f),
+                                style = Stroke(width = borderPx),
+                            )
+                        }
+                    }
+                },
+        ) {
+            val pNow = progress.value
+            val reveals = List(modes.size) { i -> lerpF(fromWeights[i], toWeights[i], pNow) }
+            // Pembulatan kumulatif supaya jumlah lebar 3 tab selalu pas dengan totalInnerWidthPx
+            val totalInt = totalInnerWidthPx.roundToInt()
+            var acc = 0f
+            val tabWidthsPx = IntArray(modes.size)
+            var prevEdge = 0
+            for (i in modes.indices) {
+                acc += baseWidthsPx[i] + iconSlotPx * reveals[i]
+                val nextEdge = if (i == modes.lastIndex) totalInt else acc.roundToInt()
+                tabWidthsPx[i] = (nextEdge - prevEdge).coerceAtLeast(0)
+                prevEdge = nextEdge
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                modes.forEachIndexed { index, mode ->
+                    ModeTabItem(
+                        mode = mode,
+                        selected = index == selectedIndex,
+                        reveal = reveals[index],
+                        tabWidthPx = tabWidthsPx[index],
+                        baseWidthPx = baseWidthsPx[index].roundToInt(),
+                        metrics = metrics,
+                        onClick = { onModeSelect(mode) },
+                    )
+                }
             }
         }
     }
@@ -364,10 +467,13 @@ private fun ModeSwitchPill(
 private fun ModeTabItem(
     mode: AeroshiMode,
     selected: Boolean,
+    reveal: Float,
+    tabWidthPx: Int,
+    baseWidthPx: Int,
     metrics: HeaderMetrics,
-    onBoundsChange: (left: Float, width: Float) -> Unit,
     onClick: () -> Unit,
 ) {
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -382,7 +488,7 @@ private fun ModeTabItem(
             pressed -> AeroshiColors.TextPrimary
             else -> AeroshiColors.TextMuted
         },
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = 160),
         label = "modeTabColor",
     )
     val pressedBorderColor by animateColorAsState(
@@ -391,11 +497,11 @@ private fun ModeTabItem(
         label = "modeTabBorder",
     )
 
+    val iconSlotPx = (tabWidthPx - baseWidthPx).coerceAtLeast(0)
+
     Row(
         modifier = Modifier
-            .onPlaced { coords ->
-                onBoundsChange(coords.positionInParent().x, coords.size.width.toFloat())
-            }
+            .width(with(density) { tabWidthPx.toDp() })
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -409,29 +515,29 @@ private fun ModeTabItem(
                 onClick = onClick,
             )
             .padding(horizontal = metrics.tabHPad, vertical = metrics.tabVPad),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedVisibility(
-            visible = selected,
-            enter = fadeIn(tween(durationMillis = 170, easing = FastOutSlowInEasing)) +
-                expandHorizontally(
-                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                    expandFrom = Alignment.Start,
-                ),
-            exit = fadeOut(tween(durationMillis = 110)) +
-                shrinkHorizontally(
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                    shrinkTowards = Alignment.Start,
-                ),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        if (reveal > 0.01f && iconSlotPx > 0) {
+            Box(
+                modifier = Modifier
+                    .width(with(density) { iconSlotPx.toDp() })
+                    .clipToBounds(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 Icon(
                     imageVector = mode.icon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(metrics.tabIconSize),
+                    modifier = Modifier
+                        .requiredSize(metrics.tabIconSize)
+                        .graphicsLayer {
+                            alpha = reveal
+                            val iconScale = 0.8f + 0.2f * reveal
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        },
                 )
-                Spacer(modifier = Modifier.width(metrics.tabIconGap))
             }
         }
         Text(
@@ -446,6 +552,9 @@ private fun ModeTabItem(
         )
     }
 }
+
+private fun lerpF(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
 
 @Composable
 private fun GlassCircleIconButton(
