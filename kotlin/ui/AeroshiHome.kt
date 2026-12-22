@@ -221,14 +221,15 @@ fun AeroshiHomeScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
+        val containerWidth = maxWidth
         val horizontalPad = when {
-            maxWidth >= 430.dp -> 16.dp
-            maxWidth >= 380.dp -> 14.dp
+            containerWidth >= 430.dp -> 16.dp
+            containerWidth >= 380.dp -> 14.dp
             else -> 12.dp
         }
         val cardWidth = when {
-            maxWidth >= 430.dp -> 224.dp
-            maxWidth >= 380.dp -> 212.dp
+            containerWidth >= 430.dp -> 224.dp
+            containerWidth >= 380.dp -> 212.dp
             else -> 196.dp
         }
 
@@ -314,7 +315,7 @@ fun AeroshiHomeScreen(
             PresetCarousel(
                 presets = presets,
                 pagerState = pagerState,
-                containerWidth = maxWidth,
+                containerWidth = containerWidth,
                 cardWidth = cardWidth,
                 onSelectPage = { targetPage ->
                     scope.launch {
@@ -805,12 +806,13 @@ private fun PresetCard(
                 val bandH = diag * 1.45f
                 val maxTravel = diag * 0.5f + bandW
                 val peakAlpha = if (isActive) 0.17f else 0.09f
+                val cardCenterX = size.width / 2f
                 val sweepBrush = Brush.horizontalGradient(
                     0.00f to Color.White.copy(alpha = 0f),
                     0.50f to Color.White.copy(alpha = peakAlpha),
                     1.00f to Color.White.copy(alpha = 0f),
-                    startX = center.x - bandW / 2f,
-                    endX = center.x + bandW / 2f,
+                    startX = cardCenterX - bandW / 2f,
+                    endX = cardCenterX + bandW / 2f,
                 )
 
                 onDrawWithContent {
