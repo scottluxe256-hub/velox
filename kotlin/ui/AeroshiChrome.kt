@@ -44,6 +44,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.scott.aeroshi.R
 
 enum class AeroshiMode(val label: String, val icon: ImageVector) {
@@ -248,7 +273,30 @@ private fun ModeSwitchPill(
     metrics: HeaderMetrics,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val tabBounds = remember { mutableStateMapOf<AeroshiMode, Pair<Float, Float>>() }
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    val pillLeft = remember { Animatable(0f) }
+    val pillWidth = remember { Animatable(0f) }
+    var isInitialized by remember { mutableStateOf(false) }
+
+    val selectedBounds = tabBounds[selectedMode]
+    LaunchedEffect(selectedMode, selectedBounds) {
+        val (left, width) = selectedBounds ?: return@LaunchedEffect
+        if (!isInitialized) {
+            pillLeft.snapTo(left)
+            pillWidth.snapTo(width)
+            isInitialized = true
+        } else {
+            val slideSpec = spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            )
+            launch { pillLeft.animateTo(left, slideSpec) }
+            launch { pillWidth.animateTo(width, slideSpec) }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fauxGlassSurface(
                 shape = CircleShape,
@@ -258,15 +306,56 @@ private fun ModeSwitchPill(
                 bottomRimAlpha = 0.12f,
             )
             .padding(metrics.pillOuterPad),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        AeroshiMode.entries.forEach { mode ->
-            ModeTabItem(
-                mode = mode,
-                selected = mode == selectedMode,
-                metrics = metrics,
-                onClick = { onModeSelect(mode) },
+        if (isInitialized && rowHeightPx > 0) {
+            Box(
+                modifier = Modifier
+                    .align(AbsoluteAlignment.CenterLeft)
+                    .graphicsLayer {
+                        translationX = pillLeft.value
+                    }
+                    .layout { measurable, _ ->
+                        val w = pillWidth.value.roundToInt().coerceAtLeast(0)
+                        val h = rowHeightPx.coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            Constraints.fixed(width = w, height = h),
+                        )
+                        layout(width = w, height = h) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                    .fauxGlassSurface(
+                        shape = CircleShape,
+                        fillBrush = AeroshiGradients.NavTabActive,
+                        borderColor = AeroshiColors.SlateBorderStrong,
+                        topRimAlpha = 0.26f,
+                        bottomRimAlpha = 0.10f,
+                    ),
             )
+        }
+
+        Row(
+            modifier = Modifier.onPlaced { rowHeightPx = it.size.height },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AeroshiMode.entries.forEach { mode ->
+                ModeTabItem(
+                    mode = mode,
+                    selected = mode == selectedMode,
+                    metrics = metrics,
+                    onBoundsChange = { left, width ->
+                        val current = tabBounds[mode]
+                        if (
+                            current == null ||
+                            abs(current.first - left) > 0.5f ||
+                            abs(current.second - width) > 0.5f
+                        ) {
+                            tabBounds[mode] = left to width
+                        }
+                    },
+                    onClick = { onModeSelect(mode) },
+                )
+            }
         }
     }
 }
@@ -276,12 +365,13 @@ private fun ModeTabItem(
     mode: AeroshiMode,
     selected: Boolean,
     metrics: HeaderMetrics,
+    onBoundsChange: (left: Float, width: Float) -> Unit,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "modeTabScale",
@@ -292,40 +382,26 @@ private fun ModeTabItem(
             pressed -> AeroshiColors.TextPrimary
             else -> AeroshiColors.TextMuted
         },
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = 150),
         label = "modeTabColor",
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            selected -> AeroshiColors.SlateBorderStrong
-            pressed -> AeroshiColors.SlateBorder
-            else -> Color.Transparent
-        },
+    val pressedBorderColor by animateColorAsState(
+        targetValue = if (pressed && !selected) AeroshiColors.SlateBorder else Color.Transparent,
         animationSpec = tween(durationMillis = 120),
         label = "modeTabBorder",
     )
 
-    val containerModifier = if (selected) {
-        Modifier.fauxGlassSurface(
-            shape = CircleShape,
-            fillBrush = AeroshiGradients.NavTabActive,
-            borderColor = borderColor,
-            topRimAlpha = 0.26f,
-            bottomRimAlpha = 0.10f,
-        )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .border(width = 1.dp, color = borderColor, shape = CircleShape)
-    }
-
     Row(
         modifier = Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+            .onPlaced { coords ->
+                onBoundsChange(coords.positionInParent().x, coords.size.width.toFloat())
             }
-            .then(containerModifier)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(CircleShape)
+            .border(width = 1.dp, color = pressedBorderColor, shape = CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -333,16 +409,30 @@ private fun ModeTabItem(
                 onClick = onClick,
             )
             .padding(horizontal = metrics.tabHPad, vertical = metrics.tabVPad),
-        horizontalArrangement = Arrangement.spacedBy(metrics.tabIconGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Icon(
-                imageVector = mode.icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(metrics.tabIconSize),
-            )
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(tween(durationMillis = 170, easing = FastOutSlowInEasing)) +
+                expandHorizontally(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Start,
+                ),
+            exit = fadeOut(tween(durationMillis = 110)) +
+                shrinkHorizontally(
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Start,
+                ),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = mode.icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(metrics.tabIconSize),
+                )
+                Spacer(modifier = Modifier.width(metrics.tabIconGap))
+            }
         }
         Text(
             text = mode.label,
@@ -424,6 +514,19 @@ fun AeroshiBottomNav(
     onTabSelect: (AeroshiNavTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabCount = AeroshiNavTab.entries.size
+    val selectedIndex = AeroshiNavTab.entries.indexOf(selectedTab).coerceAtLeast(0)
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+
+    val animatedIndex = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "bottomNavIndicatorIndex",
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -431,7 +534,7 @@ fun AeroshiBottomNav(
             .navigationBarsPadding()
             .padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 12.dp),
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .fauxGlassSurface(
@@ -442,15 +545,47 @@ fun AeroshiBottomNav(
                     bottomRimAlpha = 0.12f,
                 )
                 .padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AeroshiNavTab.entries.forEach { tab ->
-                BottomNavItem(
-                    tab = tab,
-                    selected = tab == selectedTab,
-                    onClick = { onTabSelect(tab) },
-                    modifier = Modifier.weight(1f),
+            val density = LocalDensity.current
+            val layoutDirection = LocalLayoutDirection.current
+            val slotWidth = maxWidth / tabCount
+
+            if (rowHeightPx > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .size(
+                            width = slotWidth,
+                            height = with(density) { rowHeightPx.toDp() },
+                        )
+                        .graphicsLayer {
+                            val dir = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                            translationX = dir * animatedIndex.value * slotWidth.toPx()
+                        }
+                        .fauxGlassSurface(
+                            shape = CircleShape,
+                            fillBrush = AeroshiGradients.NavTabActive,
+                            borderColor = AeroshiColors.SlateBorderStrong,
+                            topRimAlpha = 0.26f,
+                            bottomRimAlpha = 0.10f,
+                        ),
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPlaced { rowHeightPx = it.size.height },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AeroshiNavTab.entries.forEach { tab ->
+                    BottomNavItem(
+                        tab = tab,
+                        selected = tab == selectedTab,
+                        onClick = { onTabSelect(tab) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -466,7 +601,7 @@ private fun BottomNavItem(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = if (pressed) 0.95f else 1f,
         animationSpec = tween(durationMillis = 100),
         label = "navItemScale",
@@ -477,40 +612,23 @@ private fun BottomNavItem(
             pressed -> AeroshiColors.TextPrimary
             else -> AeroshiColors.TextMuted
         },
-        animationSpec = tween(durationMillis = 120),
+        animationSpec = tween(durationMillis = 150),
         label = "navItemColor",
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            selected -> AeroshiColors.SlateBorderStrong
-            pressed -> AeroshiColors.SlateBorder
-            else -> Color.Transparent
-        },
+    val pressedBorderColor by animateColorAsState(
+        targetValue = if (pressed && !selected) AeroshiColors.SlateBorder else Color.Transparent,
         animationSpec = tween(durationMillis = 120),
         label = "navItemBorder",
     )
 
-    val containerModifier = if (selected) {
-        Modifier.fauxGlassSurface(
-            shape = CircleShape,
-            fillBrush = AeroshiGradients.NavTabActive,
-            borderColor = borderColor,
-            topRimAlpha = 0.26f,
-            bottomRimAlpha = 0.10f,
-        )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .border(width = 1.dp, color = borderColor, shape = CircleShape)
-    }
-
     Column(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
-            .then(containerModifier)
+            .clip(CircleShape)
+            .border(width = 1.dp, color = pressedBorderColor, shape = CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
