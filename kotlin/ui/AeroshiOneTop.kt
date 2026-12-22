@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Archive
 import com.composables.icons.lucide.ArrowRight
 import com.composables.icons.lucide.Diamond
-import com.composables.icons.lucide.FileVideo
+import com.composables.icons.lucide.Video
 import com.composables.icons.lucide.Film
 import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Lucide
@@ -312,7 +312,7 @@ fun InputVideoGlassCard(
                 )
             } else {
                 Icon(
-                    imageVector = Lucide.FileVideo,
+                    imageVector = Lucide.Video,
                     contentDescription = null,
                     tint = if (pickedVideo != null) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted,
                     modifier = Modifier.size(18.dp),
