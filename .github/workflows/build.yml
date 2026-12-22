@@ -31,6 +31,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Cache Android Platform, Build Tools & NDK
+        id: cache-android-sdk
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
+            /usr/local/lib/android/sdk/build-tools/${{ env.BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}-${{ env.NDK_VERSION }}
+
       - name: Install Android Platform, Build Tools & NDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -40,19 +50,21 @@ jobs:
           fi
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;${ANDROID_PLATFORM}" \
-            "build-tools;${BUILD_TOOLS}" \
-            "ndk;${NDK_VERSION}"
           echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-      - name: Setup Rust (aarch64-linux-android)
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
+          if [ -d "${SDK_ROOT}/platforms/${ANDROID_PLATFORM}" ] && \
+             [ -d "${SDK_ROOT}/build-tools/${BUILD_TOOLS}" ] && \
+             [ -d "${SDK_ROOT}/ndk/${NDK_VERSION}" ]; then
+            echo "Android SDK/NDK sudah ada dari cache -> skip download."
+          else
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" --install \
+              "platform-tools" \
+              "platforms;${ANDROID_PLATFORM}" \
+              "build-tools;${BUILD_TOOLS}" \
+              "ndk;${NDK_VERSION}"
+          fi
 
       - name: Cache Rust Build
         uses: Swatinem/rust-cache@v2
@@ -71,6 +83,12 @@ jobs:
           ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
         run: cargo ndk -t arm64-v8a --platform "${MIN_SDK_RUST}" -o ../jniLibs build --release
 
+      - name: Cache libdav1d.so
+        uses: actions/cache@v4
+        with:
+          path: jniLibs/arm64-v8a/libdav1d.so
+          key: libdav1d-arm64-1.1.0
+
       - name: Download Native Libraries (libffmpeg.so & libdav1d.so)
         env:
           FFMPEG_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so"
@@ -85,8 +103,12 @@ jobs:
             echo "DOWNLOAD_FFMPEG=${DOWNLOAD_FFMPEG} -> Skip libffmpeg.so (mode fokus frontend)."
             rm -f jniLibs/arm64-v8a/libffmpeg.so
           fi
-          curl -fL "$DAV1D_URL" -o jniLibs/arm64-v8a/libdav1d.so
-          chmod 755 jniLibs/arm64-v8a/libdav1d.so
+          if [ ! -s jniLibs/arm64-v8a/libdav1d.so ]; then
+            curl -fL "$DAV1D_URL" -o jniLibs/arm64-v8a/libdav1d.so
+            chmod 755 jniLibs/arm64-v8a/libdav1d.so
+          else
+            echo "libdav1d.so sudah ada dari cache -> skip download."
+          fi
           ls -lh jniLibs/arm64-v8a/
           file jniLibs/arm64-v8a/*.so
 

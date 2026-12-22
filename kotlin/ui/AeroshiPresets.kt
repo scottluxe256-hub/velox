@@ -29,7 +29,6 @@ enum class PresetIconKey {
     ANIME,
     CINEMATIC,
     GAME,
-    CUSTOM,
 }
 
 data class VideoPresetTemplate(
@@ -59,7 +58,10 @@ data class VideoPresetTemplate(
     val exportSublabel: String
         get() = "$codecLabel · CRF $crf"
 
-    fun toPresetConfig(customParamsOverride: String? = null): PresetConfig = PresetConfig(
+    fun toPresetConfig(
+        paramsEnabledOverride: Boolean = paramsEnabled,
+        customParamsOverride: String? = null,
+    ): PresetConfig = PresetConfig(
         name = title,
         jobMode = "video",
         videoCodec = videoCodec,
@@ -74,9 +76,9 @@ data class VideoPresetTemplate(
         fixCfrSetpts = false,
         colorBt709 = true,
         colorRange = colorRange,
-        paramsEnabled = paramsEnabled,
+        paramsEnabled = paramsEnabledOverride,
         tuneProfile = tuneProfile,
-        customParams = if (tuneProfile == "custom") customParamsOverride else null,
+        customParams = customParamsOverride,
         audioMode = "encode",
         audioCodec = audioCodec,
         audioBitrateKbps = audioBitrateKbps,
@@ -94,7 +96,7 @@ data class VideoPresetTemplate(
 }
 
 /**
- * 9 Preset Opsi B — selaras dengan tuneProfile di x265_params.rs, x264_params.rs,
+ * 8 Preset Opsi B — selaras dengan tuneProfile di x265_params.rs, x264_params.rs,
  * svtav1_params.rs, dan vp9_params.rs. Default index 0 = Signature (H.265).
  */
 val AEROSHI_VIDEO_PRESETS: List<VideoPresetTemplate> = listOf(
@@ -212,20 +214,6 @@ val AEROSHI_VIDEO_PRESETS: List<VideoPresetTemplate> = listOf(
         audioBitrateKbps = 128,
         tuneProfile = "game",
     ),
-    VideoPresetTemplate(
-        id = "custom",
-        title = "Custom",
-        subtitle = "Start from H.265 base and tune parameters later.",
-        iconKey = PresetIconKey.CUSTOM,
-        speedLabel = "Manual",
-        speedBars = 2,
-        videoCodec = "h265",
-        crf = 25,
-        encoderPreset = "medium",
-        pixFmt = "yuv420p",
-        outputExt = "mp4",
-        tuneProfile = "custom",
-    ),
 )
 
 data class PickedVideo(
@@ -271,6 +259,7 @@ object AeroshiMediaHelper {
         context: Context,
         video: PickedVideo,
         preset: VideoPresetTemplate,
+        paramsEnabled: Boolean = preset.paramsEnabled,
     ): Pair<JobRequest, File> {
         val outputFile = buildOutputFile(context, preset.outputExt)
         val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
@@ -282,7 +271,7 @@ object AeroshiMediaHelper {
             durationMs = video.probe.durationMs.takeIf { it > 0L },
             sourceFps = video.probe.fps.takeIf { it.isFinite() && it > 0.0 },
             inputHasAlpha = video.probe.hasAlpha,
-            preset = preset.toPresetConfig(),
+            preset = preset.toPresetConfig(paramsEnabledOverride = paramsEnabled),
         )
         return request to outputFile
     }

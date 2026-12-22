@@ -6,6 +6,7 @@ plugins {
     // Jika AGP 9.5 mengalami kendala kompatibilitas dengan Kotlin 2.5.0,
     // turunkan versi ini ke "2.4.21" atau "2.2.10" (default AGP 9.5).
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
 }
 
 android {
@@ -110,12 +111,14 @@ dependencies {
     val media3Version = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
+    implementation("com.composables:icons-lucide-android:2.2.1")
 
-    // --- Slot patokan SDK dari Auvalys untuk tahap fitur berikutnya ---
-    // (Aktifkan setelah kunci versi rilis yang kompatibel dengan Kotlin 2.5.0 & BOM 2026.11.01)
-    // - Kyant0/Shapes (continuous rounding / squircle)
-    // - Coil (thumbnail foto/cover & frame preview hemat RAM)
-    // - kotlinx.serialization-json (komunikasi preset Kotlin <-> Rust; tambah rule proguard-rules.pro)
-    // - androidx.datastore:datastore-preferences (bahasa, preset terakhir, setelan)
-    // - androidx.lifecycle:lifecycle-viewmodel-compose (state terpisah dari UI)
+    implementation("io.github.kyant0:shapes:1.0.2")
+
+    implementation("com.github.bumptech.glide:glide:4.16.0")
+    implementation("com.github.bumptech.glide:compose:1.0.0-beta01")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
 }
