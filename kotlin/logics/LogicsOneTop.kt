@@ -23,6 +23,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.scott.aeroshi.ProgressEvent
+import com.scott.aeroshi.R
 import com.scott.aeroshi.RustBridge
 import com.scott.aeroshi.ui.AEROSHI_VIDEO_PRESETS
 import com.scott.aeroshi.ui.AeroshiMediaHelper
@@ -94,7 +95,7 @@ class OneTopState(
             }.onFailure { err ->
                 Toast.makeText(
                     context,
-                    err.message ?: "Failed to read selected video.",
+                    err.message ?: context.getString(R.string.toast_video_read_failed),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -149,7 +150,7 @@ class OneTopState(
             activeJob?.cancel()
             isCompressing = false
             progressEvent = null
-            Toast.makeText(context, "Compression canceled.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.toast_compress_canceled), Toast.LENGTH_SHORT).show()
         } else if (!AeroshiMediaHelper.isFfmpegBundled(context)) {
             val cfg = activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled)
             val toastMsg = if (presetsEnabled) {
@@ -186,13 +187,13 @@ class OneTopState(
                 if (result?.ok == true) {
                     Toast.makeText(
                         context,
-                        "Saved: ${outputFile.name}",
+                        context.getString(R.string.toast_saved_fmt, outputFile.name),
                         Toast.LENGTH_LONG,
                     ).show()
                 } else {
                     Toast.makeText(
                         context,
-                        result?.detail ?: result?.code ?: "Compression failed.",
+                        result?.detail ?: result?.code ?: context.getString(R.string.toast_compress_failed),
                         Toast.LENGTH_LONG,
                     ).show()
                 }

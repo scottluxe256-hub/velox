@@ -81,6 +81,8 @@ import com.composables.icons.lucide.Scale
 import com.composables.icons.lucide.X
 import com.composables.icons.lucide.Zap
 import com.scott.aeroshi.ProgressEvent
+import androidx.compose.ui.res.stringResource
+import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.AEROSHI_SNAP_DURATION_MS
 import com.scott.aeroshi.logics.AEROSHI_SNAP_EASING
 import com.scott.aeroshi.logics.OneTopState
@@ -176,7 +178,7 @@ fun AeroshiOneTopSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "PRESETS",
+                    text = stringResource(R.string.top_presets),
                     color = presetsLabelColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -189,7 +191,11 @@ fun AeroshiOneTopSection(
             }
 
             Text(
-                text = if (state.presetsEnabled) "${state.activePresetIndex + 1} / ${state.presetCount}" else "OFF",
+                text = if (state.presetsEnabled) {
+                    "${state.activePresetIndex + 1} / ${state.presetCount}"
+                } else {
+                    stringResource(R.string.top_off)
+                },
                 color = presetsCounterColor,
                 style = TextStyle(
                     fontFamily = IbmPlexSans,
@@ -326,9 +332,9 @@ fun InputVideoGlassCard(
         ) {
             Text(
                 text = when {
-                    isProbing -> "Reading video..."
+                    isProbing -> stringResource(R.string.top_reading_video)
                     pickedVideo != null -> pickedVideo.displayName
-                    else -> "Select video"
+                    else -> stringResource(R.string.top_select_video)
                 },
                 color = if (pickedVideo != null || isProbing) {
                     AeroshiColors.TextPrimary
@@ -343,9 +349,9 @@ fun InputVideoGlassCard(
             )
             Text(
                 text = when {
-                    isProbing -> "Checking resolution & codec"
+                    isProbing -> stringResource(R.string.top_reading_video_sub)
                     pickedVideo != null -> pickedVideo.metaLine
-                    else -> "Tap to pick from storage"
+                    else -> stringResource(R.string.top_select_video_sub)
                 },
                 color = AeroshiColors.TextMuted,
                 style = TextStyle(
@@ -402,7 +408,7 @@ fun CompressGlassButton(
 
     val sublabel = if (isCompressing) {
         val pct = progressPercent?.roundToInt()?.coerceIn(0, 100) ?: 0
-        "$pct% · Running"
+        stringResource(R.string.top_running_fmt, pct)
     } else {
         preset.exportSublabel
     }
@@ -437,7 +443,7 @@ fun CompressGlassButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (isCompressing) "Cancel" else "Compress",
+                text = stringResource(if (isCompressing) R.string.top_cancel else R.string.top_compress),
                 color = AeroshiColors.TextActiveTab,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
@@ -501,9 +507,10 @@ fun CompressionProgressStrip(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = progress?.stage?.replaceFirstChar { it.uppercase() } ?: "Starting...",
-                color = AeroshiColors.TextMuted,
+                text = progress?.stage?.replaceFirstChar { it.uppercase() }
+                    ?: stringResource(R.string.top_starting),
                 fontSize = 10.5.sp,
+                color = AeroshiColors.TextMuted,
             )
             Text(
                 text = if (progress != null) {
@@ -546,13 +553,12 @@ fun PresetCarousel(
         label = "presetsEnableProgress",
     )
 
-    // Sweep sekali jalan tiap kartu baru plek diam di tengah saat toggle ON
+    // Sweep langsung jalan begitu kartu masuk tengah (currentPage), tanpa nunggu scroll diam total
     val sweepProgress = remember { Animatable(0f) }
-    val settledPage = pagerState.settledPage
-    val isScrolling = pagerState.isScrollInProgress
+    val activePage = pagerState.currentPage
 
-    LaunchedEffect(settledPage, isScrolling, presetsEnabled) {
-        if (!presetsEnabled || isScrolling) {
+    LaunchedEffect(activePage, presetsEnabled) {
+        if (!presetsEnabled) {
             sweepProgress.snapTo(0f)
         } else {
             sweepProgress.snapTo(0f)
@@ -598,7 +604,7 @@ fun PresetCarousel(
                 isActive = isActive,
                 presetsEnabled = presetsEnabled,
                 enableProgressProvider = { enableProgress.value },
-                isSweepTarget = presetsEnabled && page == settledPage && !isScrolling,
+                isSweepTarget = presetsEnabled && page == activePage,
                 sweepProgressProvider = { sweepProgress.value },
                 onClick = { onSelectPage(page) },
                 modifier = Modifier.fillMaxWidth(),
@@ -831,7 +837,7 @@ fun PresetCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Speed ${preset.speedLabel}",
+                text = stringResource(R.string.top_speed_fmt, preset.speedLabel),
                 color = AeroshiColors.TextMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,

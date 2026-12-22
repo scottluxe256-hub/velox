@@ -13,14 +13,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -231,106 +226,4 @@ fun AeroshiTheme(content: @Composable () -> Unit) {
         typography = AeroshiTypography,
         content = content,
     )
-}
-
-// =============================================================================
-// 4. IKON LUCIDE MURNI KOTLIN (0 file XML tambahan)
-// =============================================================================
-object AeroshiIcons {
-    val Clapperboard: ImageVector by lazy {
-        lucideIcon(
-            name = "Clapperboard",
-            "M 20.2 6 L 3 11 L 2.1 8.6 C 1.8 7.5 2.4 6.4 3.4 6.1 L 16.9 2.1 C 18 1.8 19.1 2.4 19.4 3.4 Z",
-            "M 6.2 5.3 L 9.3 9.2",
-            "M 12.4 3.4 L 15.5 7.4",
-            "M 3 11 H 21 V 19 A 2 2 0 0 1 19 21 H 5 A 2 2 0 0 1 3 19 Z",
-        )
-    }
-
-    val Image: ImageVector by lazy {
-        lucideIcon(
-            name = "Image",
-            "M 5 3 H 19 A 2 2 0 0 1 21 5 V 19 A 2 2 0 0 1 19 21 H 5 A 2 2 0 0 1 3 19 V 5 A 2 2 0 0 1 5 3 Z",
-            "M 11 9 A 2 2 0 1 1 7 9 A 2 2 0 1 1 11 9 Z",
-            "M 21 15 L 17.914 11.914 A 2 2 0 0 0 15.086 11.914 L 6 21",
-        )
-    }
-
-    val Music: ImageVector by lazy {
-        lucideIcon(
-            name = "Music",
-            "M 9 18 V 5 L 21 3 V 16",
-            "M 9 18 A 3 3 0 1 1 3 18 A 3 3 0 1 1 9 18 Z",
-            "M 21 16 A 3 3 0 1 1 15 16 A 3 3 0 1 1 21 16 Z",
-        )
-    }
-
-    val Info: ImageVector by lazy {
-        lucideIcon(
-            name = "Info",
-            "M 22 12 A 10 10 0 1 1 2 12 A 10 10 0 1 1 22 12 Z",
-            "M 12 16 V 12",
-            "M 12 8 H 12.01",
-        )
-    }
-
-    val Settings: ImageVector by lazy {
-        lucideIcon(
-            name = "Settings",
-            "M 12.22 2 h -0.44 a 2 2 0 0 0 -2 2 v 0.18 a 2 2 0 0 1 -1 1.73 l -0.43 0.25 a 2 2 0 0 1 -2 0 l -0.15 -0.08 a 2 2 0 0 0 -2.73 0.73 l -0.22 0.38 a 2 2 0 0 0 0.73 2.73 l 0.15 0.1 a 2 2 0 0 1 1 1.72 v 0.51 a 2 2 0 0 1 -1 1.74 l -0.15 0.09 a 2 2 0 0 0 -0.73 2.73 l 0.22 0.38 a 2 2 0 0 0 2.73 0.73 l 0.15 -0.08 a 2 2 0 0 1 2 0 l 0.43 0.25 a 2 2 0 0 1 1 1.73 V 20 a 2 2 0 0 0 2 2 h 0.44 a 2 2 0 0 0 2 -2 v -0.18 a 2 2 0 0 1 1 -1.73 l 0.43 -0.25 a 2 2 0 0 1 2 0 l 0.15 0.08 a 2 2 0 0 0 2.73 -0.73 l 0.22 -0.39 a 2 2 0 0 0 -0.73 -2.73 l -0.15 -0.08 a 2 2 0 0 1 -1 -1.74 v -0.5 a 2 2 0 0 1 1 -1.74 l 0.15 -0.09 a 2 2 0 0 0 0.73 -2.73 l -0.22 -0.38 a 2 2 0 0 0 -2.73 -0.73 l -0.15 0.08 a 2 2 0 0 1 -2 0 l -0.43 -0.25 a 2 2 0 0 1 -1 -1.73 V 4 a 2 2 0 0 0 -2 -2 z",
-            "M 15 12 A 3 3 0 1 1 9 12 A 3 3 0 1 1 15 12 Z",
-        )
-    }
-
-    val Home: ImageVector by lazy {
-        lucideIcon(
-            name = "Home",
-            "M 15 21 v -8 a 1 1 0 0 0 -1 -1 h -4 a 1 1 0 0 0 -1 1 v 8",
-            "M 3 10 a 2 2 0 0 1 0.709 -1.528 l 7 -5.999 a 2 2 0 0 1 2.582 0 l 7 5.999 A 2 2 0 0 1 21 10 v 9 a 2 2 0 0 1 -2 2 H 5 a 2 2 0 0 1 -2 -2 z",
-        )
-    }
-
-    val Archive: ImageVector by lazy {
-        lucideIcon(
-            name = "Archive",
-            "M 3 3 H 21 A 1 1 0 0 1 22 4 V 7 A 1 1 0 0 1 21 8 H 3 A 1 1 0 0 1 2 7 V 4 A 1 1 0 0 1 3 3 Z",
-            "M 4 8 v 11 a 2 2 0 0 0 2 2 h 12 a 2 2 0 0 0 2 -2 V 8",
-            "M 10 12 h 4",
-        )
-    }
-
-    val Heart: ImageVector by lazy {
-        lucideIcon(
-            name = "Heart",
-            "M 19 14 c 1.49 -1.46 3 -3.21 3 -5.5 A 5.5 5.5 0 0 0 16.5 3 c -1.76 0 -3 0.5 -4.5 2 c -1.5 -1.5 -2.74 -2 -4.5 -2 A 5.5 5.5 0 0 0 2 8.5 c 0 2.3 1.5 4.05 3 5.5 l 7 7 Z",
-        )
-    }
-
-    val BookOpen: ImageVector by lazy {
-        lucideIcon(
-            name = "BookOpen",
-            "M 12 7 v 14",
-            "M 3 18 a 1 1 0 0 1 -1 -1 V 4 a 1 1 0 0 1 1 -1 h 5 a 4 4 0 0 1 4 4 a 4 4 0 0 1 4 -4 h 5 a 1 1 0 0 1 1 1 v 13 a 1 1 0 0 1 -1 1 h -6 a 3 3 0 0 0 -3 3 a 3 3 0 0 0 -3 -3 z",
-        )
-    }
-
-    private fun lucideIcon(name: String, vararg paths: String): ImageVector =
-        ImageVector.Builder(
-            name = name,
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).apply {
-            paths.forEach { d ->
-                addPath(
-                    pathData = PathParser().parsePathString(d).toNodes(),
-                    fill = null,
-                    stroke = SolidColor(Color.White),
-                    strokeLineWidth = 1.9f,
-                    strokeLineCap = StrokeCap.Round,
-                    strokeLineJoin = StrokeJoin.Round,
-                )
-            }
-        }.build()
 }

@@ -69,18 +69,30 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import com.scott.aeroshi.R
+import com.composables.icons.lucide.Archive
+import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Clapperboard
+import com.composables.icons.lucide.Heart
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Image
+import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Music
+import com.composables.icons.lucide.Settings
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 
-enum class AeroshiMode(val label: String, val icon: ImageVector) {
-    VIDEO("Video", AeroshiIcons.Clapperboard),
-    PHOTO("Photo", AeroshiIcons.Image),
-    AUDIO("Audio", AeroshiIcons.Music),
+enum class AeroshiMode(@StringRes val labelRes: Int, val icon: ImageVector) {
+    VIDEO(R.string.mode_video, Lucide.Clapperboard),
+    PHOTO(R.string.mode_photo, Lucide.Image),
+    AUDIO(R.string.mode_audio, Lucide.Music),
 }
 
-enum class AeroshiNavTab(val label: String, val icon: ImageVector) {
-    HOME("Home", AeroshiIcons.Home),
-    DRAFT("Draft", AeroshiIcons.Archive),
-    SUPPORT("Support", AeroshiIcons.Heart),
-    GUIDE("Guide", AeroshiIcons.BookOpen),
+enum class AeroshiNavTab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.nav_home, Lucide.House),
+    DRAFT(R.string.nav_draft, Lucide.Archive),
+    SUPPORT(R.string.nav_support, Lucide.Heart),
+    GUIDE(R.string.nav_guide, Lucide.BookOpen),
 }
 
 private data class HeaderMetrics(
@@ -130,25 +142,22 @@ fun AeroshiShell(
                 if (selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO) {
                     AeroshiHomeScreen()
                 } else {
-                    val label = if (selectedNavTab != AeroshiNavTab.HOME) {
-                        selectedNavTab.label
+                    val labelRes = if (selectedNavTab != AeroshiNavTab.HOME) {
+                        selectedNavTab.labelRes
                     } else {
-                        selectedMode.label
+                        selectedMode.labelRes
                     }
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "$label · Coming next",
+                            text = stringResource(R.string.coming_next_fmt, stringResource(labelRes)),
                             color = AeroshiColors.TextMuted,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                }
-            }
-        }
 
         AeroshiBottomNav(
             selectedTab = selectedNavTab,
@@ -240,15 +249,15 @@ fun AeroshiTopHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 GlassCircleIconButton(
-                    icon = AeroshiIcons.Info,
-                    contentDescription = "Info",
+                    icon = Lucide.Info,
+                    contentDescription = stringResource(R.string.cd_info),
                     buttonSize = metrics.circleBtnSize,
                     iconSize = metrics.circleIconSize,
                     onClick = onInfoClick,
                 )
                 GlassCircleIconButton(
-                    icon = AeroshiIcons.Settings,
-                    contentDescription = "Settings",
+                    icon = Lucide.Settings,
+                    contentDescription = stringResource(R.string.cd_settings),
                     buttonSize = metrics.circleBtnSize,
                     iconSize = metrics.circleIconSize,
                     onClick = onSettingsClick,
@@ -278,7 +287,7 @@ private fun AppLogoBadge(
         // Zoom tipis 1.05f + CircleShape menghilangkan sisa sudut putih dari ic_launcher_art.webp
         Image(
             painter = painterResource(id = R.drawable.ic_launcher_art),
-            contentDescription = "Aeroshi",
+            contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
@@ -303,6 +312,7 @@ private fun ModeSwitchPill(
     val layoutDirection = LocalLayoutDirection.current
     val modes = AeroshiMode.entries
     val selectedIndex = modes.indexOf(selectedMode).coerceAtLeast(0)
+    val modeLabels = modes.map { stringResource(it.labelRes) }
 
     val iconSlotPx = remember(metrics, density) {
         ceil(with(density) { (metrics.tabIconSize + metrics.tabIconGap).toPx() })
@@ -319,10 +329,10 @@ private fun ModeSwitchPill(
         )
     }
     // Ukur sekali dengan SemiBold agar lebar container luar konstan & teks tidak lompat
-    val baseWidthsPx = remember(metrics, textMeasurer, density, layoutDirection) {
-        modes.map { mode ->
+    val baseWidthsPx = remember(metrics, textMeasurer, density, layoutDirection, modeLabels) {
+        modeLabels.map { label ->
             val measured = textMeasurer.measure(
-                text = mode.label,
+                text = label,
                 style = tabTextStyle,
                 maxLines = 1,
                 softWrap = false,
@@ -351,10 +361,10 @@ private fun ModeSwitchPill(
         mutableStateOf(List(modes.size) { if (it == selectedIndex) 1f else 0f })
     }
     var toWeights by remember { mutableStateOf(fromWeights) }
-    var fromPillLeft by remember(metrics, layoutDirection) {
+    var fromPillLeft by remember(metrics, layoutDirection, modeLabels) {
         mutableFloatStateOf(targetLeftFor(selectedIndex))
     }
-    var fromPillWidth by remember(metrics, layoutDirection) {
+    var fromPillWidth by remember(metrics, layoutDirection, modeLabels) {
         mutableFloatStateOf(targetWidthFor(selectedIndex))
     }
 
@@ -476,6 +486,7 @@ private fun ModeSwitchPill(
                 modes.forEachIndexed { index, mode ->
                     ModeTabItem(
                         mode = mode,
+                        label = modeLabels[index],
                         selected = index == selectedIndex,
                         reveal = reveals[index],
                         tabWidthPx = tabWidthsPx[index],
@@ -492,6 +503,7 @@ private fun ModeSwitchPill(
 @Composable
 private fun ModeTabItem(
     mode: AeroshiMode,
+    label: String,
     selected: Boolean,
     reveal: Float,
     tabWidthPx: Int,
@@ -567,7 +579,7 @@ private fun ModeTabItem(
             }
         }
         Text(
-            text = mode.label,
+            text = label,
             color = contentColor,
             fontSize = metrics.tabFontSize,
             lineHeight = (metrics.tabFontSize.value + 2.5f).sp,
@@ -781,7 +793,7 @@ private fun BottomNavItem(
             modifier = Modifier.size(17.dp),
         )
         Text(
-            text = tab.label,
+            text = stringResource(tab.labelRes),
             color = contentColor,
             fontSize = 10.5.sp,
             lineHeight = 13.sp,
