@@ -419,7 +419,7 @@ fun <T> AeroshiOptionPopup(
                                 modifier = rowBase
                                     .onGloballyPositioned { if (isSelected && selectedTopPx < 0) selectedTopPx = it.positionInParent().y.roundToInt() }
                                     .graphicsLayer { alpha = if (opt.enabled) 1f else 0.42f }
-                                    .clickable(opt.enabled, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { dismissAnimated { onSelect(opt.value) } }
+                                    .clickable(enabled = opt.enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { dismissAnimated { onSelect(opt.value) } }
                                     .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
