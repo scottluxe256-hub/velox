@@ -125,3 +125,4 @@ pub fn build_av1_svt_args(opts: &Av1SvtOptions<'_>) -> Result<Vec<String>, Strin
     }
 
     Ok(args)
+}

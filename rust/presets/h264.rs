@@ -153,3 +153,4 @@ pub fn build_h264_args(opts: &H264Options<'_>) -> Result<Vec<String>, String> {
     }
 
     Ok(args)
+}

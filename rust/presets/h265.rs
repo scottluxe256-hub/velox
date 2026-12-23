@@ -155,3 +155,4 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
     }
 
     Ok(args)
+}
