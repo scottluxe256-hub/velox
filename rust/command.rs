@@ -562,3 +562,4 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
     });
 
     Ok(passes)
+}
