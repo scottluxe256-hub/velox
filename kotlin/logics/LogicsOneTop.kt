@@ -174,15 +174,6 @@ class OneTopState(
             progressEvent = null
             activeJob = scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        RustBridge.compress(context, request) { ev ->
-                            scope.launch(Dispatchers.Main.immediate) {
-                                progressEvent = ev
-                            }
-                        }
-                    }.getOrNull()
-                }
-                val result = withContext(Dispatchers.IO) {
                     val firstTry = runCatching {
                         RustBridge.compress(context, request) { ev ->
                             scope.launch(Dispatchers.Main.immediate) {

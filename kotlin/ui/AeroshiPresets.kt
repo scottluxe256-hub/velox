@@ -49,9 +49,6 @@ data class VideoPresetTemplate(
     val tuneProfile: String,
     val paramsEnabled: Boolean = true,
     val colorRange: String = "tv",
-) {
-    val paramsEnabled: Boolean = true,
-    val colorRange: String = "tv",
     val rateControl: String = "crf", // "crf" | "vbr" | "cbr"
     val videoBitrateKbps: Int? = null,
     val gopSize: Int? = null,        // null = auto (detik preset × FPS di Rust)
