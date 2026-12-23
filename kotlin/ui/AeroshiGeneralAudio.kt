@@ -60,6 +60,7 @@ fun AeroshiGeneralAudioSection(
     controlsEnabled: Boolean,
     onSwitchToMkv: () -> Unit,
     modifier: Modifier = Modifier,
+    showPlaceholder: Boolean = false,
 ) {
     var showCodecSheet by remember { mutableStateOf(false) }
     var showBitrateSheet by remember { mutableStateOf(false) }
@@ -161,13 +162,14 @@ fun AeroshiGeneralAudioSection(
             AeroshiSettingRow(
                 icon = if (state.isMute) Lucide.VolumeX else Lucide.Volume2,
                 label = stringResource(R.string.general_audio_codec),
-                value = state.selectedCodec.label,
+                value = if (showPlaceholder) stringResource(R.string.general_choose_codec) else state.selectedCodec.label,
                 enabled = controlsEnabled,
                 onClick = { showCodecSheet = true },
+                isPlaceholder = showPlaceholder,
             )
 
             // Mode (khusus FDK-AAC: CBR | VBR, Opus: CBR | VBR | CVBR)
-            if (state.supportedRateModes.isNotEmpty()) {
+            if (!showPlaceholder && state.supportedRateModes.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -222,7 +224,7 @@ fun AeroshiGeneralAudioSection(
             }
 
             // Bitrate / VBR 1..5
-            if (state.showFdkVbrSelector || state.showBitrateRow) {
+            if (!showPlaceholder && (state.showFdkVbrSelector || state.showBitrateRow)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -250,7 +252,7 @@ fun AeroshiGeneralAudioSection(
             }
 
             // Profile (khusus FDK-AAC: LC | HE | HEv2)
-            if (state.showProfileRow) {
+            if (!showPlaceholder && state.showProfileRow) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -318,7 +320,7 @@ fun AeroshiGeneralAudioSection(
             }
 
             // Peringatan kompatibilitas container
-            if (warningText != null) {
+            if (!showPlaceholder && warningText != null) { 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

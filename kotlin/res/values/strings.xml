@@ -105,4 +105,7 @@
     <string name="general_switch_mkv">Use MKV</string>
     <string name="general_err_audio_not_picked">Select a replacement audio file or turn off Replace.</string>
     <string name="cd_clear_audio">Remove replacement audio</string>
+    <string name="general_choose_codec">Choose codec</string>
+    <string name="cd_slider_decrease">Decrease value</string>
+    <string name="cd_slider_increase">Increase value</string>
 </resources>

@@ -655,7 +655,7 @@ object AeroshiMediaHelper {
                         fps = format.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble()
                     }
                 } else if (mime.startsWith("audio/") && audioCodec == null) {
-                    audioCodec = mime.substringAfter('/')
+                    audioCodec = mimeToAudioCodecName(mime)
                 }
             }
         } catch (_: Throwable) {

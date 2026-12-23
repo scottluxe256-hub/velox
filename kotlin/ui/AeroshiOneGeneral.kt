@@ -55,6 +55,7 @@ fun AeroshiOneGeneralSection(
     var showSpeedSheet by remember { mutableStateOf(false) }
 
     val controlsEnabled = state.controlsEnabled
+    val showCodecPlaceholder = !state.hasVideo && !state.oneTopState.presetsEnabled
     val cardShape = RoundedCornerShape(18.dp)
     val cardFill = remember {
         Brush.verticalGradient(
@@ -89,10 +90,11 @@ fun AeroshiOneGeneralSection(
             AeroshiGridDropdownCard(
                 icon = Lucide.Film,
                 label = stringResource(R.string.general_video_codec),
-                value = state.videoCodec.label,
+                value = if (showCodecPlaceholder) stringResource(R.string.general_choose_codec) else state.videoCodec.label,
                 enabled = controlsEnabled,
                 onClick = { showCodecSheet = true },
                 modifier = Modifier.weight(1f),
+                isPlaceholder = showCodecPlaceholder,
             )
             AeroshiGridDropdownCard(
                 icon = Lucide.Maximize2,
@@ -225,6 +227,8 @@ fun AeroshiOneGeneralSection(
                             step = 1,
                             enabled = controlsEnabled,
                             onValueChange = state::onCrfChange,
+                            minusContentDescription = stringResource(R.string.cd_slider_decrease),
+                            plusContentDescription = stringResource(R.string.cd_slider_increase),
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -272,6 +276,8 @@ fun AeroshiOneGeneralSection(
                             step = sliderStep,
                             enabled = controlsEnabled,
                             onValueChange = state::onVideoBitrateChange,
+                            minusContentDescription = stringResource(R.string.cd_slider_decrease),
+                            plusContentDescription = stringResource(R.string.cd_slider_increase),
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -333,11 +339,12 @@ fun AeroshiOneGeneralSection(
 
                 // Baris Frame rate (bottom sheet) + Speed (bottom sheet)
                 AeroshiSettingRow(
-                    icon = Lucide.Gauge,
-                    label = stringResource(R.string.general_frame_rate),
-                    value = state.targetFps?.let { "${it} fps" } ?: stringResource(R.string.general_original),
-                    enabled = controlsEnabled,
-                    onClick = { showFpsSheet = true },
+                    icon = Lucide.Zap,
+                    label = stringResource(R.string.general_speed),
+                    value = if (showCodecPlaceholder) "—" else state.videoCodec.formatSpeedLabel(state.encoderPreset),
+                    enabled = controlsEnabled && !state.videoCodec.isHw,
+                    onClick = { showSpeedSheet = true },
+                    isPlaceholder = showCodecPlaceholder,
                 )
                 Box(
                     modifier = Modifier
@@ -364,6 +371,7 @@ fun AeroshiOneGeneralSection(
             containerExt = state.outputExt,
             controlsEnabled = controlsEnabled,
             onSwitchToMkv = state::onSwitchContainerToMkv,
+            showPlaceholder = showCodecPlaceholder,
         )
     }
 
