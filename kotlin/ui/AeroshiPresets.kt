@@ -266,6 +266,41 @@ data class PickedVideo(
         }
 }
 
+data class PickedAudio(
+    val displayName: String,
+    val localPath: String,
+    val codec: String,
+    val sampleRateHz: Int,
+    val channels: Int,
+    val durationMs: Long,
+    val sizeBytes: Long,
+    val fromVideoContainer: Boolean,
+) {
+    val metaLine: String
+        get() {
+            val parts = buildList {
+                if (codec.isNotBlank() && codec != "unknown") {
+                    add(formatAudioCodecLabel(codec))
+                }
+                if (sampleRateHz > 0) {
+                    val khz = if (sampleRateHz % 1000 == 0) {
+                        "${sampleRateHz / 1000} kHz"
+                    } else {
+                        String.format(Locale.US, "%.1f kHz", sampleRateHz / 1000.0)
+                    }
+                    add(khz)
+                }
+                if (durationMs > 0L) {
+                    add(formatDurationMs(durationMs))
+                }
+                if (sizeBytes > 0L) {
+                    add(formatFileSize(sizeBytes))
+                }
+            }
+            return if (parts.isEmpty()) "Audio ready" else parts.joinToString(" · ")
+        }
+}
+
 object AeroshiMediaHelper {
     private const val USER_PRESETS_FILE = "user_presets.json"
 
@@ -278,10 +313,18 @@ object AeroshiMediaHelper {
         preset: VideoPresetTemplate,
         paramsEnabled: Boolean = preset.paramsEnabled,
     ): Pair<JobRequest, File> {
-        val outputFile = buildOutputFile(context, preset.outputExt)
+    fun buildJobRequest(
+        context: Context,
+        video: PickedVideo,
+        presetConfig: PresetConfig,
+        outputExt: String,
+        audioSourcePath: String? = null,
+    ): Pair<JobRequest, File> {
+        val safeExt = outputExt.trim().trimStart('.').lowercase(Locale.ROOT).ifBlank { "mp4" }
+        val outputFile = buildOutputFile(context, safeExt)
         val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
         val codecReport = MediaCodecEvaluator.evaluate(context)
-        val hwDecoder = if (preset.videoCodec.equals("copy", ignoreCase = true)) {
+        val hwDecoder = if (presetConfig.videoCodec.equals("copy", ignoreCase = true)) {
             null
         } else {
             codecReport.resolveHwDecoderFor(video.probe)
@@ -290,14 +333,146 @@ object AeroshiMediaHelper {
             inputPath = video.localPath,
             outputPath = outputFile.absolutePath,
             tempDir = tempDir.absolutePath,
-            audioSourcePath = null,
+            audioSourcePath = audioSourcePath,
             durationMs = video.probe.durationMs.takeIf { it > 0L },
             sourceFps = video.probe.fps.takeIf { it.isFinite() && it > 0.0 },
             inputHasAlpha = video.probe.hasAlpha,
             hwDecoderCodec = hwDecoder,
-            preset = preset.toPresetConfig(paramsEnabledOverride = paramsEnabled),
+            preset = presetConfig,
         )
         return request to outputFile
+    }
+
+    /** Disimpan di folder terpisah (`aeroshi_audio_input`) agar nggak terhapus saat ganti video utama. */
+    fun importAndProbeAudio(context: Context, uri: Uri): Result<PickedAudio> = runCatching {
+        val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
+        val ext = displayName.substringAfterLast('.', missingDelimiterValue = "m4a")
+            .lowercase(Locale.ROOT)
+            .filter { it.isLetterOrDigit() }
+            .ifBlank { "m4a" }
+
+        val audioDir = File(context.cacheDir, "aeroshi_audio_input").apply {
+            if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+        }
+        val destFile = File(audioDir, "audio_source.$ext")
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: error("Unable to open selected audio file.")
+        inputStream.use { src ->
+            destFile.outputStream().use { dst -> src.copyTo(dst) }
+        }
+        val actualSize = destFile.length().takeIf { it > 0L } ?: reportedSize
+
+        val rustProbe = if (isFfmpegBundled(context)) {
+            runCatching { RustBridge.probe(context, destFile.absolutePath) }.getOrNull()
+        } else {
+            null
+        }
+        val extractorHints = readAudioTrackDetails(destFile.absolutePath)
+        val retrieverInfo = readAudioRetrieverInfo(destFile.absolutePath)
+
+        val audioCodec = rustProbe?.data?.audioCodec?.takeIf { it.isNotBlank() }
+            ?: extractorHints.audioCodec
+            ?: if (retrieverInfo.hasAudio) "audio" else null
+
+        if (audioCodec == null) {
+            destFile.delete()
+            error("Selected file has no audio track.")
+        }
+
+        val durationMs = rustProbe?.data?.durationMs?.takeIf { it > 0L }
+            ?: extractorHints.durationMs.takeIf { it > 0L }
+            ?: retrieverInfo.durationMs
+
+        val fromVideo = extractorHints.hasVideo ||
+            (rustProbe?.data?.width ?: 0) > 0 ||
+            ext in setOf("mp4", "mkv", "mov", "m4v", "webm", "avi")
+
+        PickedAudio(
+            displayName = displayName,
+            localPath = destFile.absolutePath,
+            codec = audioCodec,
+            sampleRateHz = extractorHints.sampleRateHz,
+            channels = extractorHints.channels,
+            durationMs = durationMs,
+            sizeBytes = actualSize,
+            fromVideoContainer = fromVideo,
+        )
+    }
+
+    private data class AudioTrackDetails(
+        val audioCodec: String? = null,
+        val sampleRateHz: Int = 0,
+        val channels: Int = 0,
+        val durationMs: Long = 0L,
+        val hasVideo: Boolean = false,
+    )
+
+    private fun readAudioTrackDetails(path: String): AudioTrackDetails {
+        val extractor = MediaExtractor()
+        var audioCodec: String? = null
+        var sampleRate = 0
+        var channels = 0
+        var durationMs = 0L
+        var hasVideo = false
+        try {
+            extractor.setDataSource(path)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.ROOT)
+                if (mime.startsWith("video/")) {
+                    hasVideo = true
+                } else if (mime.startsWith("audio/") && audioCodec == null) {
+                    audioCodec = mimeToAudioCodecName(mime)
+                    if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                    if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    }
+                    if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000L
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Biarkan fallback retriever/FFmpeg
+        } finally {
+            runCatching { extractor.release() }
+        }
+        return AudioTrackDetails(audioCodec, sampleRate, channels, durationMs, hasVideo)
+    }
+
+    private data class AudioRetrieverInfo(
+        val hasAudio: Boolean = false,
+        val durationMs: Long = 0L,
+    )
+
+    private fun readAudioRetrieverInfo(path: String): AudioRetrieverInfo {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            AudioRetrieverInfo(hasAudio, durationMs)
+        } catch (_: Throwable) {
+            AudioRetrieverInfo()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun mimeToAudioCodecName(mime: String): String = when {
+        mime.contains("mp4a") -> "aac"
+        mime.contains("opus") -> "opus"
+        mime.contains("mpeg") -> "mp3"
+        mime.contains("flac") -> "flac"
+        mime.contains("alac") -> "alac"
+        mime.contains("eac3") -> "eac3"
+        mime.contains("ac3") -> "ac3"
+        mime.contains("vorbis") -> "vorbis"
+        mime.contains("raw") -> "pcm"
+        else -> mime.substringAfter('/').ifBlank { "audio" }
     }
 
     fun buildOutputFile(context: Context, ext: String): File {
@@ -541,4 +716,59 @@ fun formatFileSize(bytes: Long): String {
     val mb = kb / 1024.0
     if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
     return String.format(Locale.US, "%.2f GB", mb / 1024.0)
+}
+
+fun formatAudioCodecLabel(raw: String): String = when (raw.trim().lowercase(Locale.ROOT)) {
+    "libfdk_aac", "fdk_aac", "aac_lc" -> "FDK-AAC"
+    "libfdk_aac_he", "fdk_aac_he", "aac_he" -> "FDK-AAC HE"
+    "libfdk_aac_hev2", "fdk_aac_hev2", "aac_he_v2" -> "FDK-AAC HEv2"
+    "libfdk_xhe_aac", "xhe_aac" -> "xHE-AAC"
+    "aac", "mp4a" -> "AAC"
+    "libopus", "opus" -> "Opus"
+    "ac3" -> "AC3"
+    "eac3", "ec3" -> "EAC3"
+    "flac" -> "FLAC"
+    "alac" -> "ALAC"
+    "pcm_s16le", "pcm16", "wav" -> "PCM 16-bit"
+    "pcm_s24le", "pcm24", "wav24" -> "PCM 24-bit"
+    "pcm_f32le", "pcm32f", "wav32f" -> "PCM 32-bit"
+    "copy" -> "Copy"
+    "mute" -> "Mute"
+    else -> raw.uppercase(Locale.ROOT)
+}
+
+fun formatBitrateKbps(kbps: Int): String {
+    if (kbps < 1000) return "$kbps kbps"
+    val mbps = kbps / 1000.0
+    return if (kbps % 1000 == 0) {
+        String.format(Locale.US, "%.0f Mbps", mbps)
+    } else {
+        String.format(Locale.US, "%.1f Mbps", mbps)
+    }
+}
+
+fun formatDurationMs(ms: Long): String {
+    if (ms <= 0L) return "0:00"
+    val totalSec = ms / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
+    }
+}
+
+fun validateAudioForContainer(audioCodec: String, containerExt: String): String? {
+    val codec = audioCodec.trim().lowercase(Locale.ROOT)
+    val ext = containerExt.trim().trimStart('.').lowercase(Locale.ROOT)
+    val isPcm = codec in setOf("pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm16", "pcm24", "pcm32f", "pcm", "wav")
+    return when {
+        ext == "webm" && codec !in setOf("libopus", "opus") ->
+            "WebM only supports Opus audio. Switch container to MKV."
+        ext in setOf("mp4", "m4v", "m4a") && isPcm ->
+            "PCM audio is not supported in .$ext. Switch container to MKV."
+        else -> null
+    }
 }

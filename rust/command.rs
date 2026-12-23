@@ -526,7 +526,11 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
     .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
 
     args.extend(audio_plan.args);
-    if audio_plan.need_shortest {
+    if audio_plan.need_shortest
+        || (audio_mode == "replace"
+            && cfg.pad_audio_to_video
+            && !audio_codec.eq_ignore_ascii_case("copy"))
+    {
         args.push("-shortest".to_string());
     }
 

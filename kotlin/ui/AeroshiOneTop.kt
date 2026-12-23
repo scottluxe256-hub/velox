@@ -79,6 +79,7 @@ import com.composables.icons.lucide.Film
 import com.composables.icons.lucide.Gamepad2
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Monitor
+import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.PenTool
 import com.composables.icons.lucide.Scale
 import com.composables.icons.lucide.X
@@ -135,12 +136,46 @@ fun AeroshiOneTopSection(
 
             CompressGlassButton(
                 preset = state.activePreset,
+                sublabelOverride = state.liveCompressSublabel,
                 hasVideo = state.pickedVideo != null,
                 isCompressing = state.isCompressing,
                 progressPercent = state.progressEvent?.percent,
                 onClick = state::onCompressClick,
                 modifier = Modifier.fillMaxHeight(),
             )
+        }
+
+        // Indikator tipis 1 baris saat mode Replace aktif & file audio sudah dipilih
+        AnimatedVisibility(
+            visible = !state.attachedAudioName.isNullOrBlank(),
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(140)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = horizontalPad, end = horizontalPad, top = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AeroshiColors.Slate1.copy(alpha = 0.42f))
+                    .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.Music,
+                    contentDescription = null,
+                    tint = AeroshiColors.TextActiveTab,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text(
+                    text = stringResource(R.string.top_audio_replaced_fmt, state.attachedAudioName.orEmpty()),
+                    color = AeroshiColors.TextMuted,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         // Progress strip ramping (muncul hanya saat encode berjalan)
@@ -382,6 +417,7 @@ fun CompressGlassButton(
     progressPercent: Double?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    sublabelOverride: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -413,7 +449,7 @@ fun CompressGlassButton(
         val pct = progressPercent?.roundToInt()?.coerceIn(0, 100) ?: 0
         stringResource(R.string.top_running_fmt, pct)
     } else {
-        preset.exportSublabel
+        sublabelOverride ?: preset.exportSublabel
     }
 
     Column(
@@ -942,6 +978,7 @@ fun AeroshiGlassToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -975,6 +1012,7 @@ fun AeroshiGlassToggle(
         modifier = modifier
             .clip(CircleShape)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Switch,

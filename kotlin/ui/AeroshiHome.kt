@@ -51,6 +51,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Save
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.rememberOneTopState
+import com.scott.aeroshi.logics.rememberOneGeneralState
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general),
@@ -64,6 +65,7 @@ fun AeroshiHomeScreen(
 ) {
     val context = LocalContext.current
     val oneTopState = rememberOneTopState()
+    val generalState = rememberOneGeneralState(oneTopState)
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
 
     BoxWithConstraints(
@@ -110,23 +112,36 @@ fun AeroshiHomeScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Slot konten tiap tab (next: AeroshiOneGeneral / Advanced / Output)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalPad)
-                    .height(120.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(AeroshiColors.Surface)
-                    .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)),
-                    color = AeroshiColors.TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+            // Slot konten tiap tab
+            when (activeTab) {
+                VideoConfigTab.GENERAL -> {
+                    AeroshiOneGeneralSection(
+                        state = generalState,
+                        horizontalPad = horizontalPad,
+                    )
+                }
+
+                VideoConfigTab.ADVANCED,
+                VideoConfigTab.OUTPUT,
+                -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad)
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(AeroshiColors.Surface)
+                            .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)),
+                            color = AeroshiColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }

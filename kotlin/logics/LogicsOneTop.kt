@@ -23,6 +23,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.scott.aeroshi.ProgressEvent
+import com.scott.aeroshi.PresetConfig
 import com.scott.aeroshi.R
 import com.scott.aeroshi.RustBridge
 import com.scott.aeroshi.ui.AEROSHI_VIDEO_PRESETS
@@ -73,6 +74,31 @@ class OneTopState(
 
     private var activeJob: Job? = null
     private var launchVideoPicker: (() -> Unit)? = null
+    private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null
+    private var audioSourcePathProvider: (() -> String?)? = null
+    private var audioAttachedNameProvider: (() -> String?)? = null
+    private var compressSublabelProvider: (() -> String)? = null
+    private var validateProvider: (() -> String?)? = null
+
+    val attachedAudioName: String?
+        get() = audioAttachedNameProvider?.invoke()
+
+    val liveCompressSublabel: String
+        get() = compressSublabelProvider?.invoke() ?: activePreset.exportSublabel
+
+    internal fun attachGeneralProviders(
+        presetConfigProvider: () -> Pair<PresetConfig, String>,
+        audioSourcePathProvider: () -> String?,
+        audioAttachedNameProvider: () -> String?,
+        compressSublabelProvider: () -> String,
+        validateProvider: () -> String?,
+    ) {
+        this.presetConfigProvider = presetConfigProvider
+        this.audioSourcePathProvider = audioSourcePathProvider
+        this.audioAttachedNameProvider = audioAttachedNameProvider
+        this.compressSublabelProvider = compressSublabelProvider
+        this.validateProvider = validateProvider
+    }
 
     internal fun attachVideoPicker(launcher: () -> Unit) {
         launchVideoPicker = launcher
@@ -152,54 +178,101 @@ class OneTopState(
             progressEvent = null
             Toast.makeText(context, context.getString(R.string.toast_compress_canceled), Toast.LENGTH_SHORT).show()
         } else if (!AeroshiMediaHelper.isFfmpegBundled(context)) {
-            val cfg = activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled)
-            val toastMsg = if (presetsEnabled) {
-                "FFmpeg off · Ready: ${activePreset.title} (${formatCodecLabel(cfg.videoCodec)} · CRF ${cfg.crf} · ${cfg.encoderPreset})"
-            } else {
-                "FFmpeg off · Preset OFF (${formatCodecLabel(cfg.videoCodec)} · CRF ${cfg.crf} · params off)"
+            val validationError = validateProvider?.invoke()
+            if (validationError != null) {
+                Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
+                return
+            }
+            val (cfg, outExt) = presetConfigProvider?.invoke()
+                ?: (activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled) to activePreset.outputExt)
+            val audioPath = audioSourcePathProvider?.invoke()
+
+            val detailSummary = buildString {
+                append(formatCodecLabel(cfg.videoCodec))
+                append(" · ")
+                append(cfg.rateControl.uppercase())
+                if (cfg.rateControl == "crf") append(" ${cfg.crf}") else append(" ${cfg.videoBitrateKbps}k")
+                if (cfg.twoPass) append(" · 2P")
+                if (cfg.audioMode == "mute") append(" · Mute")
+                else if (cfg.audioMode == "replace") append(" · Replace")
+                append(" · .").append(outExt)
             }
             Toast.makeText(
                 context,
-                toastMsg,
+                "FFmpeg off · Ready: $detailSummary",
                 Toast.LENGTH_LONG,
             ).show()
         } else {
+            val validationError = validateProvider?.invoke()
+            if (validationError != null) {
+                Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
+                return
+            }
+            val (cfg, outExt) = presetConfigProvider?.invoke()
+                ?: (activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled) to activePreset.outputExt)
+            val audioPath = audioSourcePathProvider?.invoke()
+
             val (request, outputFile) = AeroshiMediaHelper.buildJobRequest(
                 context = context,
                 video = currentVideo,
-                preset = activePreset,
-                paramsEnabled = presetsEnabled,
+                presetConfig = cfg,
+                outputExt = outExt,
+                audioSourcePath = audioPath,
             )
             isCompressing = true
             progressEvent = null
             activeJob = scope.launch {
                 val result = withContext(Dispatchers.IO) {
-                    val firstTry = runCatching {
-                        RustBridge.compress(context, request) { ev ->
+                    var activeReq = request
+                    var res = runCatching {
+                        RustBridge.compress(context, activeReq) { ev ->
                             scope.launch(Dispatchers.Main.immediate) {
                                 progressEvent = ev
                             }
                         }
                     }.getOrNull()
 
+                    // Fallback lapis 1: HW decoder gagal di runtime -> CPU decoder
                     if (
-                        firstTry?.ok != true &&
-                        firstTry?.code != "STATUS_CANCELLED" &&
-                        request.hwDecoderCodec != null &&
+                        res?.ok != true &&
+                        res?.code != "STATUS_CANCELLED" &&
+                        activeReq.hwDecoderCodec != null &&
                         isCompressing
                     ) {
-                        // Driver HW decoder gagal di runtime -> ulang sekali otomatis pakai CPU decoder
-                        val cpuRequest = request.copy(hwDecoderCodec = null)
-                        runCatching {
-                            RustBridge.compress(context, cpuRequest) { ev ->
+                        activeReq = activeReq.copy(hwDecoderCodec = null)
+                        res = runCatching {
+                            RustBridge.compress(context, activeReq) { ev ->
                                 scope.launch(Dispatchers.Main.immediate) {
                                     progressEvent = ev
                                 }
                             }
                         }.getOrNull()
-                    } else {
-                        firstTry
                     }
+
+                    // Fallback lapis 2: HW encoder gagal di runtime -> CPU encoder
+                    if (
+                        res?.ok != true &&
+                        res?.code != "STATUS_CANCELLED" &&
+                        MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) &&
+                        isCompressing
+                    ) {
+                        val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
+                        val swPreset = activeReq.preset.copy(
+                            videoCodec = swCodec,
+                            pixFmt = "yuv420p",
+                            encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "medium",
+                            twoPass = false,
+                        )
+                        activeReq = activeReq.copy(preset = swPreset)
+                        res = runCatching {
+                            RustBridge.compress(context, activeReq) { ev ->
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    progressEvent = ev
+                                }
+                            }
+                        }.getOrNull()
+                    }
+                    res
                 }
                 isCompressing = false
                 progressEvent = null
@@ -220,7 +293,7 @@ class OneTopState(
         }
     }
 }
-
+  
 @Composable
 fun rememberOneTopState(): OneTopState {
     val context = LocalContext.current

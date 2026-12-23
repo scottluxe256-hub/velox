@@ -52,4 +52,57 @@
     <string name="toast_last_soon">Load last preset · Coming next</string>
     <string name="toast_json_soon">Import / Export JSON · Coming next</string>
     <string name="tab_controls_soon_fmt">%1$s controls · Coming next</string>
+
+    <!-- Home Video: Top attached audio indicator -->
+    <string name="top_audio_replaced_fmt">Audio: %1$s</string>
+    <string name="toast_audio_read_failed">Failed to read selected audio file.</string>
+
+    <!-- Home Video: General tab -->
+    <string name="general_pick_video_hint">Select a video above to unlock these controls.</string>
+    <string name="general_video_codec">Video codec</string>
+    <string name="general_resolution">Resolution</string>
+    <string name="general_original">Original</string>
+    <string name="general_original_res_sub">Keep original video dimensions</string>
+    <string name="general_original_fps_sub">Keep original frame rate</string>
+    <string name="general_badge_unsupported">Unsupported</string>
+    <string name="general_hw_unavailable_sub">No hardware encoder found on this device</string>
+    <string name="general_hw_limit_fmt">Exceeds HW limit (max %1$dp)</string>
+
+    <string name="general_rate_control">Rate control</string>
+    <string name="general_rc_tag_crf">CRF mode</string>
+    <string name="general_rc_tag_vbr">VBR mode</string>
+    <string name="general_rc_tag_cbr">CBR mode</string>
+    <string name="general_rc_desc_crf">Constant Rate Factor — targets steady visual quality.</string>
+    <string name="general_rc_desc_hw_crf">Hardware encoders map CRF to an estimated VBR bitrate.</string>
+    <string name="general_rc_desc_vbr">Variable Bitrate — targets an average bitrate across the video.</string>
+    <string name="general_rc_desc_cbr">Constant Bitrate — keeps bitrate steady from start to finish.</string>
+
+    <string name="general_quality_crf">Quality (CRF)</string>
+    <string name="general_crf_low_fmt">%1$d · Higher quality</string>
+    <string name="general_crf_high_fmt">%1$d · Smaller file</string>
+    <string name="general_target_bitrate">Target bitrate</string>
+    <string name="general_precision_pass">Precision pass</string>
+    <string name="general_precision_pass_sub">Better quality &amp; tighter size · slower</string>
+
+    <string name="general_frame_rate">Frame rate</string>
+    <string name="general_speed">Speed</string>
+
+    <!-- Home Video: General -> Audio Track -->
+    <string name="general_audio_track">AUDIO TRACK</string>
+    <string name="general_audio_replace">Replace</string>
+    <string name="general_audio_codec">Audio codec</string>
+    <string name="general_audio_mode">Mode</string>
+    <string name="general_audio_bitrate">Bitrate</string>
+    <string name="general_audio_vbr_quality">VBR level</string>
+    <string name="general_audio_vbr_sheet_sub">Higher level increases quality and file size.</string>
+    <string name="general_audio_profile">Profile</string>
+    <string name="general_audio_hev2_note">Automatically converts mono sources to stereo.</string>
+    <string name="general_audio_pick_title">Select audio or video file</string>
+    <string name="general_audio_pick_sub">Extracts audio track · MP3, M4A, FLAC, OPUS, MP4, MKV</string>
+    <string name="general_audio_reading">Reading audio…</string>
+    <string name="general_audio_reading_sub">Checking codec &amp; duration</string>
+    <string name="general_audio_from_video_fmt">From video · %1$s</string>
+    <string name="general_switch_mkv">Use MKV</string>
+    <string name="general_err_audio_not_picked">Select a replacement audio file or turn off Replace.</string>
+    <string name="cd_clear_audio">Remove replacement audio</string>
 </resources>
