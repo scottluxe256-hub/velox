@@ -1,9 +1,11 @@
-use super::filters::ColorRange;
+use super::filters::{default_gop_for_profile, ColorRange, RateControlMode};
 use super::svtav1_params::{build_svtav1_params, SvtAv1TuneProfile};
 
 pub struct Av1SvtOptions<'a> {
     pub preset: Option<&'a str>,
+    pub rate_control: RateControlMode,
     pub crf: Option<u8>,
+    pub bitrate_kbps: Option<u32>,
     pub pix_fmt: Option<&'a str>,
     pub gop_size: Option<u32>,
     /// FPS bulat dari FilterPlan (buat auto-scaling GOP)
@@ -67,24 +69,47 @@ pub fn build_av1_svt_args(opts: &Av1SvtOptions<'_>) -> Result<Vec<String>, Strin
         ));
     }
 
-    let default_gop = match opts.fps_hint {
-        Some(fps) if fps > 0 => (fps * 4).clamp(24, 300),
-        _ => 240,
-    };
-    let gop = opts.gop_size.unwrap_or(default_gop).max(1);
+    let (default_gop, _) = default_gop_for_profile(opts.tune_profile, opts.fps_hint);
+    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
 
     let mut args = vec![
         "-c:v".to_string(),
         "libsvtav1".to_string(),
         "-preset".to_string(),
         preset.to_string(),
-        "-crf".to_string(),
-        crf.to_string(),
         "-pix_fmt".to_string(),
         pix_fmt.to_string(),
         "-g".to_string(),
         gop.to_string(),
     ];
+
+    let rc_mode = match opts.rate_control {
+        RateControlMode::Crf => {
+            args.push("-crf".to_string());
+            args.push(crf.to_string());
+            None
+        }
+        RateControlMode::Vbr => {
+            let br = opts
+                .bitrate_kbps
+                .filter(|&v| v > 0)
+                .ok_or_else(|| "video_bitrate_kbps wajib diisi untuk mode VBR.".to_string())?
+                .clamp(50, 200_000);
+            args.push("-b:v".to_string());
+            args.push(format!("{br}k"));
+            Some(1)
+        }
+        RateControlMode::Cbr => {
+            let br = opts
+                .bitrate_kbps
+                .filter(|&v| v > 0)
+                .ok_or_else(|| "video_bitrate_kbps wajib diisi untuk mode CBR.".to_string())?
+                .clamp(50, 200_000);
+            args.push("-b:v".to_string());
+            args.push(format!("{br}k"));
+            Some(2)
+        }
+    };
 
     let tune = SvtAv1TuneProfile::from_opt(opts.tune_profile);
     if let Some(params) = build_svtav1_params(
@@ -93,10 +118,10 @@ pub fn build_av1_svt_args(opts: &Av1SvtOptions<'_>) -> Result<Vec<String>, Strin
         opts.custom_params,
         opts.color_bt709,
         opts.color_range,
+        rc_mode,
     ) {
         args.push("-svtav1-params".to_string());
         args.push(params);
     }
 
     Ok(args)
-}

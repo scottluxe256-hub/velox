@@ -5,7 +5,7 @@ const SIGNATURE_PARAMS: &str = "\
 ref=5:bframes=5:aq-mode=3:aq-strength=0.8:qg-size=32:\
 psy-rd=1.5:psy-rdoq=1.0:rdoq-level=2:deblock=-1,-1:\
 rc-lookahead=60:me=umh:merange=24:subme=4:\
-wpp=1:frame-threads=0:pools=+:no-sao=1";
+wpp=1:frame-threads=0:pools=+:no-sao=1:open-gop=0";
 
 /// Standar / Seimbang: aman buat vlog, kamera HP, dan sosmed
 const BALANCED_PARAMS: &str = "\
@@ -39,21 +39,21 @@ const ANIME_PARAMS: &str = "\
 ref=5:bframes=5:aq-mode=3:aq-strength=0.8:qg-size=32:\
 psy-rd=1.5:psy-rdoq=1.0:rdoq-level=2:deblock=-1,-1:\
 rc-lookahead=60:me=umh:merange=24:subme=4:\
-wpp=1:frame-threads=0:pools=+:no-sao=1:no-strong-intra-smoothing=1";
+wpp=1:frame-threads=0:pools=+:no-sao=1:no-strong-intra-smoothing=1:open-gop=0";
 
 /// Cinematic / Film: jaga tekstur halus, grain, dan bayangan
 const CINEMATIC_PARAMS: &str = "\
 ref=4:bframes=4:aq-mode=2:aq-strength=1.0:qg-size=32:\
 psy-rd=2.0:psy-rdoq=1.2:rdoq-level=2:deblock=-1,-1:\
 rc-lookahead=40:me=umh:merange=24:subme=3:\
-wpp=1:frame-threads=0:pools=+:no-sao=1";
+wpp=1:frame-threads=0:pools=+:no-sao=1:open-gop=0";
 
 /// Game / Cepat: tahan adegan gerak cepat tanpa bikin HP kepanasan
 const GAME_PARAMS: &str = "\
 ref=3:bframes=3:b-adapt=1:aq-mode=3:aq-strength=0.9:qg-size=32:\
 psy-rd=1.2:psy-rdoq=0.8:rdoq-level=1:deblock=-1,-1:\
 rc-lookahead=25:me=hex:merange=16:subme=2:\
-wpp=1:frame-threads=0:pools=+:no-sao=1";
+wpp=1:frame-threads=0:pools=+:no-sao=1:open-gop=0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum X265TuneProfile {
@@ -114,6 +114,8 @@ pub fn build_x265_params(
     custom_params: Option<&str>,
     color_bt709: bool,
     color_range: ColorRange,
+    is_cbr: bool,
+    pass_info: Option<(u8, &str)>,
 ) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
 
@@ -148,6 +150,13 @@ pub fn build_x265_params(
     }
     if let Some(range_str) = color_range.as_x265_str() {
         push_if_missing(&mut parts, "range", range_str);
+    }
+    if is_cbr {
+        push_if_missing(&mut parts, "strict-cbr", "1");
+    }
+    if let Some((pass_num, stats_path)) = pass_info {
+        push_if_missing(&mut parts, "pass", &pass_num.to_string());
+        push_if_missing(&mut parts, "stats", stats_path);
     }
 
     if parts.is_empty() {

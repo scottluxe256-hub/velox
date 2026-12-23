@@ -182,6 +182,34 @@ class OneTopState(
                         }
                     }.getOrNull()
                 }
+                val result = withContext(Dispatchers.IO) {
+                    val firstTry = runCatching {
+                        RustBridge.compress(context, request) { ev ->
+                            scope.launch(Dispatchers.Main.immediate) {
+                                progressEvent = ev
+                            }
+                        }
+                    }.getOrNull()
+
+                    if (
+                        firstTry?.ok != true &&
+                        firstTry?.code != "STATUS_CANCELLED" &&
+                        request.hwDecoderCodec != null &&
+                        isCompressing
+                    ) {
+                        // Driver HW decoder gagal di runtime -> ulang sekali otomatis pakai CPU decoder
+                        val cpuRequest = request.copy(hwDecoderCodec = null)
+                        runCatching {
+                            RustBridge.compress(context, cpuRequest) { ev ->
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    progressEvent = ev
+                                }
+                            }
+                        }.getOrNull()
+                    } else {
+                        firstTry
+                    }
+                }
                 isCompressing = false
                 progressEvent = null
                 if (result?.ok == true) {

@@ -1,4 +1,5 @@
 pub const ALLOWED_RESOLUTIONS: [u32; 8] = [144, 240, 360, 540, 720, 1080, 1440, 2160];
+pub const ALLOWED_FPS: [u32; 11] = [1, 8, 12, 24, 30, 45, 50, 60, 90, 120, 240];
 
 const SCALE_FLAGS: &str = "spline+accurate_rnd+full_chroma_int+full_chroma_inp";
 
@@ -36,7 +37,33 @@ impl ColorRange {
     }
 }
 
-/// Representasi FPS eksak supaya NTSC (23.976 / 29.97 / 59.94 / 119.88) nggak meleset
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RateControlMode {
+    Crf,
+    Vbr,
+    Cbr,
+}
+
+impl RateControlMode {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "crf" | "cq" | "cqp" => Ok(Self::Crf),
+            "vbr" | "abr" => Ok(Self::Vbr),
+            "cbr" => Ok(Self::Cbr),
+            other => Err(format!(
+                "rate_control '{other}' tidak didukung (gunakan crf, vbr, atau cbr)."
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VideoPass<'a> {
+    pub num: u8,
+    pub log_path: &'a str,
+}
+
+/// Representasi FPS bulat (mis. 23.976 -> 24, 29.97 -> 30, 59.94 -> 60) agar timescale & setpts rapi
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FpsRational {
     pub num: u32,
@@ -107,11 +134,14 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
         }
     };
 
-    let target_fps = match opts.target_fps {
+        let target_fps = match opts.target_fps {
         None | Some(0) => None,
-        Some(fps) if fps <= 240 => Some(fps),
+        Some(fps) if ALLOWED_FPS.contains(&fps) => Some(fps),
         Some(other) => {
-            return Err(format!("Target FPS {other} tidak valid (harus 1..=240)."));
+            return Err(format!(
+                "Target FPS {other} tidak didukung. Gunakan: {:?}",
+                ALLOWED_FPS
+            ));
         }
     };
 
@@ -216,4 +246,32 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
         effective_fps,
         setpts_skipped_no_source_fps,
     })
+}
+
+/// Hitung default (gop_size, keyint_min) berbasis detik × FPS per preset.
+/// Patokan Signature: 2.0s / 0.5s (= 120 / 30 di 60fps).
+pub fn default_gop_for_profile(tune_profile: Option<&str>, fps_hint: Option<u32>) -> (u32, u32) {
+    let (gop_secs, min_secs, fallback) = match tune_profile
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("signature") | Some("velox") | Some("velox_signature")
+        | Some("balanced") | Some("standard") | Some("standar") | Some("seimbang")
+        | Some("fast") | Some("light") | Some("cepat") | Some("ringan") => (2.0_f64, 0.5_f64, (120, 30)),
+        Some("screen") | Some("screen_record") | Some("text") | Some("teks") | Some("layar")
+        | Some("anime") | Some("kartun") | Some("cartoon") => (4.0_f64, 0.5_f64, (240, 30)),
+        Some("archive") | Some("compact") | Some("hemat") | Some("arsip") => (5.0_f64, 0.5_f64, (300, 30)),
+        Some("cinematic") | Some("film") => (2.5_f64, 0.5_f64, (150, 30)),
+        Some("game") | Some("gaming") => (2.0_f64, 1.0_f64 / 3.0_f64, (120, 20)),
+        _ => (4.0_f64, 1.0_f64, (240, 24)),
+    };
+
+    match fps_hint {
+        Some(fps) if fps > 0 => {
+            let gop = (fps as f64 * gop_secs).round().clamp(1.0, 600.0) as u32;
+            let keyint_min = (fps as f64 * min_secs).round().clamp(1.0, gop as f64) as u32;
+            (gop, keyint_min)
+        }
+        _ => fallback,
+    }
 }

@@ -54,6 +54,9 @@ pub struct JobRequest {
     /// Penanda input punya channel alpha (kalau None di mode image, Rust auto-probe)
     #[serde(default)]
     pub input_has_alpha: Option<bool>,
+    /// HW decoder pilihan pre-flight Kotlin ("h264_mediacodec", dll.). None = CPU decoder
+    #[serde(default)]
+    pub hw_decoder_codec: Option<String>,
     pub preset: PresetConfig,
 }
 
@@ -67,9 +70,17 @@ pub struct PresetConfig {
     /// "copy" | "h264" | "h265" | "av1" | "vp9"
     pub video_codec: String,
     pub crf: Option<u8>,
+    /// "crf" | "vbr" | "cbr" (default "crf")
+    pub rate_control: String,
+    /// Target bitrate video dalam kbps (wajib untuk mode VBR/CBR encoder software)
+    pub video_bitrate_kbps: Option<u32>,
     pub encoder_preset: Option<String>,
     /// Format pixel: "yuv420p" (default) atau "yuv420p10le"
     pub pix_fmt: Option<String>,
+    /// Override max GOP (keyframe interval). None / 0 = otomatis detik preset × FPS
+    pub gop_size: Option<u32>,
+    /// Override minimal jarak keyframe (H.264/H.265/VP9). None / 0 = otomatis detik preset × FPS
+    pub keyint_min: Option<u32>,
     /// Sisi pendek target (144, 240, 360, 540, 720, 1080, 1440, 2160). None = Asli
     pub short_side: Option<u32>,
     pub width: Option<u32>,
@@ -134,8 +145,12 @@ impl Default for PresetConfig {
             job_mode: "video".to_string(),
             video_codec: "h265".to_string(),
             crf: Some(25),
+            rate_control: "crf".to_string(),
+            video_bitrate_kbps: None,
             encoder_preset: Some("medium".to_string()),
             pix_fmt: Some("yuv420p".to_string()),
+            gop_size: None,
+            keyint_min: None,
             short_side: None,
             width: None,
             height: None,

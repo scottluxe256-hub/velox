@@ -73,11 +73,15 @@ data class ProgressEvent(
 data class PresetConfig(
     val name: String = "Default H.265",
     val jobMode: String = "video",            // "video" | "audio" | "image"
-    val videoCodec: String = "h265",          // "copy" | "h264" | "h265" | "av1" | "vp9"
+    val videoCodec: String = "h265",          // "copy" | "h264" | "h265" | "av1" | "vp9" | "*_mediacodec"
+    val rateControl: String = "crf",          // "crf" | "vbr" | "cbr"
     val crf: Int? = 25,
+    val videoBitrateKbps: Int? = null,        // wajib untuk VBR/CBR software
     val encoderPreset: String? = "medium",
-    val pixFmt: String? = "yuv420p",          // "yuv420p" | "yuv420p10le"
-    val shortSide: Int? = null,               // 144..2160, null = Asli
+    val pixFmt: String? = "yuv420p",          // "yuv420p" | "yuv420p10le" | "nv12" | "p010le"
+    val gopSize: Int? = null,                 // null / 0 = auto (detik preset × FPS)
+    val keyintMin: Int? = null,               // null / 0 = auto (detik preset × FPS)
+    val shortSide: Int? = null,               // 144..2160, null = Asli               // 144..2160, null = Asli
     val width: Int? = null,
     val height: Int? = null,
     val targetFps: Int? = null,               // null / 0 = ikut FPS asli
@@ -118,9 +122,13 @@ data class PresetConfig(
         put("name", name)
         put("job_mode", jobMode)
         put("video_codec", videoCodec)
+        put("rate_control", rateControl)
         put("crf", crf ?: JSONObject.NULL)
+        put("video_bitrate_kbps", videoBitrateKbps ?: JSONObject.NULL)
         put("encoder_preset", encoderPreset ?: JSONObject.NULL)
         put("pix_fmt", pixFmt ?: JSONObject.NULL)
+        put("gop_size", gopSize ?: JSONObject.NULL)
+        put("keyint_min", keyintMin ?: JSONObject.NULL)
         put("short_side", shortSide ?: JSONObject.NULL)
         put("width", width ?: JSONObject.NULL)
         put("height", height ?: JSONObject.NULL)
@@ -164,9 +172,13 @@ data class PresetConfig(
             name = obj.optString("name", "Default H.265"),
             jobMode = obj.optString("job_mode", "video"),
             videoCodec = obj.optString("video_codec", "h265"),
+            rateControl = obj.optNullableString("rate_control") ?: "crf",
             crf = obj.optNullableInt("crf"),
+            videoBitrateKbps = obj.optNullableInt("video_bitrate_kbps"),
             encoderPreset = obj.optNullableString("encoder_preset"),
             pixFmt = obj.optNullableString("pix_fmt") ?: "yuv420p",
+            gopSize = obj.optNullableInt("gop_size"),
+            keyintMin = obj.optNullableInt("keyint_min"),
             shortSide = obj.optNullableInt("short_side"),
             width = obj.optNullableInt("width"),
             height = obj.optNullableInt("height"),
@@ -215,6 +227,7 @@ data class JobRequest(
     val durationMs: Long? = null,
     val sourceFps: Double? = null,
     val inputHasAlpha: Boolean? = null,
+    val hwDecoderCodec: String? = null,
     val preset: PresetConfig
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -225,6 +238,7 @@ data class JobRequest(
         put("duration_ms", durationMs ?: JSONObject.NULL)
         put("source_fps", sourceFps?.takeIf { it.isFinite() && it > 0.0 } ?: JSONObject.NULL)
         put("input_has_alpha", inputHasAlpha ?: JSONObject.NULL)
+        put("hw_decoder_codec", hwDecoderCodec ?: JSONObject.NULL)
         put("preset", preset.toJson())
     }
 }

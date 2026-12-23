@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -93,8 +96,8 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val SWEEP_DURATION_MS = 720
-private val SWEEP_EASING = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
+private const val SWEEP_DURATION_MS = 500
+private val SWEEP_EASING = CubicBezierEasing(0.20f, 0.80f, 0.35f, 1f)
 private val DOT_ACTIVE_COLOR = Color(0xFF646B8E)
 
 @Composable
@@ -553,12 +556,31 @@ fun PresetCarousel(
         label = "presetsEnableProgress",
     )
 
-    // Sweep langsung jalan begitu kartu masuk tengah (currentPage), tanpa nunggu scroll diam total
+    // Sweep langsung nyala pas kartu masuk area tengah (<= 0.16f) tanpa nunggu scroll diam total
     val sweepProgress = remember { Animatable(0f) }
     val activePage = pagerState.currentPage
+    var sweepTargetPage by remember { mutableIntStateOf(-1) }
+    var sweepRunId by remember { mutableIntStateOf(0) }
+    val isArrived by remember(pagerState) {
+        derivedStateOf {
+            pagerState.currentPageOffsetFraction.absoluteValue <= 0.16f &&
+                pagerState.currentPage == pagerState.targetPage
+        }
+    }
 
-    LaunchedEffect(activePage, presetsEnabled) {
+    LaunchedEffect(activePage, isArrived, presetsEnabled) {
         if (!presetsEnabled) {
+            sweepTargetPage = -1
+            return@LaunchedEffect
+        }
+        if (isArrived && sweepTargetPage != activePage) {
+            sweepTargetPage = activePage
+            sweepRunId++
+        }
+    }
+
+    LaunchedEffect(sweepRunId, presetsEnabled) {
+        if (!presetsEnabled || sweepTargetPage == -1) {
             sweepProgress.snapTo(0f)
         } else {
             sweepProgress.snapTo(0f)
@@ -604,7 +626,7 @@ fun PresetCarousel(
                 isActive = isActive,
                 presetsEnabled = presetsEnabled,
                 enableProgressProvider = { enableProgress.value },
-                isSweepTarget = presetsEnabled && page == activePage,
+                isSweepTarget = presetsEnabled && page == sweepTargetPage,
                 sweepProgressProvider = { sweepProgress.value },
                 onClick = { onSelectPage(page) },
                 modifier = Modifier.fillMaxWidth(),
@@ -711,11 +733,11 @@ fun PresetCard(
                 if (size.width <= 0f || size.height <= 0f) {
                     return@drawWithCache onDrawWithContent { drawContent() }
                 }
-                val diag = hypot(size.width, size.height)
                 val bandW = 84.dp.toPx()
-                val bandH = diag * 1.45f
-                val maxTravel = diag * 0.5f + bandW
-                val peakAlpha = if (isActive) 0.17f else 0.09f
+                val bandH = hypot(size.width, size.height) * 1.45f
+                val cornerDist = (size.width + size.height) * 0.35355f
+                val maxTravel = cornerDist + bandW * 0.5f
+                val peakAlpha = 0.17f
                 val cardCenterX = size.width / 2f
                 val sweepBrush = Brush.horizontalGradient(
                     0.00f to Color.White.copy(alpha = 0f),

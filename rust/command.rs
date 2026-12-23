@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use crate::presets::filters::{build_video_filter, ColorRange, FilterOptions};
+use crate::presets::filters::{build_video_filter, ColorRange, FilterOptions, RateControlMode, VideoPass,};
 use crate::presets::audio::{build_audio_args, AudioOptions};
 use crate::presets::h264::{build_h264_args, H264Options}; 
 use crate::presets::h265::{build_h265_args, H265Options};
 use crate::presets::av1_svt::{build_av1_svt_args, Av1SvtOptions};
 use crate::presets::vp9::{build_vp9_args, Vp9Options};
+use crate::presets::mediacodec::{build_mediacodec_args, MediaCodecKind, MediaCodecOptions};
 use crate::presets::images::{build_image_args, check_image_container, ImageCodec, ImageOptions};
 use crate::{BridgeError, JobRequest};
 
@@ -31,6 +32,30 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
         .to_ascii_lowercase();
     let is_mp4_family = matches!(ext.as_str(), "mp4" | "mov" | "m4v");
 
+    let job_mode = cfg.job_mode.trim().to_ascii_lowercase();
+    let hw_decoder: Option<&'static str> = if matches!(job_mode.as_str(), "video" | "") && !is_video_copy {
+        match request
+            .hw_decoder_codec
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("h264_mediacodec") => Some("h264_mediacodec"),
+            Some("hevc_mediacodec") => Some("hevc_mediacodec"),
+            Some("av1_mediacodec") => Some("av1_mediacodec"),
+            Some("vp9_mediacodec") => Some("vp9_mediacodec"),
+            Some(other) => {
+                log::warn!("hw_decoder_codec '{other}' diabaikan (fallback CPU decoder)");
+                None
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+
     let mut args: Vec<String> = vec![
         "-nostdin".to_string(),
         "-hide_banner".to_string(),
@@ -38,11 +63,17 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
         "-progress".to_string(),
         "pipe:1".to_string(),
         "-y".to_string(),
-        "-i".to_string(),
-        request.input_path.clone(),
     ];
-
-    let job_mode = cfg.job_mode.trim().to_ascii_lowercase();
+    if let Some(dec) = hw_decoder {
+        args.extend([
+            "-c:v".to_string(),
+            dec.to_string(),
+            "-ndk_codec".to_string(),
+            "1".to_string(),
+        ]);
+    }
+    args.push("-i".to_string());
+    args.push(request.input_path.clone());
     let is_image_ext = matches!(
         ext.as_str(),
         "jpg" | "jpeg" | "png" | "webp" | "avif" | "heic" | "heif" | "gif" | "bmp" | "tiff"
@@ -222,10 +253,26 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
     }
 
     // 2. Jalur video
+    let mut passes: Vec<FfmpegPass> = Vec::new();
     if is_video_copy {
         args.push("-c:v".to_string());
         args.push("copy".to_string());
     } else {
+        let rate_control = RateControlMode::parse(&cfg.rate_control)
+            .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+
+        let is_sw_two_pass_codec = matches!(
+            video_codec.as_str(),
+            "h264" | "libx264" | "avc" | "h265" | "libx265" | "hevc" | "vp9" | "libvpx-vp9"
+        );
+        let use_two_pass =
+            cfg.two_pass && rate_control == RateControlMode::Vbr && is_sw_two_pass_codec;
+        if cfg.two_pass && !use_two_pass {
+            log::info!(
+                "two_pass dilewati (hanya aktif untuk VBR pada H.264/H.265/VP9; codec='{video_codec}', rc={rate_control:?})"
+            );
+        }
+
         let color_range = ColorRange::parse(&cfg.color_range);
 
         let filter_plan = build_video_filter(&FilterOptions {
@@ -243,121 +290,224 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
             log::warn!("fix_cfr_setpts dilewati karena source_fps belum tersedia");
         }
 
-        if let Some(ref vf) = filter_plan.vf {
-            args.push("-vf".to_string());
-            args.push(vf.clone());
-        }
-        if filter_plan.force_cfr {
-            args.push("-fps_mode".to_string());
-            args.push("cfr".to_string());
-            if let Some(ref rate) = filter_plan.output_rate {
-                args.push("-r".to_string());
-                args.push(rate.clone());
-            }
-        }
-
         let fps_hint = filter_plan.effective_fps.map(|f| f.rounded_fps());
-
-        match video_codec.as_str() {
-            "h264" | "libx264" | "avc" => {
-                let h264_args = build_h264_args(&H264Options {
-                    preset: cfg.encoder_preset.as_deref(),
-                    crf: cfg.crf,
-                    pix_fmt: cfg.pix_fmt.as_deref(),
-                    gop_size: None,
-                    keyint_min: None,
-                    fps_hint,
-                    color_bt709: cfg.color_bt709,
-                    color_range,
-                    params_enabled: cfg.params_enabled,
-                    tune_profile: cfg.tune_profile.as_deref(),
-                    custom_params: cfg.custom_params.as_deref(),
-                })
-                .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
-                args.extend(h264_args);
-            }
-            "h265" | "libx265" | "hevc" => {
-                let h265_args = build_h265_args(&H265Options {
-                    preset: cfg.encoder_preset.as_deref(),
-                    crf: cfg.crf,
-                    pix_fmt: cfg.pix_fmt.as_deref(),
-                    gop_size: None,
-                    keyint_min: None,
-                    fps_hint,
-                    color_bt709: cfg.color_bt709,
-                    color_range,
-                    params_enabled: cfg.params_enabled,
-                    tune_profile: cfg.tune_profile.as_deref(),
-                    custom_params: cfg.custom_params.as_deref(),
-                })
-                .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
-                args.extend(h265_args);
-            }
-            "av1" | "libsvtav1" => {
-                let av1_args = build_av1_svt_args(&Av1SvtOptions {
-                    preset: cfg.encoder_preset.as_deref(),
-                    crf: cfg.crf,
-                    pix_fmt: cfg.pix_fmt.as_deref(),
-                    gop_size: None,
-                    fps_hint,
-                    color_bt709: cfg.color_bt709,
-                    color_range,
-                    params_enabled: cfg.params_enabled,
-                    tune_profile: cfg.tune_profile.as_deref(),
-                    custom_params: cfg.custom_params.as_deref(),
-                })
-                .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
-                args.extend(av1_args);
-            }
-            "vp9" | "libvpx-vp9" => {
-                let vp9_args = build_vp9_args(&Vp9Options {
-                    preset: cfg.encoder_preset.as_deref(),
-                    crf: cfg.crf,
-                    pix_fmt: cfg.pix_fmt.as_deref(),
-                    short_side: cfg.short_side,
-                    gop_size: None,
-                    keyint_min: None,
-                    fps_hint,
-                    params_enabled: cfg.params_enabled,
-                    tune_profile: cfg.tune_profile.as_deref(),
-                    custom_params: cfg.custom_params.as_deref(),
-                })
-                .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
-                args.extend(vp9_args);
-            }
-            other => {
-                return Err(BridgeError::new(
-                    "ERR_INVALID_CONFIG",
-                    Some(format!("video_codec '{other}' tidak didukung")),
+        let force_cfr = filter_plan.force_cfr
+            || (rate_control == RateControlMode::Cbr
+                && matches!(
+                    video_codec.as_str(),
+                    "h264" | "libx264" | "avc" | "h265" | "libx265" | "hevc"
                 ));
+
+        let push_video_args =
+            |target: &mut Vec<String>, pass: Option<VideoPass<'_>>| -> Result<(), BridgeError> {
+                if let Some(ref vf) = filter_plan.vf {
+                    target.push("-vf".to_string());
+                    target.push(vf.clone());
+                }
+                if force_cfr {
+                    target.push("-fps_mode".to_string());
+                    target.push("cfr".to_string());
+                    if let Some(ref rate) = filter_plan.output_rate {
+                        target.push("-r".to_string());
+                        target.push(rate.clone());
+                    } else if let Some(rat) = filter_plan.effective_fps {
+                        target.push("-r".to_string());
+                        target.push(rat.as_ffmpeg_rate());
+                    }
+                }
+
+                match video_codec.as_str() {
+                    "h264" | "libx264" | "avc" => {
+                        let h264_args = build_h264_args(&H264Options {
+                            preset: cfg.encoder_preset.as_deref(),
+                            rate_control,
+                            crf: cfg.crf,
+                            bitrate_kbps: cfg.video_bitrate_kbps,
+                            pass,
+                            pix_fmt: cfg.pix_fmt.as_deref(),
+                            gop_size: cfg.gop_size,
+                            keyint_min: cfg.keyint_min,
+                            fps_hint,
+                            color_bt709: cfg.color_bt709,
+                            color_range,
+                            params_enabled: cfg.params_enabled,
+                            tune_profile: cfg.tune_profile.as_deref(),
+                            custom_params: cfg.custom_params.as_deref(),
+                        })
+                        .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+                        target.extend(h264_args);
+                    }
+                    "h265" | "libx265" | "hevc" => {
+                        let h265_args = build_h265_args(&H265Options {
+                            preset: cfg.encoder_preset.as_deref(),
+                            rate_control,
+                            crf: cfg.crf,
+                            bitrate_kbps: cfg.video_bitrate_kbps,
+                            pass,
+                            pix_fmt: cfg.pix_fmt.as_deref(),
+                            gop_size: cfg.gop_size,
+                            keyint_min: cfg.keyint_min,
+                            fps_hint,
+                            color_bt709: cfg.color_bt709,
+                            color_range,
+                            params_enabled: cfg.params_enabled,
+                            tune_profile: cfg.tune_profile.as_deref(),
+                            custom_params: cfg.custom_params.as_deref(),
+                        })
+                        .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+                        target.extend(h265_args);
+                    }
+                    "av1" | "libsvtav1" => {
+                        let av1_args = build_av1_svt_args(&Av1SvtOptions {
+                            preset: cfg.encoder_preset.as_deref(),
+                            rate_control,
+                            crf: cfg.crf,
+                            bitrate_kbps: cfg.video_bitrate_kbps,
+                            pix_fmt: cfg.pix_fmt.as_deref(),
+                            gop_size: cfg.gop_size,
+                            fps_hint,
+                            color_bt709: cfg.color_bt709,
+                            color_range,
+                            params_enabled: cfg.params_enabled,
+                            tune_profile: cfg.tune_profile.as_deref(),
+                            custom_params: cfg.custom_params.as_deref(),
+                        })
+                        .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+                        target.extend(av1_args);
+                    }
+                    "vp9" | "libvpx-vp9" => {
+                        let vp9_args = build_vp9_args(&Vp9Options {
+                            preset: cfg.encoder_preset.as_deref(),
+                            rate_control,
+                            crf: cfg.crf,
+                            bitrate_kbps: cfg.video_bitrate_kbps,
+                            pass,
+                            pix_fmt: cfg.pix_fmt.as_deref(),
+                            short_side: cfg.short_side,
+                            gop_size: cfg.gop_size,
+                            keyint_min: cfg.keyint_min,
+                            fps_hint,
+                            params_enabled: cfg.params_enabled,
+                            tune_profile: cfg.tune_profile.as_deref(),
+                            custom_params: cfg.custom_params.as_deref(),
+                        })
+                        .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+                        target.extend(vp9_args);
+                    }
+                    "h264_mediacodec" | "avc_mediacodec" | "hevc_mediacodec"
+                    | "h265_mediacodec" | "av1_mediacodec" | "vp9_mediacodec" => {
+                        let kind = MediaCodecKind::parse(&video_codec).ok_or_else(|| {
+                            BridgeError::new(
+                                "ERR_INVALID_CONFIG",
+                                Some(format!("MediaCodec '{video_codec}' tidak dikenali")),
+                            )
+                        })?;
+                        let mc_args = build_mediacodec_args(&MediaCodecOptions {
+                            codec: kind,
+                            rate_control,
+                            bitrate_kbps: cfg.video_bitrate_kbps,
+                            crf_hint: cfg.crf,
+                            short_side: cfg.short_side,
+                            pix_fmt: cfg.pix_fmt.as_deref(),
+                            gop_size: cfg.gop_size,
+                            fps_hint,
+                            tune_profile: cfg.tune_profile.as_deref(),
+                        })
+                        .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
+                        target.extend(mc_args);
+                    }
+                    other => {
+                        return Err(BridgeError::new(
+                            "ERR_INVALID_CONFIG",
+                            Some(format!("video_codec '{other}' tidak didukung")),
+                        ));
+                    }
+                }
+
+                if cfg.color_bt709 {
+                    target.extend([
+                        "-color_primaries".to_string(),
+                        "bt709".to_string(),
+                        "-color_trc".to_string(),
+                        "bt709".to_string(),
+                        "-colorspace".to_string(),
+                        "bt709".to_string(),
+                    ]);
+                }
+                if let Some(range_str) = color_range.as_ffmpeg_str() {
+                    target.push("-color_range".to_string());
+                    target.push(range_str.to_string());
+                }
+                Ok(())
+            };
+
+        let pass_log_path = Path::new(&request.temp_dir)
+            .join("aeroshi_2pass")
+            .to_string_lossy()
+            .to_string();
+
+        if use_two_pass {
+            let mut pass1_args = vec![
+                "-nostdin".to_string(),
+                "-hide_banner".to_string(),
+                "-nostats".to_string(),
+                "-progress".to_string(),
+                "pipe:1".to_string(),
+                "-y".to_string(),
+            ];
+            if let Some(dec) = hw_decoder {
+                pass1_args.extend([
+                    "-c:v".to_string(),
+                    dec.to_string(),
+                    "-ndk_codec".to_string(),
+                    "1".to_string(),
+                ]);
             }
+            pass1_args.extend([
+                "-i".to_string(),
+                request.input_path.clone(),
+                "-map".to_string(),
+                "0:v:0".to_string(),
+            ]);
+            push_video_args(
+                &mut pass1_args,
+                Some(VideoPass {
+                    num: 1,
+                    log_path: &pass_log_path,
+                }),
+            )?;
+            pass1_args.extend([
+                "-an".to_string(),
+                "-sn".to_string(),
+                "-dn".to_string(),
+                "-f".to_string(),
+                "null".to_string(),
+                "/dev/null".to_string(),
+            ]);
+            passes.push(FfmpegPass {
+                stage: "pass1".to_string(),
+                args: pass1_args,
+            });
         }
 
-        // video_track_timescale dinamis khusus MP4/MOV/M4V (30 -> 30000, 60 -> 60000)
+        let final_pass = if use_two_pass {
+            Some(VideoPass {
+                num: 2,
+                log_path: &pass_log_path,
+            })
+        } else {
+            None
+        };
+        push_video_args(&mut args, final_pass)?;
+
         if is_mp4_family {
             if let Some(fps_rat) = filter_plan.effective_fps {
                 args.push("-video_track_timescale".to_string());
                 args.push(fps_rat.timescale().to_string());
             }
         }
-
-        // Tag warna container/stream (sinkron dengan filters.rs & x265_params.rs)
-        if cfg.color_bt709 {
-            args.extend([
-                "-color_primaries".to_string(),
-                "bt709".to_string(),
-                "-color_trc".to_string(),
-                "bt709".to_string(),
-                "-colorspace".to_string(),
-                "bt709".to_string(),
-            ]);
-        }
-        if let Some(range_str) = color_range.as_ffmpeg_str() {
-            args.push("-color_range".to_string());
-            args.push(range_str.to_string());
-        }
     }
-  
+
     // 3. Jalur audio (pakai modul presets/audio.rs)
     let audio_plan = build_audio_args(&AudioOptions {
         audio_mode: &audio_mode,
@@ -401,12 +551,14 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
 
     args.push(request.output_path.clone());
 
-    if cfg.two_pass && !is_video_copy {
-        log::info!("two_pass sementara memakai single-pass (mode CRF belum memakai bitrate target)");
-    }
-
-    Ok(vec![FfmpegPass {
-        stage: "encoding".to_string(),
+    let final_stage = if passes.is_empty() {
+        "encoding".to_string()
+    } else {
+        "pass2".to_string()
+    };
+    passes.push(FfmpegPass {
+        stage: final_stage,
         args,
-    }])
-}
+    });
+
+    Ok(passes)

@@ -1,8 +1,12 @@
+use super::filters::{default_gop_for_profile, RateControlMode, VideoPass};
 use super::vp9_params::{build_vp9_params, Vp9TuneProfile};
 
 pub struct Vp9Options<'a> {
     pub preset: Option<&'a str>,
+    pub rate_control: RateControlMode,
     pub crf: Option<u8>,
+    pub bitrate_kbps: Option<u32>,
+    pub pass: Option<VideoPass<'a>>,
     pub pix_fmt: Option<&'a str>,
     pub short_side: Option<u32>,
     pub gop_size: Option<u32>,
@@ -83,24 +87,25 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
     };
     let is_alpha = pix_fmt == "yuva420p";
 
-    let (default_gop, default_keyint_min) = match opts.fps_hint {
-        Some(fps) if fps > 0 => {
-            let gop = (fps * 4).clamp(24, 300);
-            (gop, fps.clamp(1, gop))
-        }
-        _ => (240, 24),
-    };
-    let gop = opts.gop_size.unwrap_or(default_gop).max(1);
-    let keyint_min = opts.keyint_min.unwrap_or(default_keyint_min).clamp(1, gop);
+    let (default_gop, default_keyint_min) =
+        default_gop_for_profile(opts.tune_profile, opts.fps_hint);
+    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
+    let keyint_min = opts
+        .keyint_min
+        .filter(|&v| v > 0)
+        .unwrap_or(default_keyint_min)
+        .clamp(1, gop);
     let tile_columns = auto_tile_columns(opts.short_side);
+
+    if let Some(p) = opts.pass {
+        if p.num != 1 && p.num != 2 {
+            return Err(format!("Nomor pass VP9 '{}' tidak valid (gunakan 1 atau 2).", p.num));
+        }
+    }
 
     let mut args = vec![
         "-c:v".to_string(),
         "libvpx-vp9".to_string(),
-        "-b:v".to_string(),
-        "0".to_string(),
-        "-crf".to_string(),
-        crf.to_string(),
         "-deadline".to_string(),
         deadline.to_string(),
         "-cpu-used".to_string(),
@@ -124,6 +129,47 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
         "-keyint_min".to_string(),
         keyint_min.to_string(),
     ];
+
+    match opts.rate_control {
+        RateControlMode::Crf => {
+            args.push("-b:v".to_string());
+            args.push("0".to_string());
+            args.push("-crf".to_string());
+            args.push(crf.to_string());
+        }
+        RateControlMode::Vbr => {
+            let br = opts
+                .bitrate_kbps
+                .filter(|&v| v > 0)
+                .ok_or_else(|| "video_bitrate_kbps wajib diisi untuk mode VBR.".to_string())?
+                .clamp(50, 200_000);
+            args.push("-b:v".to_string());
+            args.push(format!("{br}k"));
+        }
+        RateControlMode::Cbr => {
+            let br = opts
+                .bitrate_kbps
+                .filter(|&v| v > 0)
+                .ok_or_else(|| "video_bitrate_kbps wajib diisi untuk mode CBR.".to_string())?
+                .clamp(50, 200_000);
+            let bufsize = br * 2;
+            args.push("-b:v".to_string());
+            args.push(format!("{br}k"));
+            args.push("-minrate".to_string());
+            args.push(format!("{br}k"));
+            args.push("-maxrate".to_string());
+            args.push(format!("{br}k"));
+            args.push("-bufsize".to_string());
+            args.push(format!("{bufsize}k"));
+        }
+    }
+
+    if let Some(p) = opts.pass {
+        args.push("-pass".to_string());
+        args.push(p.num.to_string());
+        args.push("-passlogfile".to_string());
+        args.push(p.log_path.to_string());
+    }
 
     let tune = Vp9TuneProfile::from_opt(opts.tune_profile);
     args.extend(build_vp9_params(

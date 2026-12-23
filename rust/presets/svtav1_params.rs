@@ -107,6 +107,7 @@ pub fn build_svtav1_params(
     custom_params: Option<&str>,
     color_bt709: bool,
     color_range: ColorRange,
+    rc_mode: Option<u8>,
 ) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
 
@@ -149,6 +150,9 @@ pub fn build_svtav1_params(
     };
     if let Some(val) = svt_range {
         push_if_missing(&mut parts, "color-range", val);
+    }
+    if let Some(rc) = rc_mode {
+        push_if_missing(&mut parts, "rc", &rc.to_string());
     }
 
     if parts.is_empty() {

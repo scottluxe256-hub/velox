@@ -12,6 +12,7 @@ import com.scott.aeroshi.JobRequest
 import com.scott.aeroshi.MediaProbe
 import com.scott.aeroshi.PresetConfig
 import com.scott.aeroshi.RustBridge
+import com.scott.aeroshi.logics.MediaCodecEvaluator
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -49,25 +50,44 @@ data class VideoPresetTemplate(
     val paramsEnabled: Boolean = true,
     val colorRange: String = "tv",
 ) {
+    val paramsEnabled: Boolean = true,
+    val colorRange: String = "tv",
+    val rateControl: String = "crf", // "crf" | "vbr" | "cbr"
+    val videoBitrateKbps: Int? = null,
+    val gopSize: Int? = null,        // null = auto (detik preset × FPS di Rust)
+    val keyintMin: Int? = null,      // null = auto (detik preset × FPS di Rust)
+) {
     val codecLabel: String
         get() = formatCodecLabel(videoCodec)
 
     val crfBadgeText: String
-        get() = "CRF $crf"
+        get() = when (rateControl.lowercase(Locale.ROOT)) {
+            "vbr" -> if (videoBitrateKbps != null) "VBR ${videoBitrateKbps}k" else "VBR"
+            "cbr" -> if (videoBitrateKbps != null) "CBR ${videoBitrateKbps}k" else "CBR"
+            else -> "CRF $crf"
+        }
 
     val exportSublabel: String
-        get() = "$codecLabel · CRF $crf"
+        get() = "$codecLabel · $crfBadgeText"
 
     fun toPresetConfig(
         paramsEnabledOverride: Boolean = paramsEnabled,
         customParamsOverride: String? = null,
+        rateControlOverride: String = rateControl,
+        videoBitrateKbpsOverride: Int? = videoBitrateKbps,
+        gopSizeOverride: Int? = gopSize,
+        keyintMinOverride: Int? = keyintMin,
     ): PresetConfig = PresetConfig(
         name = title,
         jobMode = "video",
         videoCodec = videoCodec,
+        rateControl = rateControlOverride,
         crf = crf,
+        videoBitrateKbps = videoBitrateKbpsOverride,
         encoderPreset = encoderPreset,
         pixFmt = pixFmt,
+        gopSize = gopSizeOverride,
+        keyintMin = keyintMinOverride,
         shortSide = null,
         width = null,
         height = null,
@@ -263,6 +283,12 @@ object AeroshiMediaHelper {
     ): Pair<JobRequest, File> {
         val outputFile = buildOutputFile(context, preset.outputExt)
         val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
+        val codecReport = MediaCodecEvaluator.evaluate(context)
+        val hwDecoder = if (preset.videoCodec.equals("copy", ignoreCase = true)) {
+            null
+        } else {
+            codecReport.resolveHwDecoderFor(video.probe)
+        }
         val request = JobRequest(
             inputPath = video.localPath,
             outputPath = outputFile.absolutePath,
@@ -271,6 +297,7 @@ object AeroshiMediaHelper {
             durationMs = video.probe.durationMs.takeIf { it > 0L },
             sourceFps = video.probe.fps.takeIf { it.isFinite() && it > 0.0 },
             inputHasAlpha = video.probe.hasAlpha,
+            hwDecoderCodec = hwDecoder,
             preset = preset.toPresetConfig(paramsEnabledOverride = paramsEnabled),
         )
         return request to outputFile
@@ -502,6 +529,10 @@ fun formatCodecLabel(raw: String): String = when (raw.lowercase(Locale.ROOT)) {
     "h264", "avc", "libx264" -> "H.264"
     "av1", "av01", "libsvtav1" -> "AV1"
     "vp9", "libvpx-vp9" -> "VP9"
+    "hevc_mediacodec", "h265_mediacodec" -> "H.265 HW"
+    "h264_mediacodec", "avc_mediacodec" -> "H.264 HW"
+    "av1_mediacodec" -> "AV1 HW"
+    "vp9_mediacodec" -> "VP9 HW"
     "copy" -> "Copy"
     else -> raw.uppercase(Locale.ROOT)
 }

@@ -115,6 +115,7 @@ pub fn build_x264_params(
     custom_params: Option<&str>,
     color_bt709: bool,
     color_range: ColorRange,
+    is_cbr: bool,
 ) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
 
@@ -156,6 +157,10 @@ pub fn build_x264_params(
     };
     if let Some(val) = fullrange {
         push_if_missing(&mut parts, "fullrange", val);
+    }
+    if is_cbr {
+        push_if_missing(&mut parts, "nal-hrd", "cbr");
+        push_if_missing(&mut parts, "force-cfr", "1");
     }
 
     if parts.is_empty() {

@@ -129,141 +129,169 @@ pub fn run_compression(
     CANCELLED.store(false, Ordering::SeqCst);
     let total_ms = request.duration_ms.unwrap_or(0);
 
-    for pass in passes {
-        if CANCELLED.load(Ordering::SeqCst) {
-            return Err(BridgeError::new("STATUS_CANCELLED", None));
-        }
+    let is_multi_pass = passes.len() > 1;
+    if is_multi_pass && !request.temp_dir.trim().is_empty() {
+        let _ = std::fs::create_dir_all(&request.temp_dir);
+    }
 
-        let mut child = Command::new(ffmpeg_path)
-            .args(&pass.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| BridgeError::new("ERR_FFMPEG_SPAWN", Some(e.to_string())))?;
+    let run_result = (|| -> Result<String, BridgeError> {
+        for (pass_idx, pass) in passes.iter().enumerate() {
+            let is_last_pass = pass_idx + 1 == passes.len();
+            if CANCELLED.load(Ordering::SeqCst) {
+                return Err(BridgeError::new("STATUS_CANCELLED", None));
+            }
 
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+            let mut child = Command::new(ffmpeg_path)
+                .args(&pass.args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| BridgeError::new("ERR_FFMPEG_SPAWN", Some(e.to_string())))?;
 
-        // Tampung stderr di thread terpisah agar buffer pipe tidak penuh
-        // dan kita tetap dapat pesan error asli kalau FFmpeg gagal.
-        let stderr_handle = std::thread::spawn(move || -> String {
-            let mut lines: Vec<String> = Vec::new();
-            if let Some(err_stream) = stderr {
-                for line in BufReader::new(err_stream).lines().map_while(Result::ok) {
-                    if lines.len() >= 25 {
-                        lines.remove(0);
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+
+            let stderr_handle = std::thread::spawn(move || -> String {
+                let mut lines: Vec<String> = Vec::new();
+                if let Some(err_stream) = stderr {
+                    for line in BufReader::new(err_stream).lines().map_while(Result::ok) {
+                        if lines.len() >= 25 {
+                            lines.remove(0);
+                        }
+                        lines.push(line);
                     }
-                    lines.push(line);
+                }
+                lines.join("\n")
+            });
+
+            if let Ok(mut guard) = child_slot().lock() {
+                if CANCELLED.load(Ordering::SeqCst) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    drop(guard);
+                    let _ = stderr_handle.join();
+                    let _ = std::fs::remove_file(&request.output_path);
+                    return Err(BridgeError::new("STATUS_CANCELLED", None));
+                }
+                *guard = Some(child);
+            }
+
+            let mut current = ProgressEvent {
+                stage: pass.stage.clone(),
+                frame: 0,
+                fps: 0.0,
+                time_ms: 0,
+                percent: 0.0,
+                speed: "0x".to_string(),
+                size_bytes: 0,
+            };
+
+            let mut sent_end = false;
+
+            if let Some(out_stream) = stdout {
+                for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
+                    if let Some((key, val)) = line.split_once('=') {
+                        match key.trim() {
+                            "frame" => current.frame = val.trim().parse().unwrap_or(current.frame),
+                            "fps" => current.fps = val.trim().parse().unwrap_or(current.fps),
+                            "total_size" => {
+                                current.size_bytes = val.trim().parse().unwrap_or(current.size_bytes)
+                            }
+                            "out_time_us" | "out_time_ms" => {
+                                if let Ok(us) = val.trim().parse::<u64>() {
+                                    current.time_ms = us / 1000;
+                                    if total_ms > 0 {
+                                        current.percent =
+                                            ((current.time_ms as f64 / total_ms as f64) * 100.0)
+                                                .clamp(0.0, 99.9);
+                                    }
+                                }
+                            }
+                            "speed" => current.speed = val.trim().to_string(),
+                            "progress" => {
+                                if val.trim() == "end" {
+                                    if is_last_pass {
+                                        current.stage = "finalizing".to_string();
+                                    }
+                                    current.percent = 100.0;
+                                    sent_end = true;
+                                }
+                                on_progress(&current);
+                            }
+                            _ => {}
+                        }
+                    }
                 }
             }
-            lines.join("\n")
-        });
 
-        // Simpan child ke slot global sebelum loop baca stdout,
-        // supaya cancel() dari thread lain bisa langsung kill() tanpa deadlock.
-        if let Ok(mut guard) = child_slot().lock() {
+            let status = child_slot()
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take())
+                .and_then(|mut c| c.wait().ok());
+
+            let stderr_tail = stderr_handle.join().unwrap_or_default();
+
             if CANCELLED.load(Ordering::SeqCst) {
-                let _ = child.kill();
-                let _ = child.wait();
-                drop(guard);
-                let _ = stderr_handle.join();
                 let _ = std::fs::remove_file(&request.output_path);
                 return Err(BridgeError::new("STATUS_CANCELLED", None));
             }
-            *guard = Some(child);
-        }
 
-        let mut current = ProgressEvent {
-            stage: pass.stage.clone(),
-            frame: 0,
-            fps: 0.0,
-            time_ms: 0,
-            percent: 0.0,
-            speed: "0x".to_string(),
-            size_bytes: 0,
-        };
-
-        let mut sent_end = false;
-
-        if let Some(out_stream) = stdout {
-            for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
-                if let Some((key, val)) = line.split_once('=') {
-                    match key.trim() {
-                        "frame" => current.frame = val.trim().parse().unwrap_or(current.frame),
-                        "fps" => current.fps = val.trim().parse().unwrap_or(current.fps),
-                        "total_size" => {
-                            current.size_bytes = val.trim().parse().unwrap_or(current.size_bytes)
+            match status {
+                Some(s) if s.success() => {
+                    if !sent_end {
+                        if is_last_pass {
+                            current.stage = "finalizing".to_string();
+                            current.size_bytes = std::fs::metadata(&request.output_path)
+                                .map(|m| m.len())
+                                .unwrap_or(current.size_bytes);
                         }
-                        "out_time_us" | "out_time_ms" => {
-                            if let Ok(us) = val.trim().parse::<u64>() {
-                                current.time_ms = us / 1000;
-                                if total_ms > 0 {
-                                    current.percent =
-                                        ((current.time_ms as f64 / total_ms as f64) * 100.0)
-                                            .clamp(0.0, 99.9);
-                                }
-                            }
-                        }
-                        "speed" => current.speed = val.trim().to_string(),
-                        "progress" => {
-                            if val.trim() == "end" {
-                                current.stage = "finalizing".to_string();
-                                current.percent = 100.0;
-                                sent_end = true;
-                            }
-                            on_progress(&current);
-                        }
-                        _ => {}
+                        current.percent = 100.0;
+                        on_progress(&current);
                     }
                 }
-            }
-        }
-
-        let status = child_slot()
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.take())
-            .and_then(|mut c| c.wait().ok());
-
-        let stderr_tail = stderr_handle.join().unwrap_or_default();
-
-        if CANCELLED.load(Ordering::SeqCst) {
-            let _ = std::fs::remove_file(&request.output_path);
-            return Err(BridgeError::new("STATUS_CANCELLED", None));
-        }
-
-        match status {
-            Some(s) if s.success() => {
-                if !sent_end {
-                    current.stage = "finalizing".to_string();
-                    current.percent = 100.0;
-                    current.size_bytes = std::fs::metadata(&request.output_path)
-                        .map(|m| m.len())
-                        .unwrap_or(current.size_bytes);
-                    on_progress(&current);
+                Some(s) => {
+                    let _ = std::fs::remove_file(&request.output_path);
+                    let detail = if stderr_tail.is_empty() {
+                        format!("FFmpeg exit code: {:?}", s.code())
+                    } else {
+                        format!("FFmpeg exit code: {:?}\n{}", s.code(), stderr_tail)
+                    };
+                    return Err(BridgeError::new("ERR_FFMPEG_FAILED", Some(detail)));
+                }
+                None => {
+                    let _ = std::fs::remove_file(&request.output_path);
+                    return Err(BridgeError::new(
+                        "ERR_FFMPEG_FAILED",
+                        Some("Proses FFmpeg berhenti tanpa status.".to_string()),
+                    ));
                 }
             }
-            Some(s) => {
-                let _ = std::fs::remove_file(&request.output_path);
-                let detail = if stderr_tail.is_empty() {
-                    format!("FFmpeg exit code: {:?}", s.code())
-                } else {
-                    format!("FFmpeg exit code: {:?}\n{}", s.code(), stderr_tail)
-                };
-                return Err(BridgeError::new("ERR_FFMPEG_FAILED", Some(detail)));
-            }
-            None => {
-                let _ = std::fs::remove_file(&request.output_path);
-                return Err(BridgeError::new(
-                    "ERR_FFMPEG_FAILED",
-                    Some("Proses FFmpeg berhenti tanpa status.".to_string()),
-                ));
+        }
+
+        Ok(request.output_path.clone())
+    })();
+
+    if is_multi_pass {
+        cleanup_two_pass_logs(&request.temp_dir);
+    }
+    run_result
+}
+
+fn cleanup_two_pass_logs(temp_dir: &str) {
+    if temp_dir.trim().is_empty() {
+        return;
+    }
+    if let Ok(entries) = std::fs::read_dir(temp_dir) {
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str() {
+                if name.starts_with("aeroshi_2pass") {
+                    let _ = std::fs::remove_file(entry.path());
+                }
             }
         }
     }
-
-    Ok(request.output_path.clone())
 }
 
 fn parse_duration_ms(s: &str) -> u64 {
