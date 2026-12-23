@@ -174,6 +174,25 @@ val AEROSHI_VIDEO_PRESETS: List<VideoPresetTemplate> = listOf(
     ),
 )
 
+data class PickedVideo(
+    val displayName: String, val localPath: String, val probe: MediaProbe,
+    val thumbnail: Bitmap?, val usedFallbackProbe: Boolean,
+) {
+    val metaLine: String
+        get() {
+            val parts = buildList {
+                if (probe.width > 0 && probe.height > 0) add("${probe.width}×${probe.height}")
+                if (probe.fps > 0.0) {
+                    val r = probe.fps.roundToInt()
+                    add(if (abs(probe.fps - r) < 0.1) "${r}fps" else String.format(Locale.US, "%.2ffps", probe.fps))
+                }
+                if (probe.videoCodec.isNotBlank() && probe.videoCodec != "unknown") add(formatCodecLabel(probe.videoCodec))
+                if (probe.sizeBytes > 0L) add(formatFileSize(probe.sizeBytes))
+            }
+            return if (parts.isEmpty()) "Ready to compress" else parts.joinToString(" · ")
+        }
+}
+
 data class PickedAudio(
     val displayName: String, val localPath: String, val codec: String,
     val sampleRateHz: Int, val channels: Int, val durationMs: Long,

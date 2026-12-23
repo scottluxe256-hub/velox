@@ -348,7 +348,7 @@ fun PresetCard(
             else -> Brush.verticalGradient(0.0f to AeroshiColors.Slate3.copy(alpha = 0.10f), 1.0f to AeroshiColors.Slate1.copy(alpha = 0.18f))
         }
     }
-    val badgeText = activeCodec?.let { preset.badgeTextFor(it) } ?: "—".
+    val badgeText = activeCodec?.let { preset.badgeTextFor(it) } ?: "—"
 
     Column(
         modifier = modifier.height(166.dp)
