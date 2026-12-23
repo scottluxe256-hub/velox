@@ -782,7 +782,7 @@ fun <T> AeroshiOptionPopup(
                     }
 
                     // Feather tipis atas & bawah (0 blur GPU) sebagai penanda scroll internal
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showTopFade,
                         enter = fadeIn(tween(120)),
                         exit = fadeOut(tween(120)),
@@ -801,7 +801,7 @@ fun <T> AeroshiOptionPopup(
                         )
                     }
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showBottomFade,
                         enter = fadeIn(tween(120)),
                         exit = fadeOut(tween(120)),

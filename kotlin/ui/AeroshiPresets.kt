@@ -307,12 +307,18 @@ object AeroshiMediaHelper {
     fun isFfmpegBundled(context: Context): Boolean =
         File(RustBridge.resolveFfmpegPath(context)).isFile
 
-    fun buildJobRequest(
+        fun buildJobRequest(
         context: Context,
         video: PickedVideo,
         preset: VideoPresetTemplate,
         paramsEnabled: Boolean = preset.paramsEnabled,
-    ): Pair<JobRequest, File> {
+    ): Pair<JobRequest, File> = buildJobRequest(
+        context = context,
+        video = video,
+        presetConfig = preset.toPresetConfig(paramsEnabledOverride = paramsEnabled),
+        outputExt = preset.outputExt,
+        audioSourcePath = null,
+    )
     fun buildJobRequest(
         context: Context,
         video: PickedVideo,
