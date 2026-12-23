@@ -85,6 +85,7 @@ private fun resolveActiveCodecSpec(state: OneTopState, explicit: VideoCodecSpec?
 fun AeroshiOneTopSection(
     state: OneTopState, containerWidth: Dp, horizontalPad: Dp,
     modifier: Modifier = Modifier, activeVideoCodec: VideoCodecSpec? = null,
+    compressSublabelOverride: String? = null,
 ) {
     val cardWidth = when { containerWidth >= 430.dp -> 224.dp; containerWidth >= 380.dp -> 212.dp; else -> 196.dp }
     val resolvedCodec = if (state.pickedVideo != null || state.presetsEnabled) resolveActiveCodecSpec(state, activeVideoCodec) else null
@@ -99,7 +100,7 @@ fun AeroshiOneTopSection(
                 onClick = state::openVideoPicker, modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             CompressGlassButton(
-                preset = state.activePreset, sublabelOverride = state.liveCompressSublabel,
+                preset = state.activePreset, sublabelOverride = compressSublabelOverride ?: state.liveCompressSublabel,
                 hasVideo = state.pickedVideo != null, isCompressing = state.isCompressing,
                 progressPercent = state.progressEvent?.percent, onClick = state::onCompressClick,
                 modifier = Modifier.fillMaxHeight(),
@@ -235,7 +236,7 @@ fun CompressGlassButton(
         Brush.verticalGradient(0.00f to AeroshiColors.Slate4.copy(alpha = 0.30f), 0.52f to AeroshiColors.Slate3.copy(alpha = 0.16f), 1.00f to AeroshiColors.Slate1.copy(alpha = 0.24f))
     }
     val sublabel = if (isCompressing) stringResource(R.string.top_running_fmt, progressPercent?.roundToInt()?.coerceIn(0, 100) ?: 0)
-    else sublabelOverride ?: preset.exportSublabel
+    else sublabelOverride ?: "— · —"
 
     Column(
         modifier = modifier
@@ -347,7 +348,7 @@ fun PresetCard(
             else -> Brush.verticalGradient(0.0f to AeroshiColors.Slate3.copy(alpha = 0.10f), 1.0f to AeroshiColors.Slate1.copy(alpha = 0.18f))
         }
     }
-    val badgeText = activeCodec?.let { preset.badgeTextFor(it) } ?: preset.crfBadgeText
+    val badgeText = activeCodec?.let { preset.badgeTextFor(it) } ?: "—".
 
     Column(
         modifier = modifier.height(166.dp)

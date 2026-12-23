@@ -91,85 +91,88 @@ data class VideoPresetTemplate(
     )
 }
 
-/** 8 Preset tuning — selaras dengan tuneProfile di x265, x264, SVT-AV1, dan VP9. */
+data class VideoPresetTemplate(
+    val id: String, val title: String, val subtitle: String,
+    val iconKey: PresetIconKey, val speedLabel: String, val speedBars: Int, // 1=Slow, 2=Medium, 3=Fast
+    val tuneProfile: String, val colorRange: String = "tv", val rateControl: String = "crf",
+    val videoBitrateKbps: Int? = null, val gopSize: Int? = null, val keyintMin: Int? = null,
+    val crfH264: Int, val crfH265: Int, val crfAv1: Int, val crfVp9: Int,
+    val speedX26x: String, val speedAv1: String, val speedVp9: String, val prefer10Bit: Boolean = false,
+) {
+    fun tuningFor(spec: VideoCodecSpec): PresetCodecTuning {
+        val (resolvedCrf, resolvedSpeed, allow10Bit) = when (spec) {
+            VideoCodecSpec.H264, VideoCodecSpec.H264_HW -> Triple(crfH264, speedX26x, false)
+            VideoCodecSpec.H265, VideoCodecSpec.H265_HW -> Triple(crfH265, speedX26x, true)
+            VideoCodecSpec.AV1, VideoCodecSpec.AV1_HW -> Triple(crfAv1, speedAv1, true)
+            VideoCodecSpec.VP9, VideoCodecSpec.VP9_HW -> Triple(crfVp9, speedVp9, false)
+            VideoCodecSpec.COPY -> return PresetCodecTuning(0, "auto", "yuv420p")
+        }
+        return PresetCodecTuning(
+            crf = resolvedCrf.coerceIn(spec.crfMin, spec.crfMax),
+            encoderPreset = if (spec.isHw) "auto" else resolvedSpeed,
+            pixFmt = if (prefer10Bit && allow10Bit) "yuv420p10le" else "yuv420p",
+        )
+    }
+
+    fun badgeTextFor(spec: VideoCodecSpec): String = when {
+        spec.isCopy -> "Copy"
+        rateControl.equals("vbr", true) -> videoBitrateKbps?.let { "VBR ${it}k" } ?: "VBR"
+        rateControl.equals("cbr", true) -> videoBitrateKbps?.let { "CBR ${it}k" } ?: "CBR"
+        else -> "CRF ${tuningFor(spec).crf}"
+    }
+}
+
+/** 8 Preset tuning: selaras dengan tuneProfile di x265, x264, SVT-AV1, dan VP9. */
 val AEROSHI_VIDEO_PRESETS: List<VideoPresetTemplate> = listOf(
     VideoPresetTemplate(
         id = "signature", title = "Signature", subtitle = "Sharp detail and clean edges for daily edits.",
-        iconKey = PresetIconKey.SIGNATURE, speedLabel = "Medium", speedBars = 2,
-        videoCodec = "h265", crf = 25, encoderPreset = "medium", pixFmt = "yuv420p", outputExt = "mp4",
-        tuneProfile = "signature", crfH264 = 21, crfH265 = 25, crfAv1 = 32, crfVp9 = 30,
-        speedX26x = "medium", speedAv1 = "5", speedVp9 = "4", prefer10Bit = false,
+        iconKey = PresetIconKey.SIGNATURE, speedLabel = "Slow", speedBars = 1,
+        tuneProfile = "signature", crfH264 = 23, crfH265 = 26, crfAv1 = 32, crfVp9 = 30,
+        speedX26x = "slow", speedAv1 = "5", speedVp9 = "4", prefer10Bit = false,
     ),
     VideoPresetTemplate(
         id = "balanced", title = "Balanced", subtitle = "Reliable quality for vlogs and daily sharing.",
         iconKey = PresetIconKey.BALANCED, speedLabel = "Medium", speedBars = 2,
-        videoCodec = "h265", crf = 26, encoderPreset = "fast", pixFmt = "yuv420p", outputExt = "mp4",
         tuneProfile = "balanced", crfH264 = 23, crfH265 = 26, crfAv1 = 34, crfVp9 = 32,
         speedX26x = "fast", speedAv1 = "6", speedVp9 = "4", prefer10Bit = false,
     ),
     VideoPresetTemplate(
         id = "fast", title = "Fast", subtitle = "Quick mobile encode that keeps thermals cool.",
         iconKey = PresetIconKey.FAST, speedLabel = "Fast", speedBars = 3,
-        videoCodec = "h264", crf = 23, encoderPreset = "veryfast", pixFmt = "yuv420p", outputExt = "mp4",
         tuneProfile = "fast", crfH264 = 23, crfH265 = 27, crfAv1 = 35, crfVp9 = 33,
         speedX26x = "veryfast", speedAv1 = "8", speedVp9 = "6", prefer10Bit = false,
     ),
     VideoPresetTemplate(
         id = "screen", title = "Screen", subtitle = "Crisp UI text and thin 1px lines without halo.",
         iconKey = PresetIconKey.SCREEN, speedLabel = "Fast", speedBars = 3,
-        videoCodec = "h264", crf = 21, encoderPreset = "fast", pixFmt = "yuv420p", outputExt = "mp4",
         tuneProfile = "screen", crfH264 = 21, crfH265 = 24, crfAv1 = 30, crfVp9 = 28,
         speedX26x = "fast", speedAv1 = "6", speedVp9 = "4", prefer10Bit = false,
     ),
     VideoPresetTemplate(
         id = "archive", title = "Archive", subtitle = "Tightest compression ratio for long-term backup.",
         iconKey = PresetIconKey.ARCHIVE, speedLabel = "Slow", speedBars = 1,
-        videoCodec = "av1", crf = 36, encoderPreset = "4", pixFmt = "yuv420p10le", outputExt = "mp4",
         tuneProfile = "archive", crfH264 = 24, crfH265 = 27, crfAv1 = 36, crfVp9 = 34,
         speedX26x = "slow", speedAv1 = "4", speedVp9 = "2", prefer10Bit = true,
     ),
     VideoPresetTemplate(
         id = "anime", title = "Anime", subtitle = "Clean flat cel colors and low banding.",
         iconKey = PresetIconKey.ANIME, speedLabel = "Slow", speedBars = 1,
-        videoCodec = "h265", crf = 24, encoderPreset = "slow", pixFmt = "yuv420p10le", outputExt = "mp4",
         tuneProfile = "anime", crfH264 = 20, crfH265 = 24, crfAv1 = 31, crfVp9 = 29,
         speedX26x = "slow", speedAv1 = "4", speedVp9 = "2", prefer10Bit = true,
     ),
     VideoPresetTemplate(
         id = "cinematic", title = "Cinematic", subtitle = "Preserves shadows and subtle texture with rich detail.",
         iconKey = PresetIconKey.CINEMATIC, speedLabel = "Slow", speedBars = 1,
-        videoCodec = "av1", crf = 32, encoderPreset = "5", pixFmt = "yuv420p10le", outputExt = "mp4",
         tuneProfile = "cinematic", crfH264 = 19, crfH265 = 22, crfAv1 = 32, crfVp9 = 28,
         speedX26x = "slow", speedAv1 = "5", speedVp9 = "2", prefer10Bit = true,
     ),
     VideoPresetTemplate(
         id = "game", title = "Game", subtitle = "Holds complex high-motion scenes cleanly.",
         iconKey = PresetIconKey.GAME, speedLabel = "Medium", speedBars = 2,
-        videoCodec = "vp9", crf = 31, encoderPreset = "4", pixFmt = "yuv420p", outputExt = "mkv",
-        audioCodec = "libopus", audioBitrateKbps = 128, tuneProfile = "game",
-        crfH264 = 21, crfH265 = 24, crfAv1 = 33, crfVp9 = 31,
+        tuneProfile = "game", crfH264 = 21, crfH265 = 24, crfAv1 = 33, crfVp9 = 31,
         speedX26x = "fast", speedAv1 = "6", speedVp9 = "4", prefer10Bit = false,
     ),
 )
-
-data class PickedVideo(
-    val displayName: String, val localPath: String, val probe: MediaProbe,
-    val thumbnail: Bitmap?, val usedFallbackProbe: Boolean,
-) {
-    val metaLine: String
-        get() {
-            val parts = buildList {
-                if (probe.width > 0 && probe.height > 0) add("${probe.width}×${probe.height}")
-                if (probe.fps > 0.0) {
-                    val r = probe.fps.roundToInt()
-                    add(if (abs(probe.fps - r) < 0.1) "${r}fps" else String.format(Locale.US, "%.2ffps", probe.fps))
-                }
-                if (probe.videoCodec.isNotBlank() && probe.videoCodec != "unknown") add(formatCodecLabel(probe.videoCodec))
-                if (probe.sizeBytes > 0L) add(formatFileSize(probe.sizeBytes))
-            }
-            return if (parts.isEmpty()) "Ready to compress" else parts.joinToString(" · ")
-        }
-}
 
 data class PickedAudio(
     val displayName: String, val localPath: String, val codec: String,
@@ -194,16 +197,6 @@ object AeroshiMediaHelper {
     private const val USER_PRESETS_FILE = "user_presets.json"
 
     fun isFfmpegBundled(context: Context): Boolean = File(RustBridge.resolveFfmpegPath(context)).isFile
-
-    fun buildJobRequest(
-        context: Context, video: PickedVideo, preset: VideoPresetTemplate,
-        paramsEnabled: Boolean = preset.paramsEnabled,
-    ): Pair<JobRequest, File> = buildJobRequest(
-        context = context, video = video,
-        presetConfig = preset.toPresetConfig(paramsEnabledOverride = paramsEnabled),
-        outputExt = preset.outputExt, audioSourcePath = null,
-    )
-
     fun buildJobRequest(
         context: Context, video: PickedVideo, presetConfig: PresetConfig,
         outputExt: String, audioSourcePath: String? = null,

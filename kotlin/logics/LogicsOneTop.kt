@@ -84,8 +84,8 @@ class OneTopState(
         get() = audioAttachedNameProvider?.invoke()
 
     val liveCompressSublabel: String
-        get() = compressSublabelProvider?.invoke() ?: activePreset.exportSublabel
-
+        get() = compressSublabelProvider?.invoke() ?: "— · —"
+  
     internal fun attachGeneralProviders(
         presetConfigProvider: () -> Pair<PresetConfig, String>,
         audioSourcePathProvider: () -> String?,
@@ -183,8 +183,7 @@ class OneTopState(
                 Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
                 return
             }
-            val (cfg, outExt) = presetConfigProvider?.invoke()
-                ?: (activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled) to activePreset.outputExt)
+            val (cfg, outExt) = presetConfigProvider?.invoke() ?: return
             val audioPath = audioSourcePathProvider?.invoke()
 
             val detailSummary = buildString {
@@ -208,8 +207,7 @@ class OneTopState(
                 Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
                 return
             }
-            val (cfg, outExt) = presetConfigProvider?.invoke()
-                ?: (activePreset.toPresetConfig(paramsEnabledOverride = presetsEnabled) to activePreset.outputExt)
+            val (cfg, outExt) = presetConfigProvider?.invoke() ?: return
             val audioPath = audioSourcePathProvider?.invoke()
 
             val (request, outputFile) = AeroshiMediaHelper.buildJobRequest(

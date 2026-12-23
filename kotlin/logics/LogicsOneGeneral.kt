@@ -19,7 +19,7 @@ enum class VideoRateControlMode(val id: String, val label: String) {
     CRF("crf", "CRF"), VBR("vbr", "VBR"), CBR("cbr", "CBR"),
 }
 
-private val X26X_SPEEDS = listOf("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
+private val X26X_SPEEDS = listOf("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo")
 
 enum class VideoCodecSpec(
     val id: String, val label: String, val shortLabel: String, val subtitle: String,
@@ -30,7 +30,7 @@ enum class VideoCodecSpec(
     val defaultExt: String = "mp4", val supportsTwoPassVbr: Boolean = false,
 ) {
     COPY("copy", "Copy", "Copy", "Keep original video stream without re-encoding", isCopy = true),
-    H265("h265", "H.265", "H.265", "x265 software · High efficiency", crfMax = 51, defaultCrf = 25, defaultBitrateKbps = 4000, defaultSpeed = "medium", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),
+    H265("h265", "H.265", "H.265", "x265 software · High efficiency", crfMax = 51, defaultCrf = 26, defaultBitrateKbps = 4000, defaultSpeed = "medium", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),
     H264("h264", "H.264", "H.264", "x264 software · Fastest & widest compatibility", crfMax = 51, defaultCrf = 23, defaultBitrateKbps = 6000, defaultSpeed = "veryfast", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),
     AV1("av1", "AV1", "AV1", "SVT-AV1 software · Best compression ratio", crfMax = 63, defaultCrf = 32, defaultBitrateKbps = 3000, defaultSpeed = "5", speedOptions = (0..13).map { "$it" }),
     VP9("vp9", "VP9", "VP9", "libvpx-vp9 software · High-motion & MKV", crfMax = 63, defaultCrf = 31, defaultBitrateKbps = 3800, defaultSpeed = "4", speedOptions = (0..8).map { "$it" }, defaultExt = "mkv", supportsTwoPassVbr = true),
@@ -83,7 +83,7 @@ class OneGeneralState(
     var videoBitrateKbps by mutableIntStateOf(4000); private set
     var precisionPass by mutableStateOf(false); private set
     var targetFps by mutableStateOf<Int?>(null); private set
-    var encoderPreset by mutableStateOf("medium"); private set
+    var encoderPreset by mutableStateOf("slow"); private set
     var pixFmt by mutableStateOf("yuv420p"); private set
     var gopSize by mutableStateOf<Int?>(null); private set
     var keyintMin by mutableStateOf<Int?>(null); private set
@@ -258,6 +258,7 @@ class OneGeneralState(
     }
 
     fun buildCompressSublabel(): String {
+        if (!hasVideo && !oneTopState.presetsEnabled) return "— · —"
         if (videoCodec.isCopy) return "Copy"
         val rc = when (rateControl) {
             VideoRateControlMode.CRF -> "CRF $crf"

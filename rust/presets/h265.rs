@@ -37,7 +37,7 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
         .preset
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("medium")
+        .unwrap_or("slow")
         .to_ascii_lowercase();
     if !VALID_PRESETS.contains(&preset.as_str()) {
         return Err(format!("Preset libx265 '{preset}' tidak valid."));
