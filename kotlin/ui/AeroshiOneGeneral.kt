@@ -339,12 +339,11 @@ fun AeroshiOneGeneralSection(
 
                 // Baris Frame rate (bottom sheet) + Speed (bottom sheet)
                 AeroshiSettingRow(
-                    icon = Lucide.Zap,
-                    label = stringResource(R.string.general_speed),
-                    value = if (showCodecPlaceholder) "—" else state.videoCodec.formatSpeedLabel(state.encoderPreset),
-                    enabled = controlsEnabled && !state.videoCodec.isHw,
-                    onClick = { showSpeedSheet = true },
-                    isPlaceholder = showCodecPlaceholder,
+                    icon = Lucide.Gauge,
+                    label = stringResource(R.string.general_frame_rate),
+                    value = state.targetFps?.let { "${it} fps" } ?: stringResource(R.string.general_original),
+                    enabled = controlsEnabled,
+                    onClick = { showFpsSheet = true },
                 )
                 Box(
                     modifier = Modifier

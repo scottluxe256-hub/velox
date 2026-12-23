@@ -40,9 +40,7 @@ enum class VideoCodecSpec(
     VP9_HW("vp9_mediacodec", "VP9 HW", "VP9 HW", "Hardware MediaCodec VP9", isHw = true, crfMax = 63, defaultCrf = 31, defaultBitrateKbps = 5500, defaultSpeed = "auto", defaultPixFmt = "nv12", defaultExt = "mkv");
 
     fun formatSpeedLabel(raw: String): String = when {
-        isHw || isCopy -> "Auto"
-        this == AV1 -> "Preset $raw"
-        this == VP9 -> "Speed $raw"
+        isHw || isCopy -> "Auto"; this == AV1 -> "Preset $raw"; this == VP9 -> "Speed $raw"
         else -> raw.replaceFirstChar { it.uppercase(Locale.ROOT) }
     }
 
@@ -54,16 +52,10 @@ enum class VideoCodecSpec(
 
     companion object {
         fun fromId(raw: String): VideoCodecSpec = when (raw.trim().lowercase(Locale.ROOT)) {
-            "copy" -> COPY
-            "h265", "hevc", "libx265" -> H265
-            "h264", "avc", "libx264" -> H264
-            "av1", "av01", "libsvtav1" -> AV1
-            "vp9", "libvpx-vp9" -> VP9
-            "hevc_mediacodec", "h265_mediacodec" -> H265_HW
-            "h264_mediacodec", "avc_mediacodec" -> H264_HW
-            "av1_mediacodec" -> AV1_HW
-            "vp9_mediacodec" -> VP9_HW
-            else -> H265
+            "copy" -> COPY; "h265", "hevc", "libx265" -> H265; "h264", "avc", "libx264" -> H264
+            "av1", "av01", "libsvtav1" -> AV1; "vp9", "libvpx-vp9" -> VP9
+            "hevc_mediacodec", "h265_mediacodec" -> H265_HW; "h264_mediacodec", "avc_mediacodec" -> H264_HW
+            "av1_mediacodec" -> AV1_HW; "vp9_mediacodec" -> VP9_HW; else -> H265
         }
 
         fun fromInputCodec(raw: String?): VideoCodecSpec = when (raw?.trim()?.lowercase(Locale.ROOT).orEmpty()) {
@@ -84,14 +76,13 @@ class OneGeneralState(
     val audio: AudioTrackState,
     val codecReport: DeviceCodecReport,
 ) {
-    // Baseline awal: Signature (H.265 · CRF 25 · medium · yuv420p)
     var videoCodec by mutableStateOf(VideoCodecSpec.H265); private set
-    var shortSide by mutableStateOf<Int?>(null); private set // null = Original
+    var shortSide by mutableStateOf<Int?>(null); private set
     var rateControl by mutableStateOf(VideoRateControlMode.CRF); private set
     var crf by mutableIntStateOf(25); private set
     var videoBitrateKbps by mutableIntStateOf(4000); private set
-    var precisionPass by mutableStateOf(false); private set // 2-pass VBR software H.264/H.265/VP9
-    var targetFps by mutableStateOf<Int?>(null); private set // null = Original
+    var precisionPass by mutableStateOf(false); private set
+    var targetFps by mutableStateOf<Int?>(null); private set
     var encoderPreset by mutableStateOf("medium"); private set
     var pixFmt by mutableStateOf("yuv420p"); private set
     var gopSize by mutableStateOf<Int?>(null); private set
@@ -143,10 +134,16 @@ class OneGeneralState(
         if (!isHwCodecSupported(spec)) return
         videoCodec = spec
         if (!spec.isCopy) {
-            encoderPreset = spec.defaultSpeed
-            crf = spec.defaultCrf.coerceIn(spec.crfMin, spec.crfMax)
-            pixFmt = spec.defaultPixFmt
-            tuneProfile = if (oneTopState.presetsEnabled) oneTopState.activePreset.tuneProfile else "signature"
+            if (oneTopState.presetsEnabled) {
+                val preset = oneTopState.activePreset
+                val tuning = preset.tuningFor(spec)
+                encoderPreset = if (spec.isHw) "auto" else if (spec.speedOptions.contains(tuning.encoderPreset)) tuning.encoderPreset else spec.defaultSpeed
+                crf = tuning.crf.coerceIn(spec.crfMin, spec.crfMax)
+                pixFmt = tuning.pixFmt; tuneProfile = preset.tuneProfile; activeConfigName = preset.title
+            } else {
+                encoderPreset = spec.defaultSpeed; crf = spec.defaultCrf.coerceIn(spec.crfMin, spec.crfMax)
+                pixFmt = spec.defaultPixFmt; tuneProfile = "signature"
+            }
             if (spec == VideoCodecSpec.VP9 || spec == VideoCodecSpec.VP9_HW) outputExt = "mkv"
             else if (outputExt == "webm" && audio.selectedCodec != AudioCodecOption.OPUS) outputExt = "mp4"
             if (!spec.supportsTwoPassVbr) precisionPass = false
@@ -165,19 +162,27 @@ class OneGeneralState(
     fun onSelectSpeed(speed: String) { encoderPreset = speed; tick() }
     fun onSwitchContainerToMkv() { outputExt = "mkv"; tick() }
 
+    /** Terapkan tuning profil ke codec aktif tanpa menimpa videoCodec, outputExt, atau audio. */
     fun applyPreset(preset: VideoPresetTemplate) {
         activeConfigName = preset.title
-        val spec = VideoCodecSpec.fromId(preset.videoCodec)
-        videoCodec = if (isHwCodecSupported(spec)) spec else VideoCodecSpec.H265
-        rateControl = when (preset.rateControl.trim().lowercase(Locale.ROOT)) { "vbr" -> VideoRateControlMode.VBR; "cbr" -> VideoRateControlMode.CBR; else -> VideoRateControlMode.CRF }
-        crf = preset.crf.coerceIn(videoCodec.crfMin, videoCodec.crfMax)
+        tuneProfile = preset.tuneProfile
+        if (videoCodec.isCopy) return
+        val tuning = preset.tuningFor(videoCodec)
+        rateControl = when (preset.rateControl.trim().lowercase(Locale.ROOT)) {
+            "vbr" -> VideoRateControlMode.VBR; "cbr" -> VideoRateControlMode.CBR; else -> VideoRateControlMode.CRF
+        }
+        crf = tuning.crf.coerceIn(videoCodec.crfMin, videoCodec.crfMax)
         val rawBr = preset.videoBitrateKbps?.takeIf { it > 0 } ?: videoCodec.defaultBitrateKbps
         videoBitrateKbps = rawBr.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
-        encoderPreset = if (videoCodec.speedOptions.contains(preset.encoderPreset)) preset.encoderPreset else videoCodec.defaultSpeed
-        pixFmt = preset.pixFmt; gopSize = preset.gopSize; keyintMin = preset.keyintMin
-        colorRange = preset.colorRange; tuneProfile = preset.tuneProfile; outputExt = preset.outputExt; precisionPass = false
-        audio.applyFromPreset(preset.audioCodec, preset.audioBitrateKbps)
+        encoderPreset = if (videoCodec.isHw) "auto" else if (videoCodec.speedOptions.contains(tuning.encoderPreset)) tuning.encoderPreset else videoCodec.defaultSpeed
+        pixFmt = tuning.pixFmt; gopSize = preset.gopSize; keyintMin = preset.keyintMin
+        colorRange = preset.colorRange; precisionPass = false
         enforceHwLimits()
+    }
+
+    /** Matikan injeksi tuneProfile (paramsEnabled otomatis false) tanpa mengubah pilihan codec user. */
+    fun onPresetsDisabled() {
+        activeConfigName = "Manual"; gopSize = null; keyintMin = null
     }
 
     internal fun onVideoPickedChanged() {
@@ -188,17 +193,13 @@ class OneGeneralState(
 
     private fun applyFromInputProbe(probe: MediaProbe) {
         val spec = VideoCodecSpec.fromInputCodec(probe.videoCodec)
-        videoCodec = spec
-        rateControl = VideoRateControlMode.CRF
+        videoCodec = spec; rateControl = VideoRateControlMode.CRF
         crf = spec.defaultCrf.coerceIn(spec.crfMin, spec.crfMax)
         videoBitrateKbps = spec.defaultBitrateKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
-        encoderPreset = spec.defaultSpeed
-        pixFmt = spec.defaultPixFmt
-        precisionPass = false
+        encoderPreset = spec.defaultSpeed; pixFmt = spec.defaultPixFmt; precisionPass = false
         shortSide = null; targetFps = null; gopSize = null; keyintMin = null
         colorRange = "tv"; tuneProfile = "signature"; outputExt = spec.defaultExt
-        activeConfigName = "Input Match"
-        audio.applyFromInputCodec(probe.audioCodec)
+        activeConfigName = "Input Match"; audio.applyFromInputCodec(probe.audioCodec)
     }
 
     private fun enforceHwLimits() {
@@ -289,9 +290,14 @@ fun rememberOneGeneralState(oneTopState: OneTopState): OneGeneralState {
 
     val activePresetIndex = oneTopState.activePresetIndex
     val presetsEnabled = oneTopState.presetsEnabled
-    LaunchedEffect(activePresetIndex, presetsEnabled) { if (presetsEnabled) state.applyPreset(oneTopState.activePreset) }
+    val wasPresetsEnabled = remember { booleanArrayOf(presetsEnabled) }
+    LaunchedEffect(activePresetIndex, presetsEnabled) {
+        if (presetsEnabled) state.applyPreset(oneTopState.activePreset)
+        else if (wasPresetsEnabled[0]) state.onPresetsDisabled()
+        wasPresetsEnabled[0] = presetsEnabled
+    }
 
-    // Key pakai instance PickedVideo supaya ganti sesama .mp4 (path cache sama source.mp4) tetap trigger
+    // Key pakai instance PickedVideo supaya ganti sesama .mp4 (path cache source.mp4) tetap trigger
     val pickedVideo = oneTopState.pickedVideo
     LaunchedEffect(pickedVideo) { if (pickedVideo != null) state.onVideoPickedChanged() }
 
