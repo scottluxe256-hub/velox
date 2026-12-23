@@ -71,10 +71,31 @@ jobs:
         with:
           workspaces: "rust -> target"
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
+      - name: Cache cargo-ndk
+        id: cache-cargo-ndk
+        uses: actions/cache@v4
         with:
-          tool: cargo-ndk
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-4.1.2
+
+      - name: Install cargo-ndk
+        if: steps.cache-cargo-ndk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.cargo/bin /tmp/cargo-ndk-extract
+          if curl --http1.1 -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+            "https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz" \
+            -o /tmp/cargo-ndk.tgz && tar -xzf /tmp/cargo-ndk.tgz -C /tmp/cargo-ndk-extract; then
+            BIN="$(find /tmp/cargo-ndk-extract -maxdepth 3 -type f -name cargo-ndk | head -n 1)"
+            if [ -n "$BIN" ]; then
+              install -m 755 "$BIN" ~/.cargo/bin/cargo-ndk
+            fi
+          fi
+          rm -rf /tmp/cargo-ndk.tgz /tmp/cargo-ndk-extract
+          if [ ! -x ~/.cargo/bin/cargo-ndk ]; then
+            echo "Download release gagal -> fallback cargo install"
+            cargo install cargo-ndk --version 4.1.2 --locked
+          fi
+          cargo ndk --version
 
       - name: Build Rust Core (libcore.so)
         working-directory: rust
