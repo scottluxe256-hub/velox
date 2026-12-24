@@ -264,7 +264,8 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
         (None, false, false) => {
             effective_fps = opts.source_fps.and_then(FpsRational::from_f64);
         }
-
+    }
+  
     // 3. Tag frame akhir supaya tetap konsisten setelah filter FPS / setpts
     let mut setparams_opts: Vec<String> = Vec::new();
     if opts.color_bt709 {
