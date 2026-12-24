@@ -177,6 +177,7 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
         tune,
         opts.custom_params,
         is_alpha,
+        deadline == "realtime",
     ));
 
     Ok(args)

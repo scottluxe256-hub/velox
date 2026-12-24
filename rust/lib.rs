@@ -136,6 +136,8 @@ pub struct PresetConfig {
     pub image_custom_params: Option<String>,
     pub strip_metadata: bool,
     pub title: Option<String>,
+    pub output_ext: Option<String>,
+    pub source_preset: Option<String>,
 }
 
 impl Default for PresetConfig {
@@ -144,10 +146,10 @@ impl Default for PresetConfig {
             name: "Default H.265".to_string(),
             job_mode: "video".to_string(),
             video_codec: "h265".to_string(),
-            crf: Some(25),
+            crf: Some(26),
             rate_control: "crf".to_string(),
             video_bitrate_kbps: None,
-            encoder_preset: Some("medium".to_string()),
+            encoder_preset: Some("slow".to_string()),
             pix_fmt: Some("yuv420p".to_string()),
             gop_size: None,
             keyint_min: None,
@@ -187,6 +189,8 @@ impl Default for PresetConfig {
             image_custom_params: None,
             strip_metadata: true,
             title: None,
+            output_ext: None,
+            source_preset: None,
         }
     }
 }

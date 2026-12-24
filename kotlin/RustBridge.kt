@@ -75,9 +75,9 @@ data class PresetConfig(
     val jobMode: String = "video",            // "video" | "audio" | "image"
     val videoCodec: String = "h265",          // "copy" | "h264" | "h265" | "av1" | "vp9" | "*_mediacodec"
     val rateControl: String = "crf",          // "crf" | "vbr" | "cbr"
-    val crf: Int? = 25,
+    val crf: Int? = 26,
     val videoBitrateKbps: Int? = null,        // wajib untuk VBR/CBR software
-    val encoderPreset: String? = "medium",
+    val encoderPreset: String? = "slow",
     val pixFmt: String? = "yuv420p",          // "yuv420p" | "yuv420p10le" | "nv12" | "p010le"
     val gopSize: Int? = null,                 // null / 0 = auto (detik preset × FPS)
     val keyintMin: Int? = null,               // null / 0 = auto (detik preset × FPS)
@@ -116,7 +116,9 @@ data class PresetConfig(
     val imageTuneProfile: String? = "signature",
     val imageCustomParams: String? = null,
     val stripMetadata: Boolean = true,
-    val title: String? = null
+    val title: String? = null,
+    val outputExt: String? = null,
+    val sourcePreset: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
@@ -165,8 +167,14 @@ data class PresetConfig(
         put("image_custom_params", imageCustomParams ?: JSONObject.NULL)
         put("strip_metadata", stripMetadata)
         put("title", title ?: JSONObject.NULL)
+        put("output_ext", outputExt ?: JSONObject.NULL)
+        put("source_preset", sourcePreset ?: JSONObject.NULL)
     }
 
+    fun toExportJson(): JSONObject = toJson().apply {
+        remove("title")
+    }
+  
     companion object {
         fun fromJson(obj: JSONObject): PresetConfig = PresetConfig(
             name = obj.optString("name", "Default H.265"),
@@ -175,7 +183,7 @@ data class PresetConfig(
             rateControl = obj.optNullableString("rate_control") ?: "crf",
             crf = obj.optNullableInt("crf"),
             videoBitrateKbps = obj.optNullableInt("video_bitrate_kbps"),
-            encoderPreset = obj.optNullableString("encoder_preset"),
+            encoderPreset = if (!obj.has("encoder_preset")) "slow" else obj.optNullableString("encoder_preset"),
             pixFmt = obj.optNullableString("pix_fmt") ?: "yuv420p",
             gopSize = obj.optNullableInt("gop_size"),
             keyintMin = obj.optNullableInt("keyint_min"),
@@ -214,7 +222,9 @@ data class PresetConfig(
             imageTuneProfile = obj.optNullableString("image_tune_profile") ?: "signature",
             imageCustomParams = obj.optNullableString("image_custom_params"),
             stripMetadata = obj.optBoolean("strip_metadata", true),
-            title = obj.optNullableString("title")
+            title = obj.optNullableString("title"),
+            outputExt = obj.optNullableString("output_ext"),
+            sourcePreset = obj.optNullableString("source_preset")
         )
     }
 }

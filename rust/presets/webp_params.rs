@@ -167,6 +167,15 @@ fn set_flag(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
 }
 
 /// Terima format "lossless=0:quality=85:compression_level=6" maupun pakai prefix "-"
+const ALLOWED_WEBP_KEYS: &[&str] = &[
+    "lossless",
+    "quality",
+    "compression_level",
+    "qscale",
+    "cr_threshold",
+    "cr_size",
+];
+
 fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
     raw.replace(['\\', '\n', '\r', '\t'], "")
         .split(':')
@@ -174,8 +183,7 @@ fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
             let (k, v) = token.trim().split_once('=')?;
             let key = k.trim().trim_start_matches('-').to_ascii_lowercase();
             let val = v.trim();
-            // Hindari `-preset` bawaan libwebp karena menimpa lossless/quality/compression_level
-            if key.is_empty() || val.is_empty() || key == "preset" {
+            if key.is_empty() || val.is_empty() || !ALLOWED_WEBP_KEYS.contains(&key.as_str()) {
                 None
             } else {
                 Some((key, val.to_string()))

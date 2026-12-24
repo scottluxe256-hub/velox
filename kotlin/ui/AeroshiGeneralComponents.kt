@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -140,12 +141,14 @@ fun AeroshiSettingRow(
             Text(label, color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = value,
                 color = if (isPlaceholder) AeroshiColors.TextMuted else AeroshiColors.TextActiveTab,
                 style = TextStyle(fontFamily = IbmPlexSans, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
             Icon(Lucide.ChevronsUpDown, null, tint = AeroshiColors.TextMuted, modifier = Modifier.size(13.dp))
         }
@@ -161,7 +164,14 @@ fun <T> AeroshiPillSelector(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
-    Row(modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val compact = options.size >= 4
+    Row(
+        modifier = modifier
+            .then(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         options.forEach { (item, label) ->
             val active = item == selected
             val border by animateColorAsState(if (active) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder, tween(140), label = "pillBorder")
@@ -170,9 +180,9 @@ fun <T> AeroshiPillSelector(
             Box(
                 Modifier.clip(shape).background(bg).border(1.dp, border, shape)
                     .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(item) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = text, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false) }
+            ) { Text(label, color = text, fontSize = if (compact) 11.sp else 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -295,6 +305,35 @@ fun AeroshiGlassSlider(
             onValueChange((current + safeStep).coerceIn(safeMin, safeMax))
         }
     }
+}
+
+@Composable
+fun AeroshiGlassSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    step: Float = 0.1f,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    minusContentDescription: String = "Decrease",
+    plusContentDescription: String = "Increase",
+) {
+    val safeStep = step.coerceAtLeast(0.001f)
+    val min = valueRange.start
+    val max = valueRange.endInclusive.coerceAtLeast(min)
+    val steps = ((max - min) / safeStep).roundToInt().coerceAtLeast(0)
+    val cur = ((value.coerceIn(min, max) - min) / safeStep).roundToInt().coerceIn(0, steps)
+    val factor = when { safeStep < 0.01f -> 1000f; safeStep < 0.1f -> 100f; safeStep < 1f -> 10f; else -> 1f }
+    AeroshiGlassSlider(
+        value = cur, valueRange = 0..steps, step = 1, enabled = enabled,
+        onValueChange = { idx ->
+            val v = (min + idx * safeStep).coerceIn(min, max)
+            onValueChange(((v * factor).roundToInt() / factor).coerceIn(min, max))
+        },
+        modifier = modifier,
+        minusContentDescription = minusContentDescription,
+        plusContentDescription = plusContentDescription,
+    )
 }
 
 @Composable

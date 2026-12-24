@@ -271,7 +271,7 @@ class OneTopState(
                             finalCodec = swCodec
                             val swPreset = activeReq.preset.copy(
                                 videoCodec = swCodec, pixFmt = "yuv420p",
-                                encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "medium",
+                                encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "slow",
                                 twoPass = false,
                             )
                             activeReq = activeReq.copy(preset = swPreset)

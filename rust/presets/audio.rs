@@ -102,6 +102,27 @@ fn check_container(codec: AudioCodec, raw_ext: &str) -> Result<(), String> {
             "Audio PCM/WAV tidak didukung di container .mp4/.m4a. Gunakan .mkv, .mov, atau .wav."
                 .to_string(),
         ),
+        "mov" if matches!(codec, AudioCodec::Opus | AudioCodec::Flac) => Err(format!(
+            "Audio {} tidak didukung di container .mov. Gunakan .mkv.",
+            codec.ffmpeg_encoder()
+        )),
+        "ts" if codec.is_pcm()
+            || matches!(codec, AudioCodec::Alac | AudioCodec::Opus | AudioCodec::Flac) =>
+        {
+            Err(format!(
+                "Audio {} tidak didukung di container .ts. Gunakan .mkv.",
+                codec.ffmpeg_encoder()
+            ))
+        }
+        "m2ts" if matches!(codec, AudioCodec::Opus | AudioCodec::Flac | AudioCodec::Alac) => {
+            Err(format!(
+                "Audio {} tidak didukung di container .m2ts. Gunakan .mkv.",
+                codec.ffmpeg_encoder()
+            ))
+        }
+        "mxf" if !codec.is_pcm() => {
+            Err("Container .mxf memerlukan audio PCM (pcm_s16le / pcm_s24le / pcm_f32le).".to_string())
+        }
         "wav" if !codec.is_pcm() => Err(
             "Container .wav hanya mendukung PCM (pcm_s16le / pcm_s24le / pcm_f32le).".to_string(),
         ),

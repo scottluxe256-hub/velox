@@ -52,6 +52,7 @@ import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.AudioCodecOption
 import com.scott.aeroshi.logics.AudioTrackState
 import com.scott.aeroshi.logics.FdkAacProfile
+import java.util.Locale
 
 @Composable
 fun AeroshiGeneralAudioSection(
@@ -61,6 +62,8 @@ fun AeroshiGeneralAudioSection(
     onSwitchToMkv: () -> Unit,
     modifier: Modifier = Modifier,
     showPlaceholder: Boolean = false,
+    videoCodecId: String? = null,
+    onSwitchContainer: ((String) -> Unit)? = null,
 ) {
     var showCodecSheet by remember { mutableStateOf(false) }
     var showBitrateSheet by remember { mutableStateOf(false) }
@@ -75,7 +78,7 @@ fun AeroshiGeneralAudioSection(
         )
     }
     val dividerColor = AeroshiColors.SlateBorder.copy(alpha = 0.45f)
-    val warningText = state.containerWarning(containerExt)
+    val warningInfo = state.containerWarningInfo(containerExt, videoCodecId)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -146,6 +149,7 @@ fun AeroshiGeneralAudioSection(
                         pickedAudio = state.pickedAudio,
                         isProbing = state.isProbingAudio,
                         enabled = controlsEnabled,
+                        isMissingWarning = state.isMissingReplaceAudio,
                         onPickClick = state::openAudioPicker,
                         onClearClick = state::clearPickedAudio,
                     )
@@ -320,7 +324,7 @@ fun AeroshiGeneralAudioSection(
             }
 
             // Peringatan kompatibilitas container
-            if (!showPlaceholder && warningText != null) { 
+            if (!showPlaceholder && warningInfo != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -342,7 +346,7 @@ fun AeroshiGeneralAudioSection(
                         modifier = Modifier.size(15.dp),
                     )
                     Text(
-                        text = warningText,
+                        text = warningInfo.message,
                         color = Color(0xFFF3CF88),
                         fontSize = 11.sp,
                         lineHeight = 14.sp,
@@ -352,14 +356,13 @@ fun AeroshiGeneralAudioSection(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.dp, Color(0xFFE5A93C).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                            .clickable(
-                                enabled = controlsEnabled,
-                                onClick = onSwitchToMkv,
-                            )
+                            .clickable(enabled = controlsEnabled) {
+                                if (onSwitchContainer != null) onSwitchContainer(warningInfo.targetExt) else onSwitchToMkv()
+                            }
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.general_switch_mkv),
+                            text = stringResource(R.string.general_switch_container_fmt, warningInfo.targetExt.uppercase(Locale.ROOT)),
                             color = Color(0xFFF3CF88),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -424,6 +427,7 @@ private fun ReplaceAudioImportRow(
     pickedAudio: PickedAudio?,
     isProbing: Boolean,
     enabled: Boolean,
+    isMissingWarning: Boolean = false,
     onPickClick: () -> Unit,
     onClearClick: () -> Unit,
 ) {
@@ -438,7 +442,11 @@ private fun ReplaceAudioImportRow(
                     0.0f to AeroshiColors.Slate1.copy(alpha = 0.36f),
                     1.0f to AeroshiColors.Slate1.copy(alpha = 0.50f),
                 ),
-                borderColor = if (pickedAudio != null) AeroshiColors.SlateBorderStrong.copy(alpha = 0.72f) else AeroshiColors.SlateBorder,
+                borderColor = when {
+                    pickedAudio != null -> AeroshiColors.SlateBorderStrong.copy(alpha = 0.72f)
+                    isMissingWarning -> Color(0xFFE5A93C).copy(alpha = 0.60f)
+                    else -> AeroshiColors.SlateBorder
+                },
                 topRimAlpha = 0.14f,
                 bottomRimAlpha = 0.05f,
             )
@@ -494,9 +502,9 @@ private fun ReplaceAudioImportRow(
                 text = when {
                     isProbing -> stringResource(R.string.general_audio_reading_sub)
                     pickedAudio != null && pickedAudio.fromVideoContainer ->
-                        stringResource(R.string.general_audio_from_video_fmt, pickedAudio.metaLine)
+                    stringResource(R.string.general_audio_from_video_fmt, pickedAudio.metaLine)
                     pickedAudio != null -> pickedAudio.metaLine
-                    else -> stringResource(R.string.general_audio_pick_sub)
+                    else -> stringResource(if (isMissingWarning) R.string.general_audio_replace_missing else R.string.general_audio_pick_sub)
                 },
                 color = AeroshiColors.TextMuted,
                 style = TextStyle(

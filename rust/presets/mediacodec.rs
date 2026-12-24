@@ -51,6 +51,7 @@ pub struct MediaCodecOptions<'a> {
     pub tune_profile: Option<&'a str>,
     /// "vbr" | "cbr" | "cq" (default "vbr")
     pub rate_control: RateControlMode,
+    pub tag_hvc1: bool,
 }
 
 /// Bitrate default aman (kbps) kalau user belum atur bitrate manual di mode MediaCodec.
@@ -99,7 +100,7 @@ pub fn build_mediacodec_args(opts: &MediaCodecOptions<'_>) -> Result<Vec<String>
 
     if !matches!(pix_fmt, "nv12" | "yuv420p" | "p010le" | "yuv420p10le") {
         return Err(format!(
-            "pix_fmt '{pix_fmt}' belum didukung untuk MediaCodec (gunakan nv12 atau yuv420p)."
+            "pix_fmt '{pix_fmt}' belum didukung untuk MediaCodec (gunakan nv12, yuv420p, p010le, atau yuv420p10le)."
         ));
     }
 
@@ -135,6 +136,10 @@ pub fn build_mediacodec_args(opts: &MediaCodecOptions<'_>) -> Result<Vec<String>
         "-g".to_string(),
         gop.to_string(),
     ];
+    if opts.codec == MediaCodecKind::Hevc && opts.tag_hvc1 {
+        args.push("-tag:v".to_string());
+        args.push("hvc1".to_string());
+    }
 
     if opts.codec == MediaCodecKind::Hevc {
         args.push("-tag:v".to_string());

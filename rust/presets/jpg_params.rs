@@ -158,6 +158,18 @@ fn set_flag(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
 }
 
 /// Terima format "q:v=3:huffman=optimal" maupun "-q:v=3:-huffman=optimal"
+const ALLOWED_JPG_KEYS: &[&str] = &[
+    "q:v",
+    "qscale",
+    "huffman",
+    "qmin",
+    "qmax",
+    "lmin",
+    "lmax",
+    "mbd",
+    "pred",
+];
+
 fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
     raw.replace(['\\', '\n', '\r', '\t'], "")
         .split(':')
@@ -165,7 +177,7 @@ fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
             let (k, v) = token.trim().split_once('=')?;
             let key = k.trim().trim_start_matches('-').to_ascii_lowercase();
             let val = v.trim();
-            if key.is_empty() || val.is_empty() {
+            if key.is_empty() || val.is_empty() || !ALLOWED_JPG_KEYS.contains(&key.as_str()) {
                 None
             } else {
                 Some((key, val.to_string()))

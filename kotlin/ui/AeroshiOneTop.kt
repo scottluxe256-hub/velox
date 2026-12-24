@@ -88,7 +88,7 @@ fun AeroshiOneTopSection(
     compressSublabelOverride: String? = null,
 ) {
     val cardWidth = when { containerWidth >= 430.dp -> 224.dp; containerWidth >= 380.dp -> 212.dp; else -> 196.dp }
-    val resolvedCodec = if (state.pickedVideo != null || state.presetsEnabled) resolveActiveCodecSpec(state, activeVideoCodec) else null
+    val resolvedCodec = if (state.pickedVideo != null || state.presetsEnabled || activeVideoCodec != null) resolveActiveCodecSpec(state, activeVideoCodec) else null
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(

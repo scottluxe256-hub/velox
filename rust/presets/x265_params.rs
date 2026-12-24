@@ -99,12 +99,38 @@ fn push_if_missing(parts: &mut Vec<String>, key: &str, value: &str) {
     }
 }
 
+fn set_param(parts: &mut Vec<String>, key: &str, value: &str) {
+    let lower = key.to_ascii_lowercase();
+    let prefix = format!("{lower}=");
+    parts.retain(|p| {
+        let pl = p.to_ascii_lowercase();
+        pl != lower && !pl.starts_with(&prefix)
+    });
+    parts.push(format!("{key}={value}"));
+}
+
 fn sanitize_custom(raw: &str) -> Vec<String> {
     raw.replace(['\\', '\n', '\r', '\t'], "")
         .split(':')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+        .filter_map(|token| {
+            let clean = token.trim().trim_start_matches('-');
+            if clean.is_empty() {
+                return None;
+            }
+            if let Some((k, v)) = clean.split_once('=') {
+                let key = k.trim();
+                let val = v.trim();
+                if key.is_empty() || val.is_empty() {
+                    None
+                } else {
+                    Some(format!("{key}={val}"))
+                }
+            } else if !clean.contains(char::is_whitespace) {
+                Some(clean.to_string())
+            } else {
+                None
+            }
+        })
         .collect()
 }
 
@@ -152,11 +178,11 @@ pub fn build_x265_params(
         push_if_missing(&mut parts, "range", range_str);
     }
     if is_cbr {
-        push_if_missing(&mut parts, "strict-cbr", "1");
+        set_param(&mut parts, "strict-cbr", "1");
     }
     if let Some((pass_num, stats_path)) = pass_info {
-        push_if_missing(&mut parts, "pass", &pass_num.to_string());
-        push_if_missing(&mut parts, "stats", stats_path);
+        set_param(&mut parts, "pass", &pass_num.to_string());
+        set_param(&mut parts, "stats", stats_path);
     }
 
     if parts.is_empty() {

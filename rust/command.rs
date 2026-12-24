@@ -277,6 +277,8 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
 
         let filter_plan = build_video_filter(&FilterOptions {
             short_side: cfg.short_side,
+            width: cfg.width,
+            height: cfg.height,
             target_fps: cfg.target_fps,
             source_fps: request.source_fps,
             use_minterpolate: cfg.use_minterpolate,
@@ -339,6 +341,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                     }
                     "h265" | "libx265" | "hevc" => {
                         let h265_args = build_h265_args(&H265Options {
+                            tag_hvc1: is_mp4_family,
                             preset: cfg.encoder_preset.as_deref(),
                             rate_control,
                             crf: cfg.crf,
@@ -404,6 +407,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                         })?;
                         let mc_args = build_mediacodec_args(&MediaCodecOptions {
                             codec: kind,
+                            tag_hvc1: is_mp4_family,
                             rate_control,
                             bitrate_kbps: cfg.video_bitrate_kbps,
                             crf_hint: cfg.crf,

@@ -85,6 +85,34 @@ fn set_flag(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
 }
 
 /// Terima format "aq-mode=1:sharpness=2" maupun "-aq-mode=1:-sharpness=2"
+const ALLOWED_VP9_KEYS: &[&str] = &[
+    "lag-in-frames",
+    "auto-alt-ref",
+    "arnr-maxframes",
+    "arnr-strength",
+    "arnr-type",
+    "aq-mode",
+    "enable-tpl",
+    "sharpness",
+    "tune-content",
+    "tune",
+    "static-thresh",
+    "drop-threshold",
+    "error-resilient",
+    "lossless",
+    "undershoot-pct",
+    "overshoot-pct",
+    "minsection-pct",
+    "maxsection-pct",
+    "max-intra-rate",
+    "max-inter-rate",
+    "gf-cbr-boost",
+    "noise-sensitivity",
+    "corpus-complexity",
+    "qmin",
+    "qmax",
+];
+
 fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
     raw.replace(['\\', '\n', '\r', '\t'], "")
         .split(':')
@@ -92,7 +120,7 @@ fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
             let (k, v) = token.trim().split_once('=')?;
             let key = k.trim().trim_start_matches('-').to_ascii_lowercase();
             let val = v.trim();
-            if key.is_empty() || val.is_empty() {
+            if key.is_empty() || val.is_empty() || !ALLOWED_VP9_KEYS.contains(&key.as_str()) {
                 None
             } else {
                 Some((key, val.to_string()))
@@ -106,6 +134,7 @@ pub fn build_vp9_params(
     profile: Vp9TuneProfile,
     custom_params: Option<&str>,
     is_alpha: bool,
+    is_realtime: bool,
 ) -> Vec<String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
 
@@ -139,6 +168,10 @@ pub fn build_vp9_params(
 
     // Pengaman wajib kalau pakai yuva420p (transparan): auto-alt-ref=1 merusak alpha
     if is_alpha {
+        set_flag(&mut pairs, "auto-alt-ref", "0");
+    }
+    if is_realtime {
+        set_flag(&mut pairs, "lag-in-frames", "0");
         set_flag(&mut pairs, "auto-alt-ref", "0");
     }
 

@@ -30,6 +30,7 @@ pub struct H265Options<'a> {
     pub params_enabled: bool,
     pub tune_profile: Option<&'a str>,
     pub custom_params: Option<&'a str>,
+    pub tag_hvc1: bool,
 }
 
 pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
@@ -43,7 +44,7 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
         return Err(format!("Preset libx265 '{preset}' tidak valid."));
     }
 
-    let crf = opts.crf.unwrap_or(25).min(51);
+    let crf = opts.crf.unwrap_or(26).min(51);
     let pix_fmt = opts
         .pix_fmt
         .map(str::trim)
@@ -90,9 +91,12 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
         "-keyint_min".to_string(),
         keyint_min.to_string(),
         "-tag:v".to_string(),
-        "hvc1".to_string(),
     ];
-
+    if opts.tag_hvc1 {
+        args.push("-tag:v".to_string());
+        args.push("hvc1".to_string());
+    }
+  
     let is_cbr = opts.rate_control == RateControlMode::Cbr;
     match opts.rate_control {
         RateControlMode::Crf => {

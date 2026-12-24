@@ -104,6 +104,8 @@ impl FpsRational {
 #[derive(Debug, Clone, Copy)]
 pub struct FilterOptions {
     pub short_side: Option<u32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     pub target_fps: Option<u32>,
     pub source_fps: Option<f64>,
     pub use_minterpolate: bool,
@@ -123,14 +125,31 @@ pub struct FilterPlan {
 }
 
 pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
-    let target_res = match opts.short_side {
-        None | Some(0) => None,
-        Some(res) if ALLOWED_RESOLUTIONS.contains(&res) => Some(res),
-        Some(other) => {
-            return Err(format!(
-                "Resolusi {other}p tidak didukung. Gunakan: {:?}",
-                ALLOWED_RESOLUTIONS
-            ));
+    let custom_w = opts.width.filter(|&v| v > 0);
+    let custom_h = opts.height.filter(|&v| v > 0);
+    if let Some(w) = custom_w {
+        if w > 8192 {
+            return Err(format!("Lebar {w}px melebihi batas (maks 8192)."));
+        }
+    }
+    if let Some(h) = custom_h {
+        if h > 8192 {
+            return Err(format!("Tinggi {h}px melebihi batas (maks 8192)."));
+        }
+    }
+
+    let target_res = if custom_w.is_some() || custom_h.is_some() {
+        None
+    } else {
+        match opts.short_side {
+            None | Some(0) => None,
+            Some(res) if ALLOWED_RESOLUTIONS.contains(&res) => Some(res),
+            Some(other) => {
+                return Err(format!(
+                    "Resolusi {other}p tidak didukung. Gunakan: {:?}",
+                    ALLOWED_RESOLUTIONS
+                ));
+            }
         }
     };
 
@@ -150,9 +169,25 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
 
     // 1. Scale + konversi warna (selalu sebelum minterpolate biar hemat CPU)
     let mut scale_opts: Vec<String> = Vec::new();
-    if let Some(res) = target_res {
-        scale_opts.push(format!("w='if(gt(iw,ih),-2,{res})'"));
-        scale_opts.push(format!("h='if(gt(iw,ih),{res},-2)'"));
+    match (custom_w, custom_h) {
+        (Some(w), Some(h)) => {
+            scale_opts.push(format!("w={}", w.max(2) & !1));
+            scale_opts.push(format!("h={}", h.max(2) & !1));
+        }
+        (Some(w), None) => {
+            scale_opts.push(format!("w='trunc(min(iw,{})/2)*2'", w.max(2) & !1));
+            scale_opts.push("h=-2".to_string());
+        }
+        (None, Some(h)) => {
+            scale_opts.push("w=-2".to_string());
+            scale_opts.push(format!("h='trunc(min(ih,{})/2)*2'", h.max(2) & !1));
+        }
+        (None, None) => {
+            if let Some(res) = target_res {
+                scale_opts.push(format!("w='if(gt(iw,ih),-2,trunc(min(iw,{res})/2)*2)'"));
+                scale_opts.push(format!("h='if(gt(iw,ih),trunc(min(ih,{res})/2)*2,-2)'"));
+            }
+        }
     }
     if opts.color_bt709 {
         scale_opts.push("out_color_matrix=bt709".to_string());
@@ -172,13 +207,23 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
     let mut setpts_skipped_no_source_fps = false;
 
     match (target_fps, opts.use_minterpolate, opts.fix_cfr_setpts) {
-        (Some(t), true, _) => {
+        (Some(t), true, fix_cfr) => {
+            if fix_cfr {
+                if let Some(rat) = opts.source_fps.and_then(FpsRational::from_f64) {
+                    chain.push(rat.as_setpts_expr());
+                } else {
+                    setpts_skipped_no_source_fps = true;
+                }
+            }
             chain.push(format!(
                 "minterpolate=fps={t}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
             ));
             force_cfr = true;
             output_rate = Some(t.to_string());
             effective_fps = Some(FpsRational { num: t, den: 1 });
+        }
+        (None, true, _) => {
+            return Err("Target FPS wajib dipilih saat minterpolation aktif.".to_string());
         }
         (Some(t), false, true) => {
             // Kalau FPS target sama dengan sumber (mis. 59.94 vs 60), pakai setpts
@@ -206,7 +251,7 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
             output_rate = Some(t.to_string());
             effective_fps = Some(FpsRational { num: t, den: 1 });
         }
-        (None, _, true) => {
+        (None, false, true) => {
             if let Some(rat) = opts.source_fps.and_then(FpsRational::from_f64) {
                 chain.push(rat.as_setpts_expr());
                 force_cfr = true;
@@ -216,10 +261,9 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
                 setpts_skipped_no_source_fps = true;
             }
         }
-        (None, _, false) => {
+        (None, false, false) => {
             effective_fps = opts.source_fps.and_then(FpsRational::from_f64);
         }
-    }
 
     // 3. Tag frame akhir supaya tetap konsisten setelah filter FPS / setpts
     let mut setparams_opts: Vec<String> = Vec::new();

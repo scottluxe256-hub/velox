@@ -184,6 +184,12 @@ fn set_flag(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
 }
 
 /// Terima format "compression_level=7:pred=mixed" maupun pakai prefix "-"
+const ALLOWED_PNG_KEYS: &[&str] = &[
+    "compression_level",
+    "pred",
+    "dpi",
+];
+
 fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
     raw.replace(['\\', '\n', '\r', '\t'], "")
         .split(':')
@@ -191,7 +197,7 @@ fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
             let (k, v) = token.trim().split_once('=')?;
             let key = k.trim().trim_start_matches('-').to_ascii_lowercase();
             let val = v.trim();
-            if key.is_empty() || val.is_empty() {
+            if key.is_empty() || val.is_empty() || !ALLOWED_PNG_KEYS.contains(&key.as_str()) {
                 None
             } else {
                 Some((key, val.to_string()))

@@ -2,6 +2,8 @@ package com.scott.aeroshi.ui
 
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -36,6 +38,12 @@ import com.scott.aeroshi.logics.DraftTabState
 import com.scott.aeroshi.logics.rememberDraftTabState
 import com.scott.aeroshi.logics.rememberOneGeneralState
 import com.scott.aeroshi.logics.rememberOneTopState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced), OUTPUT(R.string.tab_output),
@@ -50,8 +58,58 @@ fun AeroshiHomeScreen(
     val oneTopState = rememberOneTopState()
     val generalState = rememberOneGeneralState(oneTopState)
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
+    val scope = rememberCoroutineScope()
+    var showJsonMenu by remember { mutableStateOf(false) }
 
-    val showCodecPlaceholder = !generalState.hasVideo && !oneTopState.presetsEnabled
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val (cfg, outExt) = generalState.buildExportSnapshot()
+        val rawJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = outExt, sourcePreset = cfg.sourcePreset)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Unable to open destination file.")
+                    out.bufferedWriter(Charsets.UTF_8).use { it.write(rawJson) }
+                }
+            }
+            result.onSuccess {
+                Toast.makeText(context, "Preset exported", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "Failed to export JSON", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Unable to open selected file.")
+                    val rawText = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    AeroshiMediaHelper.importPresetJson(rawText).getOrThrow()
+                }
+            }
+            parsed.onSuccess { cfg ->
+                val hwWarning = generalState.applyFullSnapshot(cfg)
+                Toast.makeText(
+                    context,
+                    hwWarning ?: "Preset imported",
+                    if (hwWarning != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                ).show()
+            }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val showCodecPlaceholder = !generalState.hasVideo && !oneTopState.presetsEnabled && !generalState.hasImportedSnapshot
     val compressSublabel = if (showCodecPlaceholder) "— · —" else generalState.buildCompressSublabel()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -72,6 +130,44 @@ fun AeroshiHomeScreen(
                 onSaveClick = { Toast.makeText(context, context.getString(R.string.toast_save_soon), Toast.LENGTH_SHORT).show() },
                 onLastClick = { Toast.makeText(context, context.getString(R.string.toast_last_soon), Toast.LENGTH_SHORT).show() },
                 onMoreClick = { Toast.makeText(context, context.getString(R.string.toast_json_soon), Toast.LENGTH_SHORT).show() },
+                onSaveClick = {
+                    val (cfg, outExt) = generalState.buildExportSnapshot()
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching {
+                                AeroshiMediaHelper.saveLastVideoPreset(
+                                    context = context.applicationContext,
+                                    preset = cfg,
+                                    outputExt = outExt,
+                                    sourcePreset = cfg.sourcePreset,
+                                )
+                            }
+                        }
+                        Toast.makeText(
+                            context,
+                            if (saved.isSuccess) "Preset saved" else "Failed to save preset",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                onLastClick = {
+                    scope.launch {
+                        val loaded = withContext(Dispatchers.IO) {
+                            AeroshiMediaHelper.loadLastVideoPreset(context.applicationContext)
+                        }
+                        if (loaded == null) {
+                            Toast.makeText(context, "No saved preset yet", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val hwWarning = generalState.applyFullSnapshot(loaded)
+                            Toast.makeText(
+                                context,
+                                hwWarning ?: "Loaded last saved preset",
+                                if (hwWarning != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onMoreClick = { showJsonMenu = true },
                 modifier = Modifier.padding(horizontal = horizontalPad),
             )
 
@@ -100,6 +196,34 @@ fun AeroshiHomeScreen(
             onClearInput = { oneTopState.clearPickedVideo(silent = true) },
             onDraftSaved = { draftState.refresh() },
             onClose = { oneTopState.dismissPreview() },
+        )
+    }
+    if (showJsonMenu) {
+        AeroshiOptionPopup(
+            title = "Preset JSON",
+            options = listOf(
+                SheetOption(
+                    value = "export",
+                    label = "Export JSON",
+                    subtitle = "Save current settings to a .json file",
+                ),
+                SheetOption(
+                    value = "import",
+                    label = "Import JSON",
+                    subtitle = "Load settings from a .json file",
+                ),
+            ),
+            selected = "",
+            onSelect = { action ->
+                when (action) {
+                    "export" -> {
+                        val stamp = SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())
+                        exportJsonLauncher.launch("aeroshi_preset_$stamp.json")
+                    }
+                    "import" -> importJsonLauncher.launch(arrayOf("*/*"))
+                }
+            },
+            onDismiss = { showJsonMenu = false },
         )
     }
 }

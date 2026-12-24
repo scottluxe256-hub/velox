@@ -175,7 +175,7 @@ object AeroshiMediaHelper {
             inputPath = video.localPath, outputPath = outputFile.absolutePath, tempDir = tempDir.absolutePath,
             audioSourcePath = audioSourcePath, durationMs = video.probe.durationMs.takeIf { it > 0L },
             sourceFps = video.probe.fps.takeIf { it.isFinite() && it > 0.0 },
-            inputHasAlpha = video.probe.hasAlpha, hwDecoderCodec = hwDecoder, preset = presetConfig,
+            inputHasAlpha = video.probe.hasAlpha, hwDecoderCodec = hwDecoder, preset = presetConfig.copy(outputExt = safeExt),
         )
         return request to outputFile
     }
@@ -203,7 +203,7 @@ object AeroshiMediaHelper {
         val durationMs = rustProbe?.data?.durationMs?.takeIf { it > 0L }
             ?: extractorHints.durationMs.takeIf { it > 0L } ?: retrieverInfo.durationMs
         val fromVideo = extractorHints.hasVideo || (rustProbe?.data?.width ?: 0) > 0 ||
-            ext in setOf("mp4", "mkv", "mov", "m4v", "webm", "avi")
+            ext in setOf("mp4", "mkv", "mov", "m4v", "webm", "ts", "m2ts", "mxf", "avi")
 
         PickedAudio(displayName, destFile.absolutePath, audioCodec, extractorHints.sampleRateHz, extractorHints.channels, durationMs, actualSize, fromVideo)
     }
@@ -267,7 +267,8 @@ object AeroshiMediaHelper {
 
     fun resolveVideoMimeType(ext: String): String = when (ext.trim().trimStart('.').lowercase(Locale.ROOT)) {
         "mkv" -> "video/x-matroska"; "webm" -> "video/webm"; "mov" -> "video/quicktime"
-        "avi" -> "video/x-msvideo"; else -> "video/mp4"
+        "m4v" -> "video/x-m4v"; "ts" -> "video/mp2t"; "m2ts" -> "video/mp2t"
+        "mxf" -> "application/mxf"; "avi" -> "video/x-msvideo"; else -> "video/mp4"
     }
 
     fun saveFileToPublicMediaStore(
@@ -344,13 +345,47 @@ object AeroshiMediaHelper {
         }
     }
 
-    fun saveLastVideoPreset(context: Context, preset: PresetConfig) {
+    fun saveLastVideoPreset(
+        context: Context, preset: PresetConfig,
+        outputExt: String? = null, sourcePreset: String? = null,
+    ) {
         runCatching {
             val file = File(context.filesDir, USER_PRESETS_FILE)
             val root = if (file.isFile) runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() } else JSONObject()
-            root.put("last_video_preset", preset.toJson())
+            val cleanExt = outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+                ?: preset.outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            val cleanSource = sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+                ?: preset.sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            val json = preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null).toExportJson()
+            root.put("last_video_preset", json)
             file.writeText(root.toString())
         }
+    }
+
+    fun loadLastVideoPreset(context: Context): PresetConfig? = runCatching {
+        val file = File(context.filesDir, USER_PRESETS_FILE)
+        if (!file.isFile) return@runCatching null
+        val root = JSONObject(file.readText())
+        val obj = root.optJSONObject("last_video_preset") ?: return@runCatching null
+        PresetConfig.fromJson(obj).copy(title = null)
+    }.getOrNull()
+
+    fun exportPresetJson(
+        preset: PresetConfig, outputExt: String? = null, sourcePreset: String? = null,
+    ): String {
+        val cleanExt = outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            ?: preset.outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+        val cleanSource = sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            ?: preset.sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+        return preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null)
+            .toExportJson()
+            .toString(2)
+    }
+
+    fun importPresetJson(rawJson: String): Result<PresetConfig> = runCatching {
+        val obj = JSONObject(rawJson.trim())
+        val target = obj.optJSONObject("preset") ?: obj.optJSONObject("last_video_preset") ?: obj
+        PresetConfig.fromJson(target).copy(title = null)
     }
 
     fun importAndProbeVideo(context: Context, uri: Uri): Result<PickedVideo> = runCatching {
@@ -490,10 +525,25 @@ fun formatDurationMs(ms: Long): String {
 fun validateAudioForContainer(audioCodec: String, containerExt: String): String? {
     val codec = audioCodec.trim().lowercase(Locale.ROOT)
     val ext = containerExt.trim().trimStart('.').lowercase(Locale.ROOT)
-    val isPcm = codec in setOf("pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm16", "pcm24", "pcm32f", "pcm", "wav")
-    return when {
-        ext == "webm" && codec !in setOf("libopus", "opus") -> "WebM only supports Opus audio. Switch container to MKV."
-        ext in setOf("mp4", "m4v", "m4a") && isPcm -> "PCM audio is not supported in .$ext. Switch container to MKV."
+    val isPcm = codec.startsWith("pcm") || codec in setOf("wav", "raw")
+    val isOpus = codec.contains("opus"); val isVorbis = codec.contains("vorbis")
+    val isFlac = codec.contains("flac"); val isAlac = codec.contains("alac")
+    return when (ext) {
+        "mkv" -> null
+        "webm" -> if (!isOpus && !isVorbis) "WebM only supports Opus/Vorbis audio. Switch container to MKV." else null
+        "mp4", "m4v", "m4a" -> when {
+            isPcm -> "PCM audio is not supported in .$ext. Switch container to ${if (ext == "m4a") "MKV" else "MOV"}."
+            isVorbis -> "Vorbis audio may fail in .$ext. Switch container to MKV."
+            else -> null
+        }
+        "mov" -> if (isOpus || isVorbis || isFlac) "${codec.uppercase(Locale.ROOT)} is not supported in .mov. Switch container to MKV." else null
+        "ts" -> when {
+            isPcm || isAlac -> "${codec.uppercase(Locale.ROOT)} is not supported in .ts. Switch container to MOV or MKV."
+            isOpus || isVorbis || isFlac -> "${codec.uppercase(Locale.ROOT)} is not supported in .ts. Switch container to MKV."
+            else -> null
+        }
+        "m2ts" -> if (isOpus || isVorbis || isFlac || isAlac) "${codec.uppercase(Locale.ROOT)} is not supported in .m2ts. Switch container to MKV." else null
+        "mxf" -> if (!isPcm) "MXF requires PCM audio (48 kHz). Switch container to MKV." else null
         else -> null
     }
 }

@@ -96,7 +96,7 @@
     <string name="general_audio_vbr_quality">VBR level</string>
     <string name="general_audio_vbr_sheet_sub">Higher level increases quality and file size.</string>
     <string name="general_audio_profile">Profile</string>
-    <string name="general_audio_hev2_note">Automatically converts mono sources to stereo.</string>
+    <string name="general_audio_hev2_note">Locked to stereo (mono sources are converted automatically).</string>
     <string name="general_audio_pick_title">Select audio or video file</string>
     <string name="general_audio_pick_sub">Extracts audio track · MP3, M4A, FLAC, OPUS, MP4, MKV</string>
     <string name="general_audio_reading">Reading audio…</string>
@@ -108,6 +108,11 @@
     <string name="general_choose_codec">Choose codec</string>
     <string name="cd_slider_decrease">Decrease value</string>
     <string name="cd_slider_increase">Increase value</string>
+    <string name="general_custom_badge">Custom</string>
+    <string name="general_modified_from_fmt">Modified from %1$s</string>
+    <string name="general_reset_preset">Reset</string>
+    <string name="general_switch_container_fmt">Use %1$s</string>
+    <string name="general_audio_replace_missing">No local file attached — tap to select audio.</string>
 
       <!-- Video Preview Screen -->
     <string name="preview_title">Preview</string>
