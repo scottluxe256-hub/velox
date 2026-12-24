@@ -88,6 +88,9 @@ fun AeroshiHomeScreen(modifier: Modifier = Modifier) {
             }
         }
     }
+    oneTopState.previewResult?.let { preview ->
+        AeroshiVideoPreviewDialog(result = preview, onClose = { oneTopState.dismissPreview() })
+    }
 }
 
 @Composable

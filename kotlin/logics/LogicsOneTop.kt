@@ -72,6 +72,13 @@ class OneTopState(
     var progressEvent by mutableStateOf<ProgressEvent?>(null)
         private set
 
+    var previewResult by mutableStateOf<PreviewResult?>(null)
+        private set
+
+    fun dismissPreview() {
+        previewResult = null
+    }
+  
     private var activeJob: Job? = null
     private var launchVideoPicker: (() -> Unit)? = null
     private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null
@@ -220,66 +227,52 @@ class OneTopState(
             isCompressing = true
             progressEvent = null
             activeJob = scope.launch {
-                val result = withContext(Dispatchers.IO) {
+                val (result, usedCodec) = withContext(Dispatchers.IO) {
                     var activeReq = request
+                    var finalCodec = activeReq.preset.videoCodec
                     var res = runCatching {
                         RustBridge.compress(context, activeReq) { ev ->
-                            scope.launch(Dispatchers.Main.immediate) {
-                                progressEvent = ev
-                            }
+                            scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
                         }
                     }.getOrNull()
 
-                    // Fallback lapis 1: HW decoder gagal di runtime -> CPU decoder
-                    if (
-                        res?.ok != true &&
-                        res?.code != "STATUS_CANCELLED" &&
-                        activeReq.hwDecoderCodec != null &&
-                        isCompressing
-                    ) {
+                    if (res?.ok != true && res?.code != "STATUS_CANCELLED" && activeReq.hwDecoderCodec != null && isCompressing) {
                         activeReq = activeReq.copy(hwDecoderCodec = null)
                         res = runCatching {
                             RustBridge.compress(context, activeReq) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) {
-                                    progressEvent = ev
-                                }
+                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
                             }
                         }.getOrNull()
                     }
 
-                    // Fallback lapis 2: HW encoder gagal di runtime -> CPU encoder
-                    if (
-                        res?.ok != true &&
-                        res?.code != "STATUS_CANCELLED" &&
-                        MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) &&
-                        isCompressing
-                    ) {
+                    if (res?.ok != true && res?.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) && isCompressing) {
                         val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
+                        finalCodec = swCodec
                         val swPreset = activeReq.preset.copy(
-                            videoCodec = swCodec,
-                            pixFmt = "yuv420p",
+                            videoCodec = swCodec, pixFmt = "yuv420p",
                             encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "medium",
                             twoPass = false,
                         )
                         activeReq = activeReq.copy(preset = swPreset)
                         res = runCatching {
                             RustBridge.compress(context, activeReq) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) {
-                                    progressEvent = ev
-                                }
+                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
                             }
                         }.getOrNull()
                     }
-                    res
+                    res to finalCodec
                 }
                 isCompressing = false
                 progressEvent = null
                 if (result?.ok == true) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.toast_saved_fmt, outputFile.name),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    previewResult = PreviewResult(
+                        tempFile = outputFile, outputExt = outExt,
+                        mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
+                        sourceSizeBytes = currentVideo.probe.sizeBytes,
+                        outputSizeBytes = outputFile.length(),
+                        codecLabel = formatCodecLabel(usedCodec),
+                        durationMs = currentVideo.probe.durationMs,
+                    )
                 } else {
                     Toast.makeText(
                         context,

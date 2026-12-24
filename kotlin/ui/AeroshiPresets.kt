@@ -8,6 +8,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.content.ContentValues
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.provider.MediaStore
 import com.scott.aeroshi.JobRequest
 import com.scott.aeroshi.MediaProbe
 import com.scott.aeroshi.PresetConfig
@@ -148,6 +152,12 @@ data class PickedAudio(
         }
 }
 
+enum class AeroshiMediaFolder(val relativePath: String, val legacyDir: String) {
+    VIDEO("Movies/Aeroshi", Environment.DIRECTORY_MOVIES),
+    PHOTO("Pictures/Aeroshi", Environment.DIRECTORY_PICTURES),
+    AUDIO("Music/Aeroshi", Environment.DIRECTORY_MUSIC),
+}
+
 object AeroshiMediaHelper {
     private const val USER_PRESETS_FILE = "user_presets.json"
 
@@ -157,7 +167,7 @@ object AeroshiMediaHelper {
         outputExt: String, audioSourcePath: String? = null,
     ): Pair<JobRequest, File> {
         val safeExt = outputExt.trim().trimStart('.').lowercase(Locale.ROOT).ifBlank { "mp4" }
-        val outputFile = buildOutputFile(context, safeExt)
+        val outputFile = buildTempOutputFile(context, safeExt)
         val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
         val codecReport = MediaCodecEvaluator.evaluate(context)
         val hwDecoder = if (presetConfig.videoCodec.equals("copy", ignoreCase = true)) null else codecReport.resolveHwDecoderFor(video.probe)
@@ -247,6 +257,57 @@ object AeroshiMediaHelper {
         val outDir = File(base, "Aeroshi").apply { mkdirs() }
         val dateStamp = SimpleDateFormat("ddMMMyyyy", Locale.ENGLISH).format(Date())
         return File(outDir, "Aeroshi_${dateStamp}_${Random.nextInt(100_000, 1_000_000)}.$ext")
+    }
+
+    fun buildTempOutputFile(context: Context, ext: String): File {
+        val outDir = File(context.cacheDir, "aeroshi_out").apply { mkdirs() }
+        val dateStamp = SimpleDateFormat("ddMMMyyyy", Locale.ENGLISH).format(Date())
+        return File(outDir, "Aeroshi_${dateStamp}_${Random.nextInt(100_000, 1_000_000)}.$ext")
+    }
+
+    fun resolveVideoMimeType(ext: String): String = when (ext.trim().trimStart('.').lowercase(Locale.ROOT)) {
+        "mkv" -> "video/x-matroska"; "webm" -> "video/webm"; "mov" -> "video/quicktime"
+        "avi" -> "video/x-msvideo"; else -> "video/mp4"
+    }
+
+    fun saveFileToPublicMediaStore(
+        context: Context, sourceFile: File, displayName: String,
+        mimeType: String, folder: AeroshiMediaFolder,
+    ): Result<String> = runCatching {
+        require(sourceFile.isFile) { "Output file not found." }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val collection = when (folder) {
+                AeroshiMediaFolder.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                AeroshiMediaFolder.PHOTO -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                AeroshiMediaFolder.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${folder.relativePath}/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values) ?: error("Unable to create MediaStore entry.")
+            try {
+                val out = resolver.openOutputStream(uri) ?: error("Unable to open destination stream.")
+                out.use { dst -> sourceFile.inputStream().use { src -> src.copyTo(dst) } }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (t: Throwable) {
+                resolver.delete(uri, null, null)
+                throw t
+            }
+            "${folder.relativePath}/$displayName"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(folder.legacyDir), "Aeroshi").apply { mkdirs() }
+            val dest = File(dir, displayName)
+            sourceFile.copyTo(dest, overwrite = true)
+            MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mimeType), null)
+            "${folder.relativePath}/$displayName"
+        }
     }
 
     fun saveLastVideoPreset(context: Context, preset: PresetConfig) {

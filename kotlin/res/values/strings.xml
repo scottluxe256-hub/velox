@@ -108,4 +108,18 @@
     <string name="general_choose_codec">Choose codec</string>
     <string name="cd_slider_decrease">Decrease value</string>
     <string name="cd_slider_increase">Increase value</string>
+
+      <!-- Video Preview Screen -->
+    <string name="preview_title">Preview</string>
+    <string name="preview_save">Save</string>
+    <string name="preview_saved">Saved</string>
+    <string name="preview_saving">Saving…</string>
+    <string name="preview_draft">Draft</string>
+    <string name="preview_close">Close</string>
+    <string name="preview_cd_play">Play video</string>
+    <string name="preview_cd_pause">Pause video</string>
+    <string name="preview_toast_saved_fmt">Saved to %1$s</string>
+    <string name="preview_toast_save_failed">Failed to save video</string>
+    <string name="preview_toast_draft_soon">Draft cache (7 days) is coming soon</string>
+    <string name="preview_toast_player_error">Unable to play this video format</string>
 </resources>
