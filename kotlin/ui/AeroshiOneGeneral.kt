@@ -6,8 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,35 +80,6 @@ fun AeroshiOneGeneralSection(
                 fontSize = 11.5.sp,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
-        }
-
-        AnimatedVisibility(visible = state.isCustom) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.sourcePresetName?.let { stringResource(R.string.general_modified_from_fmt, it) }
-                        ?: stringResource(R.string.general_custom_badge),
-                    color = AeroshiColors.TextActiveTab,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (state.sourcePresetName != null) {
-                    Text(
-                        text = stringResource(R.string.general_reset_preset),
-                        color = AeroshiColors.TextMuted,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, AeroshiColors.SlateBorder, RoundedCornerShape(8.dp))
-                            .clickable(enabled = controlsEnabled, onClick = state::resetToSourcePreset)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-            }
         }
 
         // Baris atas 2 kolom: Video codec + Resolution

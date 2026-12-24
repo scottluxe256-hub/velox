@@ -38,6 +38,8 @@ import com.scott.aeroshi.logics.DraftTabState
 import com.scott.aeroshi.logics.rememberDraftTabState
 import com.scott.aeroshi.logics.rememberOneGeneralState
 import com.scott.aeroshi.logics.rememberOneTopState
+import androidx.compose.ui.text.style.TextOverflow
+import com.scott.aeroshi.logics.OneGeneralState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -168,7 +170,14 @@ fun AeroshiHomeScreen(
                 modifier = Modifier.padding(horizontal = horizontalPad),
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            AeroshiPresetStatusBar(
+                state = generalState,
+                modifier = Modifier.padding(horizontal = horizontalPad),
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             when (activeTab) {
                 VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(state = generalState, horizontalPad = horizontalPad)
@@ -282,6 +291,78 @@ private fun ConfigActionIconButton(icon: ImageVector, contentDescription: String
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = icon, contentDescription = contentDescription, tint = if (pressed) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, modifier = Modifier.size(14.5.dp))
+    }
+}
+
+@Composable
+private fun AeroshiPresetStatusBar(
+    state: OneGeneralState,
+    modifier: Modifier = Modifier,
+) {
+    val sourceName = state.sourcePresetName
+    val label = when {
+        state.isCustom && sourceName != null ->
+            stringResource(R.string.general_modified_from_fmt, sourceName)
+        state.isCustom ->
+            stringResource(R.string.general_custom_badge)
+        sourceName != null ->
+            stringResource(R.string.general_preset_active_fmt, sourceName)
+        else ->
+            state.activeConfigName
+    }
+
+    val canReset = state.controlsEnabled && state.canResetToSource
+    val labelColor by animateColorAsState(
+        targetValue = if (state.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted,
+        animationSpec = tween(140),
+        label = "presetStatusText",
+    )
+    val resetTextColor by animateColorAsState(
+        targetValue = if (canReset) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted.copy(alpha = 0.40f),
+        animationSpec = tween(140),
+        label = "resetBtnText",
+    )
+    val resetBorderColor by animateColorAsState(
+        targetValue = if (canReset) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(alpha = 0.40f),
+        animationSpec = tween(140),
+        label = "resetBtnBorder",
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 28.dp)
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = labelColor,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+        )
+        Text(
+            text = stringResource(R.string.general_reset_preset),
+            color = resetTextColor,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .border(1.dp, resetBorderColor, RoundedCornerShape(8.dp))
+                .clickable(
+                    enabled = canReset,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = state::resetToSourcePreset,
+                )
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        )
     }
 }
 

@@ -134,6 +134,11 @@ class OneGeneralState(
     val isVideoCopy: Boolean get() = videoCodec.isCopy
     val isCustom: Boolean get() = tuneProfile == "custom"
     val isModifiedFromPreset: Boolean get() = isCustom && sourcePresetName != null
+    val canResetToSource: Boolean
+        get() = isCustom && (
+            (sourcePresetId != null && oneTopState.presets.any { it.tuneProfile == sourcePresetId }) ||
+                baselineSnapshot != null
+            )
     val activeHwCapability: HardwareCodecCapability? get() = if (videoCodec.isHw) codecReport.getHwEncoder(videoCodec.id) else null
     val showPrecisionPass: Boolean get() = rateControl == VideoRateControlMode.VBR && videoCodec.supportsTwoPassVbr
     val bitrateRangeKbps: IntRange
@@ -354,7 +359,10 @@ class OneGeneralState(
     /** Matikan preset bawaan tanpa menghapus GOP manual milik state Custom. */
     fun onPresetsDisabled() {
         if (isCustom || hasImportedSnapshot) return
-        activeConfigName = "Manual"; baselineSnapshot = null
+        activeConfigName = "Manual"
+        sourcePresetId = null
+        sourcePresetName = null
+        baselineSnapshot = null
         gopSize = null; keyintMin = null
     }
 

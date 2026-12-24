@@ -167,4 +167,5 @@
     <string name="draft_toast_share_failed">Unable to share this file</string>
     <string name="draft_toast_no_player">No app available to open this file</string>
     <string name="draft_photo_load_failed">Unable to load image preview</string>
+    <string name="general_preset_active_fmt">Preset: %1$s</string>
 </resources>
