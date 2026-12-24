@@ -25,20 +25,37 @@ import com.scott.aeroshi.ui.AeroshiMediaHelper
 import kotlinx.coroutines.*
 import java.io.File
 
+private val AudioExtensions = setOf("opus", "ogg", "m4a", "aac", "mp3", "flac", "wav", "ac3", "eac3", "alac")
+
 data class PreviewResult(
-    val tempFile: File, val outputExt: String, val mimeType: String,
-    val sourceSizeBytes: Long, val outputSizeBytes: Long,
-    val codecLabel: String, val durationMs: Long,
-)
+    val tempFile: File,
+    val outputExt: String,
+    val mimeType: String,
+    val sourceSizeBytes: Long,
+    val outputSizeBytes: Long,
+    val codecLabel: String,
+    val durationMs: Long,
+) {
+    val isAudio: Boolean
+        get() = mimeType.startsWith("audio/", ignoreCase = true) ||
+            outputExt.lowercase().trimStart('.') in AudioExtensions
+}
 
 @Stable
 class VideoPreviewState(
-    private val context: Context, private val haptic: HapticFeedback,
-    private val scope: CoroutineScope, val result: PreviewResult, val player: ExoPlayer,
-    val isFromDraft: Boolean, private val onClearInput: () -> Unit,
-    private val onDraftSaved: () -> Unit, private val onShareDraft: () -> Unit,
+    private val context: Context,
+    private val haptic: HapticFeedback,
+    private val scope: CoroutineScope,
+    val result: PreviewResult,
+    val player: ExoPlayer,
+    val isFromDraft: Boolean,
+    private val onClearInput: () -> Unit,
+    private val onDraftSaved: () -> Unit,
+    private val onShareDraft: () -> Unit,
     private val onClose: () -> Unit,
 ) {
+    val isAudio: Boolean get() = result.isAudio
+
     var isPlaying by mutableStateOf(true); internal set
     var positionMs by mutableStateOf(0L); internal set
     var durationMs by mutableStateOf(result.durationMs.coerceAtLeast(0L)); internal set
@@ -79,9 +96,12 @@ class VideoPreviewState(
         val snapResult = result
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
+                // TODO: arahkan folder ke audio ketika enum AeroshiMediaFolder audio sudah siap
                 AeroshiMediaHelper.saveFileToPublicMediaStore(
-                    context = appContext, sourceFile = snapResult.tempFile,
-                    displayName = snapResult.tempFile.name, mimeType = snapResult.mimeType,
+                    context = appContext,
+                    sourceFile = snapResult.tempFile,
+                    displayName = snapResult.tempFile.name,
+                    mimeType = snapResult.mimeType,
                     folder = AeroshiMediaFolder.VIDEO,
                 )
             }
@@ -110,6 +130,7 @@ class VideoPreviewState(
         val appContext = context.applicationContext
         val snapResult = result
         scope.launch {
+            // TODO: panggil saveAudioDraft untuk mode audio ketika AeroshiDraftStore audio sudah ada
             val saved = withContext(Dispatchers.IO) { AeroshiDraftStore.saveVideoDraft(appContext, snapResult) }
             isDrafting = false
             saved.onSuccess {
@@ -125,16 +146,13 @@ class VideoPreviewState(
 
     fun onCloseClick() {
         if (isSaving || isDrafting || isClosing) return
-        if (isFromDraft) {
-            isClosing = true; player.stop(); onClose(); return
-        }
+        if (isFromDraft) { isClosing = true; player.stop(); onClose(); return }
         if (isSaved || isDrafted) {
             isClosing = true; player.stop()
             val fileToDelete = result.tempFile
             CoroutineScope(Dispatchers.IO).launch { runCatching { if (fileToDelete.exists()) fileToDelete.delete() } }
             onClose(); return
         }
-        // Tutup tanpa klik Save atau Draft -> otomatis simpan ke Drafts (filesDir, 7 hari)
         isClosing = true; isDrafting = true; player.stop()
         val appContext = context.applicationContext
         val snapResult = result
@@ -172,9 +190,12 @@ private fun buildPreviewPlayer(context: Context, file: File): ExoPlayer {
 
 @Composable
 fun rememberVideoPreviewState(
-    result: PreviewResult, isFromDraft: Boolean = false,
-    onClearInput: () -> Unit = {}, onDraftSaved: () -> Unit = {},
-    onShareDraft: () -> Unit = {}, onClose: () -> Unit,
+    result: PreviewResult,
+    isFromDraft: Boolean = false,
+    onClearInput: () -> Unit = {},
+    onDraftSaved: () -> Unit = {},
+    onShareDraft: () -> Unit = {},
+    onClose: () -> Unit,
 ): VideoPreviewState {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
