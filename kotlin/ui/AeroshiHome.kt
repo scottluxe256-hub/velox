@@ -127,9 +127,6 @@ fun AeroshiHomeScreen(
 
             VideoConfigTabRow(
                 activeTab = activeTab, onTabSelect = { activeTab = it },
-                onSaveClick = { Toast.makeText(context, context.getString(R.string.toast_save_soon), Toast.LENGTH_SHORT).show() },
-                onLastClick = { Toast.makeText(context, context.getString(R.string.toast_last_soon), Toast.LENGTH_SHORT).show() },
-                onMoreClick = { Toast.makeText(context, context.getString(R.string.toast_json_soon), Toast.LENGTH_SHORT).show() },
                 onSaveClick = {
                     val (cfg, outExt) = generalState.buildExportSnapshot()
                     scope.launch {
