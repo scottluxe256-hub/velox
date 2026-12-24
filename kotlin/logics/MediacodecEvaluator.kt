@@ -126,11 +126,9 @@ data class DeviceCodecReport(
         if (!fitsNormal && !fitsRotated) return null
 
         val shortSide = min(probe.width, probe.height)
-        val bucket = MediaCodecEvaluator.ALLOWED_SHORT_SIDES.firstOrNull { it >= shortSide }
-            ?: return null
-        val maxFps = dec.maxFpsForShortSide(bucket) ?: return null
+        if (dec.maxShortSide > 0 && shortSide > dec.maxShortSide + 16) return null
 
-        if (probe.fps > 0.0 && probe.fps > maxFps + 0.5) return null
+        // Abaikan batas FPS konservatif dari MediaCodecInfo; bila driver HW menolak saat runtime, Fallback Lapis 1 pindah ke CPU
         return dec.ffmpegName
     }
 
@@ -160,6 +158,7 @@ data class DeviceCodecReport(
                 add("• ${base.uppercase(Locale.ROOT)}: CPU fallback")
             }
         }
+        add("Note: Decode prioritizes HW by resolution; FPS cap ignored with CPU fallback.")
     }
 
     fun toJson(): JSONObject = JSONObject().apply {

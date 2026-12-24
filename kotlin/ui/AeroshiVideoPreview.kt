@@ -44,6 +44,7 @@ import androidx.media3.ui.PlayerView
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.PreviewResult
+import com.scott.aeroshi.logics.VideoPreviewState
 import com.scott.aeroshi.logics.rememberVideoPreviewState
 
 private val PreviewBg = Color(0xFF050608)
@@ -51,19 +52,24 @@ private val PreviewBarBg = Color(0xFF0B0D12)
 private val PreviewAccent = Color(0xFF2ED8A3)
 
 @Composable
-fun AeroshiVideoPreviewDialog(result: PreviewResult, onClose: () -> Unit) {
-    val state = rememberVideoPreviewState(result = result, onClose = onClose)
+fun AeroshiVideoPreviewDialog(
+    result: PreviewResult, isFromDraft: Boolean = false,
+    onClearInput: () -> Unit = {}, onDraftSaved: () -> Unit = {},
+    onShareDraft: () -> Unit = {}, onClose: () -> Unit,
+) {
+    val state = rememberVideoPreviewState(
+        result = result, isFromDraft = isFromDraft, onClearInput = onClearInput,
+        onDraftSaved = onDraftSaved, onShareDraft = onShareDraft, onClose = onClose,
+    )
     Dialog(
         onDismissRequest = state::onCloseClick,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        AeroshiVideoPreviewScreen(state = state)
-    }
+    ) { AeroshiVideoPreviewScreen(state = state) }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun AeroshiVideoPreviewScreen(state: com.scott.aeroshi.logics.VideoPreviewState) {
+private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
     val result = state.result
     BackHandler { state.onCloseClick() }
 
@@ -74,26 +80,30 @@ private fun AeroshiVideoPreviewScreen(state: com.scott.aeroshi.logics.VideoPrevi
             "${formatFileSize(result.outputSizeBytes)} · ${result.codecLabel}"
         } else result.codecLabel
     }
+    val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
+    val secondLabel = stringResource(when {
+        state.isFromDraft -> R.string.draft_share
+        state.isDrafting -> R.string.preview_drafting
+        state.isDrafted -> R.string.preview_drafted
+        else -> R.string.preview_draft
+    })
+    val secondIcon = when {
+        state.isFromDraft -> Lucide.Share2
+        state.isDrafted -> Lucide.Check
+        else -> Lucide.History
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(PreviewBg).statusBarsPadding()) {
-        // Header ringkas
         Column(
             modifier = Modifier.fillMaxWidth().background(PreviewBarBg).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab,
-                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
-            )
+            Text(text = stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = metaSummary, color = AeroshiColors.TextMuted, fontSize = 11.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Text(text = metaSummary, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(AeroshiColors.SlateBorder.copy(alpha = 0.35f)))
 
-        // Area video menyesuaikan rasio potret/lanskap secara dinamis tanpa memotong kontrol bawah
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = state::togglePlayPause),
@@ -107,18 +117,14 @@ private fun AeroshiVideoPreviewScreen(state: com.scott.aeroshi.logics.VideoPrevi
                 modifier = videoModifier,
                 factory = { ctx ->
                     PlayerView(ctx).apply {
-                        useController = false
-                        isClickable = false
-                        isFocusable = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        player = state.player
+                        useController = false; isClickable = false; isFocusable = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player
                     }
                 },
                 update = { view -> if (view.player !== state.player) view.player = state.player },
             )
         }
 
-        // Kontrol putar + 2 tombol glass (Save & Draft) + Close
         Column(modifier = Modifier.fillMaxWidth().background(PreviewBarBg).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
@@ -147,15 +153,14 @@ private fun AeroshiVideoPreviewScreen(state: com.scott.aeroshi.logics.VideoPrevi
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PreviewGlassButton(
                     label = stringResource(when { state.isSaving -> R.string.preview_saving; state.isSaved -> R.string.preview_saved; else -> R.string.preview_save }),
-                    icon = if (state.isSaved) Lucide.Check else Lucide.Download,
-                    loading = state.isSaving, accentTint = state.isSaved,
-                    enabled = !state.isSaving && !state.isSaved,
+                    icon = if (state.isSaved) Lucide.Check else Lucide.Download, loading = state.isSaving,
+                    accentTint = state.isSaved, enabled = !state.isSaving && !state.isSaved && !state.isDrafting,
                     onClick = state::onSaveClick, modifier = Modifier.weight(1f),
                 )
                 PreviewGlassButton(
-                    label = stringResource(R.string.preview_draft),
-                    icon = Lucide.History, loading = false, accentTint = false,
-                    enabled = !state.isSaving, onClick = state::onDraftClick, modifier = Modifier.weight(1f),
+                    label = secondLabel, icon = secondIcon, loading = !state.isFromDraft && state.isDrafting,
+                    accentTint = !state.isFromDraft && state.isDrafted, enabled = secondEnabled,
+                    onClick = state::onDraftClick, modifier = Modifier.weight(1f),
                 )
             }
 
@@ -163,12 +168,12 @@ private fun AeroshiVideoPreviewScreen(state: com.scott.aeroshi.logics.VideoPrevi
 
             Box(
                 modifier = Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = !state.isSaving, role = Role.Button, onClick = state::onCloseClick),
+                    .clickable(enabled = !state.isSaving && !state.isDrafting, role = Role.Button, onClick = state::onCloseClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = stringResource(R.string.preview_close),
-                    color = if (state.isSaving) AeroshiColors.TextMuted.copy(alpha = 0.45f) else AeroshiColors.TextActiveTab,
+                    color = if (state.isSaving || state.isDrafting) AeroshiColors.TextMuted.copy(alpha = 0.45f) else AeroshiColors.TextActiveTab,
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp,
                 )
             }
@@ -229,11 +234,8 @@ private fun PreviewGlassButton(
             .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (loading) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AeroshiColors.TextActiveTab)
-        } else {
-            Icon(imageVector = icon, contentDescription = null, tint = if (accentTint) PreviewAccent else AeroshiColors.TextActiveTab, modifier = Modifier.size(17.dp))
-        }
+        if (loading) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AeroshiColors.TextActiveTab)
+        else Icon(imageVector = icon, contentDescription = null, tint = if (accentTint) PreviewAccent else AeroshiColors.TextActiveTab, modifier = Modifier.size(17.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = label, color = if (accentTint) PreviewAccent else AeroshiColors.TextActiveTab,

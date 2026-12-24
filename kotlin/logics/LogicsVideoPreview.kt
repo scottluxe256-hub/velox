@@ -34,8 +34,10 @@ data class PreviewResult(
 @Stable
 class VideoPreviewState(
     private val context: Context, private val haptic: HapticFeedback,
-    private val scope: CoroutineScope, val result: PreviewResult,
-    val player: ExoPlayer, private val onClose: () -> Unit,
+    private val scope: CoroutineScope, val result: PreviewResult, val player: ExoPlayer,
+    val isFromDraft: Boolean, private val onClearInput: () -> Unit,
+    private val onDraftSaved: () -> Unit, private val onShareDraft: () -> Unit,
+    private val onClose: () -> Unit,
 ) {
     var isPlaying by mutableStateOf(true); internal set
     var positionMs by mutableStateOf(0L); internal set
@@ -45,6 +47,9 @@ class VideoPreviewState(
     var seekFraction by mutableStateOf(0f); internal set
     var isSaving by mutableStateOf(false); private set
     var isSaved by mutableStateOf(false); private set
+    var isDrafting by mutableStateOf(false); private set
+    var isDrafted by mutableStateOf(false); private set
+    private var isClosing = false
 
     val progressFraction: Float
         get() = if (isSeeking) seekFraction else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -57,10 +62,7 @@ class VideoPreviewState(
         if (player.isPlaying) player.pause() else player.play()
     }
 
-    fun onSeekChange(fraction: Float) {
-        isSeeking = true
-        seekFraction = fraction.coerceIn(0f, 1f)
-    }
+    fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
 
     fun onSeekFinished() {
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
@@ -70,44 +72,93 @@ class VideoPreviewState(
     }
 
     fun onSaveClick() {
-        if (isSaving || isSaved) return
+        if (isSaving || isSaved || isDrafting || isClosing) return
         isSaving = true
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val appContext = context.applicationContext
+        val snapResult = result
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 AeroshiMediaHelper.saveFileToPublicMediaStore(
-                    context = context, sourceFile = result.tempFile,
-                    displayName = result.tempFile.name, mimeType = result.mimeType,
+                    context = appContext, sourceFile = snapResult.tempFile,
+                    displayName = snapResult.tempFile.name, mimeType = snapResult.mimeType,
                     folder = AeroshiMediaFolder.VIDEO,
                 )
             }
             isSaving = false
             saved.onSuccess { location ->
                 isSaved = true
-                Toast.makeText(context, context.getString(R.string.preview_toast_saved_fmt, location), Toast.LENGTH_LONG).show()
+                if (!isFromDraft) onClearInput()
+                Toast.makeText(appContext, appContext.getString(R.string.preview_toast_saved_fmt, location), Toast.LENGTH_LONG).show()
             }.onFailure { err ->
-                Toast.makeText(context, err.message ?: context.getString(R.string.preview_toast_save_failed), Toast.LENGTH_LONG).show()
+                Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_save_failed), Toast.LENGTH_LONG).show()
             }
         }
     }
 
     fun onDraftClick() {
+        if (isFromDraft) {
+            if (!isSaving && !isClosing) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onShareDraft()
+            }
+            return
+        }
+        if (isSaving || isDrafting || isDrafted || isSaved || isClosing) return
+        isDrafting = true
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        Toast.makeText(context, context.getString(R.string.preview_toast_draft_soon), Toast.LENGTH_SHORT).show()
+        val appContext = context.applicationContext
+        val snapResult = result
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { AeroshiDraftStore.saveVideoDraft(appContext, snapResult) }
+            isDrafting = false
+            saved.onSuccess {
+                isDrafted = true
+                onClearInput()
+                onDraftSaved()
+                Toast.makeText(appContext, appContext.getString(R.string.preview_toast_draft_saved), Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun onCloseClick() {
-        if (isSaving) return
-        player.stop()
-        val fileToDelete = result.tempFile
-        CoroutineScope(Dispatchers.IO).launch { runCatching { if (fileToDelete.exists()) fileToDelete.delete() } }
-        onClose()
+        if (isSaving || isDrafting || isClosing) return
+        if (isFromDraft) {
+            isClosing = true; player.stop(); onClose(); return
+        }
+        if (isSaved || isDrafted) {
+            isClosing = true; player.stop()
+            val fileToDelete = result.tempFile
+            CoroutineScope(Dispatchers.IO).launch { runCatching { if (fileToDelete.exists()) fileToDelete.delete() } }
+            onClose(); return
+        }
+        // Tutup tanpa klik Save atau Draft -> otomatis simpan ke Drafts (filesDir, 7 hari)
+        isClosing = true; isDrafting = true; player.stop()
+        val appContext = context.applicationContext
+        val snapResult = result
+        CoroutineScope(NonCancellable + Dispatchers.IO).launch {
+            val saved = AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
+            if (saved.isSuccess) runCatching { if (snapResult.tempFile.exists()) snapResult.tempFile.delete() }
+            withContext(Dispatchers.Main) {
+                isDrafting = false
+                saved.onSuccess {
+                    onClearInput()
+                    onDraftSaved()
+                    Toast.makeText(appContext, appContext.getString(R.string.preview_toast_auto_drafted), Toast.LENGTH_SHORT).show()
+                    onClose()
+                }.onFailure { err ->
+                    isClosing = false
+                    Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 }
 
 @OptIn(UnstableApi::class)
 private fun buildPreviewPlayer(context: Context, file: File): ExoPlayer {
-    // Utamakan HW decoder; bila tidak tersedia atau gagal, fallback ke extension (libdav1d untuk AV1) / SW sistem
     val renderersFactory = DefaultRenderersFactory(context)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
@@ -120,13 +171,19 @@ private fun buildPreviewPlayer(context: Context, file: File): ExoPlayer {
 }
 
 @Composable
-fun rememberVideoPreviewState(result: PreviewResult, onClose: () -> Unit): VideoPreviewState {
+fun rememberVideoPreviewState(
+    result: PreviewResult, isFromDraft: Boolean = false,
+    onClearInput: () -> Unit = {}, onDraftSaved: () -> Unit = {},
+    onShareDraft: () -> Unit = {}, onClose: () -> Unit,
+): VideoPreviewState {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember(result.tempFile.absolutePath) { buildPreviewPlayer(context, result.tempFile) }
-    val state = remember(result.tempFile.absolutePath, player) { VideoPreviewState(context, haptic, scope, result, player, onClose) }
+    val state = remember(result.tempFile.absolutePath, player, isFromDraft) {
+        VideoPreviewState(context, haptic, scope, result, player, isFromDraft, onClearInput, onDraftSaved, onShareDraft, onClose)
+    }
 
     DisposableEffect(player, lifecycleOwner) {
         val listener = object : Player.Listener {

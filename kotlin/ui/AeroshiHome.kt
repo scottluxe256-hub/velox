@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
+import com.scott.aeroshi.logics.DraftTabState
+import com.scott.aeroshi.logics.rememberDraftTabState
 import com.scott.aeroshi.logics.rememberOneGeneralState
 import com.scott.aeroshi.logics.rememberOneTopState
 
@@ -40,7 +42,10 @@ enum class VideoConfigTab(@StringRes val labelRes: Int) {
 }
 
 @Composable
-fun AeroshiHomeScreen(modifier: Modifier = Modifier) {
+fun AeroshiHomeScreen(
+    modifier: Modifier = Modifier,
+    draftState: DraftTabState = rememberDraftTabState(),
+) {
     val context = LocalContext.current
     val oneTopState = rememberOneTopState()
     val generalState = rememberOneGeneralState(oneTopState)
@@ -88,8 +93,14 @@ fun AeroshiHomeScreen(modifier: Modifier = Modifier) {
             }
         }
     }
+
     oneTopState.previewResult?.let { preview ->
-        AeroshiVideoPreviewDialog(result = preview, onClose = { oneTopState.dismissPreview() })
+        AeroshiVideoPreviewDialog(
+            result = preview, isFromDraft = false,
+            onClearInput = { oneTopState.clearPickedVideo(silent = true) },
+            onDraftSaved = { draftState.refresh() },
+            onClose = { oneTopState.dismissPreview() },
+        )
     }
 }
 

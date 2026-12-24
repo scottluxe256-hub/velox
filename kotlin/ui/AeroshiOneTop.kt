@@ -97,7 +97,8 @@ fun AeroshiOneTopSection(
         ) {
             InputVideoGlassCard(
                 pickedVideo = state.pickedVideo, isProbing = state.isProbing, enabled = !state.isCompressing,
-                onClick = state::openVideoPicker, modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = state::openVideoPicker, onClear = state::clearPickedVideo,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             CompressGlassButton(
                 preset = state.activePreset, sublabelOverride = compressSublabelOverride ?: state.liveCompressSublabel,
@@ -168,7 +169,7 @@ fun AeroshiOneTopSection(
 @Composable
 fun InputVideoGlassCard(
     pickedVideo: PickedVideo?, isProbing: Boolean, enabled: Boolean,
-    onClick: () -> Unit, modifier: Modifier = Modifier,
+    onClick: () -> Unit, modifier: Modifier = Modifier, onClear: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -215,6 +216,20 @@ fun InputVideoGlassCard(
                 style = TextStyle(fontFamily = IbmPlexSans, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (pickedVideo != null && !isProbing && enabled && onClear != null) {
+            Box(
+                modifier = Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.65f), CircleShape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClear),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = stringResource(R.string.top_cd_clear_video),
+                    tint = AeroshiColors.TextMuted, modifier = Modifier.size(13.dp),
+                )
+            }
         }
     }
 }

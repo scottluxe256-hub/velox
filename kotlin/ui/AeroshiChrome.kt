@@ -81,6 +81,8 @@ import com.composables.icons.lucide.Music
 import com.composables.icons.lucide.Settings
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
+import com.scott.aeroshi.logics.DraftMediaType
+import com.scott.aeroshi.logics.rememberDraftTabState
 
 enum class AeroshiMode(@StringRes val labelRes: Int, val icon: ImageVector) {
     VIDEO(R.string.mode_video, Lucide.Clapperboard),
@@ -122,6 +124,12 @@ fun AeroshiShell(
     var selectedMode by rememberSaveable { mutableStateOf(AeroshiMode.VIDEO) }
     var selectedNavTab by rememberSaveable { mutableStateOf(AeroshiNavTab.HOME) }
 
+    val draftState = rememberDraftTabState()
+
+    LaunchedEffect(selectedNavTab) {
+        if (selectedNavTab == AeroshiNavTab.DRAFT) draftState.refresh()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -135,29 +143,51 @@ fun AeroshiShell(
                 onSettingsClick = onSettingsClick,
             )
 
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                if (selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO) {
-                    AeroshiHomeScreen()
-                } else {
-                    val labelRes = if (selectedNavTab != AeroshiNavTab.HOME) {
-                        selectedNavTab.labelRes
-                    } else {
-                        selectedMode.labelRes
+                val horizontalPad = when {
+                    maxWidth >= 430.dp -> 16.dp
+                    maxWidth >= 380.dp -> 14.dp
+                    else -> 12.dp
+                }
+
+                when {
+                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> {
+                        AeroshiHomeScreen(draftState = draftState)
                     }
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.coming_next_fmt, stringResource(labelRes)),
-                            color = AeroshiColors.TextMuted,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
+                    selectedNavTab == AeroshiNavTab.DRAFT -> {
+                        val draftFilter = when (selectedMode) {
+                            AeroshiMode.VIDEO -> DraftMediaType.VIDEO
+                            AeroshiMode.PHOTO -> DraftMediaType.PHOTO
+                            AeroshiMode.AUDIO -> DraftMediaType.AUDIO
+                        }
+                        AeroshiDraftScreen(
+                            state = draftState,
+                            activeFilter = draftFilter,
+                            horizontalPad = horizontalPad,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    }
+                    else -> {
+                        val labelRes = if (selectedNavTab != AeroshiNavTab.HOME) {
+                            selectedNavTab.labelRes
+                        } else {
+                            selectedMode.labelRes
+                        }
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.coming_next_fmt, stringResource(labelRes)),
+                                color = AeroshiColors.TextMuted,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
             }

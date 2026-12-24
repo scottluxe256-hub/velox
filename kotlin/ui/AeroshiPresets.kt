@@ -310,6 +310,40 @@ object AeroshiMediaHelper {
         }
     }
 
+    @Volatile
+    private var startupCacheCleaned = false
+
+    private fun deleteDirContents(dir: File) {
+        if (dir.isDirectory) dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+    }
+
+    fun clearInputVideoCache(context: Context) {
+        deleteDirContents(File(context.cacheDir, "aeroshi_input"))
+    }
+
+    fun clearTempCache(context: Context) {
+        deleteDirContents(File(context.cacheDir, "aeroshi_tmp"))
+    }
+
+    fun clearOutputCache(context: Context) {
+        deleteDirContents(File(context.cacheDir, "aeroshi_out"))
+    }
+
+    fun clearAllWorkingCaches(context: Context) {
+        clearInputVideoCache(context)
+        clearTempCache(context)
+        clearOutputCache(context)
+    }
+
+    fun cleanStaleCachesOnceOnStartup(context: Context) {
+        if (startupCacheCleaned) return
+        synchronized(this) {
+            if (startupCacheCleaned) return
+            startupCacheCleaned = true
+            clearAllWorkingCaches(context)
+        }
+    }
+
     fun saveLastVideoPreset(context: Context, preset: PresetConfig) {
         runCatching {
             val file = File(context.filesDir, USER_PRESETS_FILE)

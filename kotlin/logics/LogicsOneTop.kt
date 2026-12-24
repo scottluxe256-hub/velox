@@ -2,6 +2,10 @@ package com.scott.aeroshi.logics
 
 import android.content.Context
 import android.net.Uri
+import android.app.Activity
+import android.content.ContextWrapper
+import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.NonCancellable
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,6 +85,7 @@ class OneTopState(
   
     private var activeJob: Job? = null
     private var launchVideoPicker: (() -> Unit)? = null
+    private var clearInputJob: Job? = null
     private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null
     private var audioSourcePathProvider: (() -> String?)? = null
     private var audioAttachedNameProvider: (() -> String?)? = null
@@ -115,10 +120,23 @@ class OneTopState(
         launchVideoPicker?.invoke()
     }
 
+    fun clearPickedVideo(silent: Boolean = false) {
+        if (isCompressing || isProbing) return
+        val hadVideo = pickedVideo != null
+        pickedVideo = null
+        if (hadVideo && !silent) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        clearInputJob?.cancel()
+        val appContext = context.applicationContext
+        clearInputJob = scope.launch(Dispatchers.IO) {
+            AeroshiMediaHelper.clearInputVideoCache(appContext)
+        }
+    }
+
     internal fun handleVideoPicked(uri: Uri?) {
         if (uri == null) return
         isProbing = true
         scope.launch {
+            clearInputJob?.join()
             val result = withContext(Dispatchers.IO) {
                 AeroshiMediaHelper.importAndProbeVideo(context, uri)
             }
@@ -227,58 +245,68 @@ class OneTopState(
             isCompressing = true
             progressEvent = null
             activeJob = scope.launch {
-                val (result, usedCodec) = withContext(Dispatchers.IO) {
-                    var activeReq = request
-                    var finalCodec = activeReq.preset.videoCodec
-                    var res = runCatching {
-                        RustBridge.compress(context, activeReq) { ev ->
-                            scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
+                val appContext = context.applicationContext
+                var completedOk = false
+                try {
+                    val (result, usedCodec) = withContext(Dispatchers.IO) {
+                        var activeReq = request
+                        var finalCodec = activeReq.preset.videoCodec
+                        var res = runCatching {
+                            RustBridge.compress(context, activeReq) { ev ->
+                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
+                            }
+                        }.getOrNull()
+
+                        if (res?.ok != true && res?.code != "STATUS_CANCELLED" && activeReq.hwDecoderCodec != null && isCompressing) {
+                            activeReq = activeReq.copy(hwDecoderCodec = null)
+                            res = runCatching {
+                                RustBridge.compress(context, activeReq) { ev ->
+                                    scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
+                                }
+                            }.getOrNull()
                         }
-                    }.getOrNull()
 
-                    if (res?.ok != true && res?.code != "STATUS_CANCELLED" && activeReq.hwDecoderCodec != null && isCompressing) {
-                        activeReq = activeReq.copy(hwDecoderCodec = null)
-                        res = runCatching {
-                            RustBridge.compress(context, activeReq) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
-                            }
-                        }.getOrNull()
+                        if (res?.ok != true && res?.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) && isCompressing) {
+                            val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
+                            finalCodec = swCodec
+                            val swPreset = activeReq.preset.copy(
+                                videoCodec = swCodec, pixFmt = "yuv420p",
+                                encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "medium",
+                                twoPass = false,
+                            )
+                            activeReq = activeReq.copy(preset = swPreset)
+                            res = runCatching {
+                                RustBridge.compress(context, activeReq) { ev ->
+                                    scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
+                                }
+                            }.getOrNull()
+                        }
+                        res to finalCodec
                     }
-
-                    if (res?.ok != true && res?.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) && isCompressing) {
-                        val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
-                        finalCodec = swCodec
-                        val swPreset = activeReq.preset.copy(
-                            videoCodec = swCodec, pixFmt = "yuv420p",
-                            encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "medium",
-                            twoPass = false,
+                    completedOk = result?.ok == true
+                    isCompressing = false
+                    progressEvent = null
+                    if (completedOk) {
+                        previewResult = PreviewResult(
+                            tempFile = outputFile, outputExt = outExt,
+                            mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
+                            sourceSizeBytes = currentVideo.probe.sizeBytes,
+                            outputSizeBytes = outputFile.length(),
+                            codecLabel = formatCodecLabel(usedCodec),
+                            durationMs = currentVideo.probe.durationMs,
                         )
-                        activeReq = activeReq.copy(preset = swPreset)
-                        res = runCatching {
-                            RustBridge.compress(context, activeReq) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
-                            }
-                        }.getOrNull()
+                    } else {
+                        Toast.makeText(
+                            context,
+                            result?.detail ?: result?.code ?: context.getString(R.string.toast_compress_failed),
+                            Toast.LENGTH_LONG,
+                        ).show()
                     }
-                    res to finalCodec
-                }
-                isCompressing = false
-                progressEvent = null
-                if (result?.ok == true) {
-                    previewResult = PreviewResult(
-                        tempFile = outputFile, outputExt = outExt,
-                        mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
-                        sourceSizeBytes = currentVideo.probe.sizeBytes,
-                        outputSizeBytes = outputFile.length(),
-                        codecLabel = formatCodecLabel(usedCodec),
-                        durationMs = currentVideo.probe.durationMs,
-                    )
-                } else {
-                    Toast.makeText(
-                        context,
-                        result?.detail ?: result?.code ?: context.getString(R.string.toast_compress_failed),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                } finally {
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        AeroshiMediaHelper.clearTempCache(appContext)
+                        if (!completedOk) runCatching { if (outputFile.exists()) outputFile.delete() }
+                    }
                 }
             }
         }
@@ -319,6 +347,27 @@ fun rememberOneTopState(): OneTopState {
 
     SideEffect {
         state.attachVideoPicker { videoPicker.launch(arrayOf("video/*")) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (state.pickedVideo == null && !state.isProbing && !state.isCompressing) {
+            withContext(Dispatchers.IO) {
+                AeroshiMediaHelper.cleanStaleCachesOnceOnStartup(context.applicationContext)
+            }
+        }
+    }
+
+    DisposableEffect(context) {
+        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()
+        onDispose {
+            if (activity?.isFinishing == true && !activity.isChangingConfigurations) {
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    AeroshiMediaHelper.clearAllWorkingCaches(appContext)
+                }
+            }
+        }
     }
 
     val activePresetIndex = state.activePresetIndex

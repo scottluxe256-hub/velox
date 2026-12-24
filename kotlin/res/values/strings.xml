@@ -122,4 +122,44 @@
     <string name="preview_toast_save_failed">Failed to save video</string>
     <string name="preview_toast_draft_soon">Draft cache (7 days) is coming soon</string>
     <string name="preview_toast_player_error">Unable to play this video format</string>
+    <string name="top_cd_clear_video">Remove selected video</string>
+
+    <!-- Video Preview (Draft flow) -->
+    <string name="preview_drafted">Drafted</string>
+    <string name="preview_drafting">Saving…</string>
+    <string name="preview_toast_draft_saved">Saved to Drafts (7 days)</string>
+    <string name="preview_toast_auto_drafted">Moved to Drafts (7 days)</string>
+    <string name="preview_toast_draft_failed">Failed to save draft</string>
+
+    <!-- Drafts Tab -->
+    <string name="draft_title">Drafts</string>
+    <string name="draft_subtitle">Kept privately in app storage for 7 days</string>
+    <string name="draft_count_single">1 item</string>
+    <string name="draft_count_plural_fmt">%1$d items</string>
+    <string name="draft_save">Save</string>
+    <string name="draft_saved">Saved</string>
+    <string name="draft_saving">Saving…</string>
+    <string name="draft_share">Share</string>
+    <string name="draft_cd_preview">Preview draft</string>
+    <string name="draft_cd_delete">Delete draft</string>
+    <string name="draft_type_video">Video</string>
+    <string name="draft_type_photo">Photo</string>
+    <string name="draft_type_audio">Audio</string>
+    <string name="draft_expires_days_fmt">Expires in %1$dd</string>
+    <string name="draft_expires_hours_fmt">Expires in %1$dh</string>
+    <string name="draft_expires_soon">Expires soon</string>
+    <string name="draft_empty_video_title">No video drafts yet</string>
+    <string name="draft_empty_video_sub">Closed previews and saved video drafts stay here for 7 days.</string>
+    <string name="draft_empty_photo_title">No photo drafts yet</string>
+    <string name="draft_empty_photo_sub">Compressed photos kept as drafts will appear here.</string>
+    <string name="draft_empty_audio_title">No audio drafts yet</string>
+    <string name="draft_empty_audio_sub">Compressed audio kept as drafts will appear here.</string>
+    <string name="draft_delete_title">Delete draft?</string>
+    <string name="draft_delete_message">This file will be permanently removed from app storage.</string>
+    <string name="draft_delete_confirm">Delete</string>
+    <string name="draft_delete_cancel">Cancel</string>
+    <string name="draft_toast_deleted">Draft deleted</string>
+    <string name="draft_toast_share_failed">Unable to share this file</string>
+    <string name="draft_toast_no_player">No app available to open this file</string>
+    <string name="draft_photo_load_failed">Unable to load image preview</string>
 </resources>
