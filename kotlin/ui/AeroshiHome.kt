@@ -41,7 +41,6 @@ import com.scott.aeroshi.logics.OneTopState
 import com.scott.aeroshi.logics.rememberOneGeneralState
 import com.scott.aeroshi.logics.rememberOneTopState
 import androidx.compose.ui.text.style.TextOverflow
-import com.scott.aeroshi.logics.OneGeneralState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
