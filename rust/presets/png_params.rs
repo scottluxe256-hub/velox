@@ -1,3 +1,5 @@
+use super::photo_advanced::PngAdvanced;
+
 /// Racikan andalan harian Aeroshi: kompresi rapat & prediktor adaptif per baris
 const SIGNATURE_PARAMS: &str = "compression_level=7:pred=mixed";
 
@@ -163,11 +165,16 @@ pub fn build_png_palette_filter(
     params_enabled: bool,
     profile: PngTuneProfile,
     manual_lossless: bool,
-) -> Option<&'static str> {
-    if is_palette_active(params_enabled, profile, manual_lossless) {
-        Some(PNG8_PALETTE_FILTER)
+    flatten_alpha: bool,
+    advanced: Option<&PngAdvanced>,
+) -> Result<Option<String>, String> {
+    let preset_active = is_palette_active(params_enabled, profile, manual_lossless);
+    if let Some(adv) = advanced {
+        adv.build_palette_filter(preset_active, manual_lossless, flatten_alpha)
+    } else if preset_active {
+        Ok(Some(PNG8_PALETTE_FILTER.to_string()))
     } else {
-        None
+        Ok(None)
     }
 }
 
@@ -211,7 +218,8 @@ pub fn build_png_params(
     profile: PngTuneProfile,
     custom_params: Option<&str>,
     compression_override: Option<u8>,
-) -> Vec<String> {
+    advanced: Option<&PngAdvanced>,
+) -> Result<Vec<String>, String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
 
     if params_enabled {
@@ -242,5 +250,8 @@ pub fn build_png_params(
         args.push(format!("-{k}"));
         args.push(v);
     }
-    args
+    if let Some(adv) = advanced {
+        adv.apply_to_png_args(&mut args)?;
+    }
+    Ok(args)
 }

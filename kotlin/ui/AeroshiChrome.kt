@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.rememberDraftTabState
+import com.scott.aeroshi.logics.rememberOneGeneralState
+import com.scott.aeroshi.logics.rememberOneTopState
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -83,6 +85,8 @@ fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {})
     var selectedMode by rememberSaveable { mutableStateOf(AeroshiMode.VIDEO) }
     var selectedNavTab by rememberSaveable { mutableStateOf(AeroshiNavTab.HOME) }
     val draftState = rememberDraftTabState()
+    val oneTopState = rememberOneTopState()
+    val generalState = rememberOneGeneralState(oneTopState)
 
     LaunchedEffect(selectedNavTab) {
         if (selectedNavTab == AeroshiNavTab.DRAFT) draftState.refresh()
@@ -106,8 +110,11 @@ fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {})
                 }
 
                 when {
-                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> {
-                        AeroshiHomeScreen(draftState = draftState)
+                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> {                        AeroshiHomeScreen(
+                            draftState = draftState,
+                            oneTopState = oneTopState,
+                            generalState = generalState,
+                        )
                     }
                     selectedNavTab == AeroshiNavTab.DRAFT -> {
                         AeroshiDraftScreen(state = draftState, horizontalPad = horizontalPad, modifier = Modifier.fillMaxSize())

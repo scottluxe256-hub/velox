@@ -1,3 +1,5 @@
+use super::video_advanced::{ColorRangeMode, ColorSpace, VideoFilterAdvanced};
+
 pub const ALLOWED_RESOLUTIONS: [u32; 8] = [144, 240, 360, 540, 720, 1080, 1440, 2160];
 pub const ALLOWED_FPS: [u32; 11] = [1, 8, 12, 24, 30, 45, 50, 60, 90, 120, 240];
 
@@ -290,6 +292,43 @@ pub fn build_video_filter(opts: &FilterOptions) -> Result<FilterPlan, String> {
         output_rate,
         effective_fps,
         setpts_skipped_no_source_fps,
+    })
+}
+
+pub fn build_video_filter_with_advanced(
+    opts: &FilterOptions,
+    adv: &VideoFilterAdvanced,
+) -> Result<FilterPlan, String> {
+    let mut eff = adv.clone();
+    if eff.use_minterpolate.is_none() && eff.fix_cfr_setpts != Some(true) {
+        eff.use_minterpolate = Some(opts.use_minterpolate);
+    }
+    if eff.fix_cfr_setpts.is_none() && eff.use_minterpolate != Some(true) {
+        eff.fix_cfr_setpts = Some(opts.fix_cfr_setpts);
+    }
+    if eff.color_space.is_none() && opts.color_bt709 {
+        eff.color_space = Some(ColorSpace::Bt709);
+    }
+    if eff.color_range.is_none() {
+        eff.color_range = Some(match opts.color_range {
+            ColorRange::Keep => ColorRangeMode::Keep,
+            ColorRange::Limited => ColorRangeMode::Limited,
+            ColorRange::Full => ColorRangeMode::Full,
+        });
+    }
+    let plan = eff.build_filter_plan(
+        opts.short_side,
+        opts.width,
+        opts.height,
+        opts.target_fps,
+        opts.source_fps,
+    )?;
+    Ok(FilterPlan {
+        vf: plan.vf,
+        force_cfr: plan.force_cfr,
+        output_rate: plan.output_rate,
+        effective_fps: plan.effective_fps.map(|num| FpsRational { num, den: 1 }),
+        setpts_skipped_no_source_fps: plan.setpts_skipped_no_source_fps,
     })
 }
 

@@ -1,9 +1,12 @@
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::command::FfmpegPass;
+use crate::presets::heic_muxer::{mux_heic_files, HEIC_ALPHA_TEMP_NAME, HEIC_COLOR_TEMP_NAME};
+use crate::presets::images::ImageCodec;
 use crate::{BridgeError, JobRequest, MediaProbe, ProgressEvent};
 
 static ACTIVE_CHILD: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
@@ -130,7 +133,29 @@ pub fn run_compression(
     let total_ms = request.duration_ms.unwrap_or(0);
 
     let is_multi_pass = passes.len() > 1;
-    if is_multi_pass && !request.temp_dir.trim().is_empty() {
+    let is_heic_job = matches!(
+        request.preset.job_mode.trim().to_ascii_lowercase().as_str(),
+        "image" | "photo" | "foto"
+    ) && matches!(
+        ImageCodec::parse(&request.preset.image_codec),
+        Ok(ImageCodec::Heic)
+    );
+
+    if is_heic_job {
+        if request.temp_dir.trim().is_empty() {
+            return Err(BridgeError::new(
+                "ERR_INVALID_CONFIG",
+                Some("temp_dir kosong untuk encoding HEIC.".to_string()),
+            ));
+        }
+        std::fs::create_dir_all(&request.temp_dir).map_err(|e| {
+            BridgeError::new(
+                "ERR_INVALID_CONFIG",
+                Some(format!("Gagal membuat temp_dir: {e}")),
+            )
+        })?;
+        cleanup_heic_temps(&request.temp_dir);
+    } else if is_multi_pass && !request.temp_dir.trim().is_empty() {
         let _ = std::fs::create_dir_all(&request.temp_dir);
     }
 
@@ -211,11 +236,17 @@ pub fn run_compression(
                             "speed" => current.speed = val.trim().to_string(),
                             "progress" => {
                                 if val.trim() == "end" {
-                                    if is_last_pass {
+                                    if is_heic_job && is_last_pass {
+                                        // Tahan di 99% sampai muxing .heic selesai
                                         current.stage = "finalizing".to_string();
+                                        current.percent = 99.0;
+                                    } else {
+                                        if is_last_pass {
+                                            current.stage = "finalizing".to_string();
+                                        }
+                                        current.percent = 100.0;
+                                        sent_end = true;
                                     }
-                                    current.percent = 100.0;
-                                    sent_end = true;
                                 }
                                 on_progress(&current);
                             }
@@ -240,6 +271,44 @@ pub fn run_compression(
 
             match status {
                 Some(s) if s.success() => {
+                    if is_heic_job && is_last_pass {
+                        let dir = Path::new(&request.temp_dir);
+                        let color_path = dir.join(HEIC_COLOR_TEMP_NAME);
+                        let alpha_path = dir.join(HEIC_ALPHA_TEMP_NAME);
+                        let effective_keep_alpha = request
+                            .preset
+                            .photo_advanced
+                            .as_ref()
+                            .map(|adv| adv.effective_keep_alpha(request.preset.image_keep_alpha))
+                            .unwrap_or(request.preset.image_keep_alpha);
+                        let expect_alpha = effective_keep_alpha
+                            && request.input_has_alpha.unwrap_or(false);
+                        let alpha_opt = if expect_alpha {
+                            Some(alpha_path.as_path())
+                        } else {
+                            None
+                        };
+
+                        mux_heic_files(&color_path, alpha_opt, Path::new(&request.output_path))
+                            .map_err(|msg| {
+                                let _ = std::fs::remove_file(&request.output_path);
+                                BridgeError::new("ERR_FFMPEG_FAILED", Some(msg))
+                            })?;
+
+                        if CANCELLED.load(Ordering::SeqCst) {
+                            let _ = std::fs::remove_file(&request.output_path);
+                            return Err(BridgeError::new("STATUS_CANCELLED", None));
+                        }
+
+                        current.stage = "finalizing".to_string();
+                        current.percent = 100.0;
+                        current.size_bytes = std::fs::metadata(&request.output_path)
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        on_progress(&current);
+                        sent_end = true;
+                    }
+
                     if !sent_end {
                         if is_last_pass {
                             current.stage = "finalizing".to_string();
@@ -276,6 +345,9 @@ pub fn run_compression(
     if is_multi_pass {
         cleanup_two_pass_logs(&request.temp_dir);
     }
+    if is_heic_job {
+        cleanup_heic_temps(&request.temp_dir);
+    }
     run_result
 }
 
@@ -292,6 +364,15 @@ fn cleanup_two_pass_logs(temp_dir: &str) {
             }
         }
     }
+}
+
+fn cleanup_heic_temps(temp_dir: &str) {
+    if temp_dir.trim().is_empty() {
+        return;
+    }
+    let dir = Path::new(temp_dir);
+    let _ = std::fs::remove_file(dir.join(HEIC_COLOR_TEMP_NAME));
+    let _ = std::fs::remove_file(dir.join(HEIC_ALPHA_TEMP_NAME));
 }
 
 fn parse_duration_ms(s: &str) -> u64 {

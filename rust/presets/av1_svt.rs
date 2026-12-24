@@ -1,5 +1,6 @@
 use super::filters::{default_gop_for_profile, ColorRange, RateControlMode};
 use super::svtav1_params::{build_svtav1_params, SvtAv1TuneProfile};
+use super::video_advanced::VideoAdvancedConfig;
 
 pub struct Av1SvtOptions<'a> {
     pub preset: Option<&'a str>,
@@ -15,6 +16,7 @@ pub struct Av1SvtOptions<'a> {
     pub params_enabled: bool,
     pub tune_profile: Option<&'a str>,
     pub custom_params: Option<&'a str>,
+    pub advanced: Option<&'a VideoAdvancedConfig>,
 }
 
 fn parse_svt_preset(raw: Option<&str>) -> Result<u8, String> {
@@ -70,7 +72,11 @@ pub fn build_av1_svt_args(opts: &Av1SvtOptions<'_>) -> Result<Vec<String>, Strin
     }
 
     let (default_gop, _) = default_gop_for_profile(opts.tune_profile, opts.fps_hint);
-    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
+    let gop = opts
+        .advanced
+        .and_then(|a| a.filter.gop_size.filter(|&v| v > 0))
+        .or_else(|| opts.gop_size.filter(|&v| v > 0))
+        .unwrap_or(default_gop);
 
     let mut args = vec![
         "-c:v".to_string(),
@@ -112,14 +118,22 @@ pub fn build_av1_svt_args(opts: &Av1SvtOptions<'_>) -> Result<Vec<String>, Strin
     };
 
     let tune = SvtAv1TuneProfile::from_opt(opts.tune_profile);
-    if let Some(params) = build_svtav1_params(
-        opts.params_enabled,
-        tune,
-        opts.custom_params,
-        opts.color_bt709,
-        opts.color_range,
-        rc_mode,
-    ) {
+    let params = if let Some(adv) = opts.advanced {
+        let base_bt709 = if adv.filter.color_space.is_some() { false } else { opts.color_bt709 };
+        let base_range = if adv.filter.color_range.is_some() { ColorRange::Keep } else { opts.color_range };
+        let base = build_svtav1_params(opts.params_enabled, tune, opts.custom_params, base_bt709, base_range, None);
+        adv.merge_svtav1_params(base.as_deref(), rc_mode)
+    } else {
+        build_svtav1_params(
+            opts.params_enabled,
+            tune,
+            opts.custom_params,
+            opts.color_bt709,
+            opts.color_range,
+            rc_mode,
+        )
+    };
+    if let Some(params) = params {
         args.push("-svtav1-params".to_string());
         args.push(params);
     }

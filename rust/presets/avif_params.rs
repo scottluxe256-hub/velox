@@ -1,3 +1,5 @@
+use super::photo_advanced::AvifAdvanced;
+
 /// Racikan andalan harian Aeroshi (libaom-av1 10-bit: qm-min=0 & sharpness=0 biar tetap tajam)
 const SIGNATURE_PARAMS: &str = "\
 enable-qm=1:qm-min=0:qm-max=15:sharpness=0:aq-mode=0:\
@@ -220,7 +222,8 @@ pub fn build_aom_params(
     profile: AvifTuneProfile,
     custom_params: Option<&str>,
     manual_lossless: bool,
-) -> Option<String> {
+    advanced: Option<&AvifAdvanced>,
+) -> Result<Option<String>, String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
 
     if params_enabled {
@@ -242,7 +245,14 @@ pub fn build_aom_params(
         }
     }
 
-    if is_lossless_active(params_enabled, profile, manual_lossless) {
+    let lossless = is_lossless_active(params_enabled, profile, manual_lossless)
+        || pairs.iter().any(|(k, v)| k == "lossless" && v == "1");
+
+    if let Some(adv) = advanced {
+        adv.apply_to_aom_params(&mut pairs, lossless)?;
+    }
+
+    if lossless {
         remove_param(&mut pairs, "qm-min");
         remove_param(&mut pairs, "qm-max");
         for (k, v) in LOSSLESS_OVERRIDE {
@@ -251,15 +261,15 @@ pub fn build_aom_params(
     }
 
     if pairs.is_empty() {
-        None
+        Ok(None)
     } else {
-        Some(
+        Ok(Some(
             pairs
                 .into_iter()
                 .map(|(k, v)| format!("{k}={v}"))
                 .collect::<Vec<_>>()
                 .join(":"),
-        )
+        ))
     }
 }
 

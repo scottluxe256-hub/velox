@@ -8,6 +8,8 @@ use jni::objects::{JObject, JString, JValue};
 use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use serde::{Deserialize, Serialize};
+use presets::video_advanced::VideoAdvancedConfig;
+use presets::photo_advanced::PhotoAdvancedConfig;
 
 /// Error terstruktur berisi kode (diterjemahkan Kotlin lewat strings.xml)
 /// plus detail teknis opsional buat log / debugging.
@@ -93,13 +95,13 @@ pub struct PresetConfig {
     pub color_bt709: bool,
     /// "keep" | "tv" | "pc"
     pub color_range: String,
-
     /// Toggle parameter lanjutan encoder (x265-params, dll.)
     pub params_enabled: bool,
     /// "signature" | "balanced" | "fast" | "screen" | "archive" | "anime" | "cinematic" | "game" | "custom"
     pub tune_profile: Option<String>,
     pub custom_params: Option<String>,
-
+    /// Override parameter lanjutan video dinamis (None = ikut default / preset)
+    pub video_advanced: Option<VideoAdvancedConfig>,
     /// "copy" | "encode" | "replace" | "mute"
     pub audio_mode: String,
     /// "copy" | "aac" | "libfdk_aac" | "libfdk_xhe_aac" | "libopus"
@@ -134,6 +136,8 @@ pub struct PresetConfig {
     /// "signature" | "balanced" | "fast" | "archive" | "lossless" | "screen" | "anime" | "photo" | "custom"
     pub image_tune_profile: Option<String>,
     pub image_custom_params: Option<String>,
+    /// Override parameter lanjutan foto dinamis (None = ikut default / preset)
+    pub photo_advanced: Option<PhotoAdvancedConfig>,
     pub strip_metadata: bool,
     pub title: Option<String>,
     pub output_ext: Option<String>,
@@ -164,6 +168,7 @@ impl Default for PresetConfig {
             params_enabled: false,
             tune_profile: Some("signature".to_string()),
             custom_params: None,
+            video_advanced: None,
             audio_mode: "encode".to_string(),
             audio_codec: "libfdk_aac".to_string(),
             audio_bitrate_kbps: Some(128),
@@ -187,6 +192,7 @@ impl Default for PresetConfig {
             image_params_enabled: false,
             image_tune_profile: Some("signature".to_string()),
             image_custom_params: None,
+            photo_advanced: None,
             strip_metadata: true,
             title: None,
             output_ext: None,

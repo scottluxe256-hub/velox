@@ -1,3 +1,5 @@
+use super::photo_advanced::JpgAdvanced;
+
 /// Racikan andalan harian Aeroshi: tajam, ukuran ramping, tabel Huffman optimal
 const SIGNATURE_PARAMS: &str = "q:v=3:huffman=optimal";
 
@@ -191,7 +193,8 @@ pub fn build_jpg_params(
     profile: JpgTuneProfile,
     custom_params: Option<&str>,
     qscale_override: Option<u8>,
-) -> Vec<String> {
+    advanced: Option<&JpgAdvanced>,
+) -> Result<Vec<String>, String> {
     let mut pairs: Vec<(String, String)> = Vec::new();
 
     if params_enabled {
@@ -222,5 +225,8 @@ pub fn build_jpg_params(
         args.push(format!("-{k}"));
         args.push(v);
     }
-    args
+    if let Some(adv) = advanced {
+        adv.apply_to_mjpeg_args(&mut args)?;
+    }
+    Ok(args)
 }

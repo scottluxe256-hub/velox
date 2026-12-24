@@ -129,13 +129,13 @@ fn sanitize_custom(raw: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub fn build_vp9_params(
+pub fn build_vp9_pairs(
     params_enabled: bool,
     profile: Vp9TuneProfile,
     custom_params: Option<&str>,
     is_alpha: bool,
     is_realtime: bool,
-) -> Vec<String> {
+) -> Vec<(String, String)> {
     let mut pairs: Vec<(String, String)> = Vec::new();
 
     if params_enabled {
@@ -175,6 +175,17 @@ pub fn build_vp9_params(
         set_flag(&mut pairs, "auto-alt-ref", "0");
     }
 
+    pairs
+}
+
+pub fn build_vp9_params(
+    params_enabled: bool,
+    profile: Vp9TuneProfile,
+    custom_params: Option<&str>,
+    is_alpha: bool,
+    is_realtime: bool,
+) -> Vec<String> {
+    let pairs = build_vp9_pairs(params_enabled, profile, custom_params, is_alpha, is_realtime);
     let mut args = Vec::with_capacity(pairs.len() * 2);
     for (k, v) in pairs {
         args.push(format!("-{k}"));

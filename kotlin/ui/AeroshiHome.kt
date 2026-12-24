@@ -36,6 +36,8 @@ import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.DraftTabState
 import com.scott.aeroshi.logics.rememberDraftTabState
+import com.scott.aeroshi.logics.OneGeneralState
+import com.scott.aeroshi.logics.OneTopState
 import com.scott.aeroshi.logics.rememberOneGeneralState
 import com.scott.aeroshi.logics.rememberOneTopState
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,10 +57,10 @@ enum class VideoConfigTab(@StringRes val labelRes: Int) {
 fun AeroshiHomeScreen(
     modifier: Modifier = Modifier,
     draftState: DraftTabState = rememberDraftTabState(),
+    oneTopState: OneTopState = rememberOneTopState(),
+    generalState: OneGeneralState = rememberOneGeneralState(oneTopState),
 ) {
     val context = LocalContext.current
-    val oneTopState = rememberOneTopState()
-    val generalState = rememberOneGeneralState(oneTopState)
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
     val scope = rememberCoroutineScope()
     var showJsonMenu by remember { mutableStateOf(false) }

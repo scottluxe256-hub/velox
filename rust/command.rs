@@ -1,17 +1,19 @@
 use std::path::Path;
 
-use crate::presets::filters::{build_video_filter, ColorRange, FilterOptions, RateControlMode, VideoPass,};
 use crate::presets::audio::{build_audio_args, AudioOptions};
-use crate::presets::h264::{build_h264_args, H264Options}; 
-use crate::presets::h265::{build_h265_args, H265Options};
 use crate::presets::av1_svt::{build_av1_svt_args, Av1SvtOptions};
-use crate::presets::vp9::{build_vp9_args, Vp9Options};
-use crate::presets::mediacodec::{build_mediacodec_args, MediaCodecKind, MediaCodecOptions};
+use crate::presets::filters::{
+    build_video_filter, build_video_filter_with_advanced, ColorRange, FilterOptions,
+    RateControlMode, VideoPass,
+};
+use crate::presets::h264::{build_h264_args, H264Options};
+use crate::presets::h265::{build_h265_args, H265Options};
 use crate::presets::images::{build_image_args, check_image_container, ImageCodec, ImageOptions};
+use crate::presets::mediacodec::{build_mediacodec_args, MediaCodecKind, MediaCodecOptions};
+use crate::presets::vp9::{build_vp9_args, Vp9Options};
 use crate::{BridgeError, JobRequest};
 
 /// Satu tahap eksekusi FFmpeg yang dikirim ke `runner.rs`.
-/// (Pastikan nama field `stage` & `args` cocok dengan yang dibaca `runner.rs`.)
 #[derive(Debug, Clone)]
 pub struct FfmpegPass {
     pub stage: String,
@@ -74,6 +76,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
     }
     args.push("-i".to_string());
     args.push(request.input_path.clone());
+
     let is_image_ext = matches!(
         ext.as_str(),
         "jpg" | "jpeg" | "png" | "webp" | "avif" | "heic" | "heif" | "gif" | "bmp" | "tiff"
@@ -106,6 +109,8 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                 tune_profile: cfg.image_tune_profile.as_deref(),
                 custom_params: cfg.image_custom_params.as_deref(),
                 strip_metadata: cfg.strip_metadata,
+                temp_dir: Some(&request.temp_dir),
+                advanced: cfg.photo_advanced.as_ref(),
             })
             .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
 
@@ -114,8 +119,10 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                 args.push("0:v:0".to_string());
             }
             args.extend(image_plan.args);
-            args.extend(["-an".to_string(), "-sn".to_string(), "-dn".to_string()]);
-            args.push(request.output_path.clone());
+            if !image_plan.has_explicit_output {
+                args.extend(["-an".to_string(), "-sn".to_string(), "-dn".to_string()]);
+                args.push(request.output_path.clone());
+            }
 
             return Ok(vec![FfmpegPass {
                 stage: "encoding".to_string(),
@@ -275,7 +282,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
 
         let color_range = ColorRange::parse(&cfg.color_range);
 
-        let filter_plan = build_video_filter(&FilterOptions {
+        let filter_opts = FilterOptions {
             short_side: cfg.short_side,
             width: cfg.width,
             height: cfg.height,
@@ -285,7 +292,11 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
             fix_cfr_setpts: cfg.fix_cfr_setpts,
             color_bt709: cfg.color_bt709,
             color_range,
-        })
+        };
+        let filter_plan = match cfg.video_advanced.as_ref() {
+            Some(adv) => build_video_filter_with_advanced(&filter_opts, &adv.filter),
+            None => build_video_filter(&filter_opts),
+        }
         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
 
         if filter_plan.setpts_skipped_no_source_fps {
@@ -335,6 +346,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                             params_enabled: cfg.params_enabled,
                             tune_profile: cfg.tune_profile.as_deref(),
                             custom_params: cfg.custom_params.as_deref(),
+                            advanced: cfg.video_advanced.as_ref(),
                         })
                         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
                         target.extend(h264_args);
@@ -356,6 +368,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                             params_enabled: cfg.params_enabled,
                             tune_profile: cfg.tune_profile.as_deref(),
                             custom_params: cfg.custom_params.as_deref(),
+                            advanced: cfg.video_advanced.as_ref(),
                         })
                         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
                         target.extend(h265_args);
@@ -374,6 +387,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                             params_enabled: cfg.params_enabled,
                             tune_profile: cfg.tune_profile.as_deref(),
                             custom_params: cfg.custom_params.as_deref(),
+                            advanced: cfg.video_advanced.as_ref(),
                         })
                         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
                         target.extend(av1_args);
@@ -393,6 +407,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                             params_enabled: cfg.params_enabled,
                             tune_profile: cfg.tune_profile.as_deref(),
                             custom_params: cfg.custom_params.as_deref(),
+                            advanced: cfg.video_advanced.as_ref(),
                         })
                         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
                         target.extend(vp9_args);
@@ -416,6 +431,7 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                             gop_size: cfg.gop_size,
                             fps_hint,
                             tune_profile: cfg.tune_profile.as_deref(),
+                            advanced: cfg.video_advanced.as_ref(),
                         })
                         .map_err(|msg| BridgeError::new("ERR_INVALID_CONFIG", Some(msg)))?;
                         target.extend(mc_args);
@@ -428,17 +444,35 @@ pub fn build_passes(request: &JobRequest) -> Result<Vec<FfmpegPass>, BridgeError
                     }
                 }
 
-                if cfg.color_bt709 {
+                let container_color = match cfg
+                    .video_advanced
+                    .as_ref()
+                    .and_then(|a| a.filter.color_space)
+                {
+                    Some(cs) => cs.as_setparams(),
+                    None if cfg.color_bt709 => Some(("bt709", "bt709", "bt709")),
+                    None => None,
+                };
+                if let Some((cp, trc, cs)) = container_color {
                     target.extend([
                         "-color_primaries".to_string(),
-                        "bt709".to_string(),
+                        cp.to_string(),
                         "-color_trc".to_string(),
-                        "bt709".to_string(),
+                        trc.to_string(),
                         "-colorspace".to_string(),
-                        "bt709".to_string(),
+                        cs.to_string(),
                     ]);
                 }
-                if let Some(range_str) = color_range.as_ffmpeg_str() {
+
+                let container_range = match cfg
+                    .video_advanced
+                    .as_ref()
+                    .and_then(|a| a.filter.color_range)
+                {
+                    Some(cr) => cr.as_ffmpeg_str(),
+                    None => color_range.as_ffmpeg_str(),
+                };
+                if let Some(range_str) = container_range {
                     target.push("-color_range".to_string());
                     target.push(range_str.to_string());
                 }

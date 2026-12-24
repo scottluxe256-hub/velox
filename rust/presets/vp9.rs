@@ -1,5 +1,7 @@
 use super::filters::{default_gop_for_profile, RateControlMode, VideoPass};
 use super::vp9_params::{build_vp9_params, Vp9TuneProfile};
+use super::video_advanced::VideoAdvancedConfig;
+use super::vp9_params::{build_vp9_pairs, build_vp9_params, Vp9TuneProfile};
 
 pub struct Vp9Options<'a> {
     pub preset: Option<&'a str>,
@@ -16,6 +18,7 @@ pub struct Vp9Options<'a> {
     pub params_enabled: bool,
     pub tune_profile: Option<&'a str>,
     pub custom_params: Option<&'a str>,
+    pub advanced: Option<&'a VideoAdvancedConfig>,
 }
 
 /// Kembalikan pasangan (deadline, cpu-used):
@@ -89,19 +92,24 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
 
     let (default_gop, default_keyint_min) =
         default_gop_for_profile(opts.tune_profile, opts.fps_hint);
-    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
+    let gop = opts
+        .advanced
+        .and_then(|a| a.filter.gop_size.filter(|&v| v > 0))
+        .or_else(|| opts.gop_size.filter(|&v| v > 0))
+        .unwrap_or(default_gop);
     let keyint_min = opts
-        .keyint_min
-        .filter(|&v| v > 0)
+        .advanced
+        .and_then(|a| a.filter.keyint_min.filter(|&v| v > 0))
+        .or_else(|| opts.keyint_min.filter(|&v| v > 0))
         .unwrap_or(default_keyint_min)
         .clamp(1, gop);
-    let tile_columns = auto_tile_columns(opts.short_side);
-
-    if let Some(p) = opts.pass {
-        if p.num != 1 && p.num != 2 {
-            return Err(format!("Nomor pass VP9 '{}' tidak valid (gunakan 1 atau 2).", p.num));
-        }
-    }
+    let default_tile_cols = auto_tile_columns(opts.short_side);
+    let vp9_flags = opts.advanced.map(|a| a.resolve_vp9_codec_flags(default_tile_cols));
+    let row_mt = vp9_flags.as_ref().map(|f| f.row_mt).unwrap_or(true);
+    let threads = vp9_flags.as_ref().map(|f| f.threads).unwrap_or(0);
+    let tile_columns = vp9_flags.as_ref().map(|f| f.tile_columns).unwrap_or(default_tile_cols);
+    let tile_rows = vp9_flags.as_ref().map(|f| f.tile_rows).unwrap_or(0);
+    let frame_parallel = vp9_flags.as_ref().map(|f| f.frame_parallel).unwrap_or(false);
 
     let mut args = vec![
         "-c:v".to_string(),
@@ -115,15 +123,15 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
         "-pix_fmt".to_string(),
         pix_fmt.to_string(),
         "-row-mt".to_string(),
-        "1".to_string(),
+        if row_mt { "1" } else { "0" }.to_string(),
         "-threads".to_string(),
-        "0".to_string(),
+        threads.to_string(),
         "-tile-columns".to_string(),
         tile_columns.to_string(),
         "-tile-rows".to_string(),
-        "0".to_string(),
+        tile_rows.to_string(),
         "-frame-parallel".to_string(),
-        "0".to_string(),
+        if frame_parallel { "1" } else { "0" }.to_string(),
         "-g".to_string(),
         gop.to_string(),
         "-keyint_min".to_string(),
@@ -172,13 +180,24 @@ pub fn build_vp9_args(opts: &Vp9Options<'_>) -> Result<Vec<String>, String> {
     }
 
     let tune = Vp9TuneProfile::from_opt(opts.tune_profile);
-    args.extend(build_vp9_params(
-        opts.params_enabled,
-        tune,
-        opts.custom_params,
-        is_alpha,
-        deadline == "realtime",
-    ));
+    if let Some(adv) = opts.advanced {
+        let base_pairs = build_vp9_pairs(
+            opts.params_enabled,
+            tune,
+            opts.custom_params,
+            is_alpha,
+            deadline == "realtime",
+        );
+        args.extend(adv.merge_vp9_flags(base_pairs, is_alpha, deadline == "realtime"));
+    } else {
+        args.extend(build_vp9_params(
+            opts.params_enabled,
+            tune,
+            opts.custom_params,
+            is_alpha,
+            deadline == "realtime",
+        ));
+    }
 
     Ok(args)
 }

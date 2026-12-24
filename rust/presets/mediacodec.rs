@@ -1,4 +1,5 @@
 use super::filters::{default_gop_for_profile, RateControlMode};
+use super::video_advanced::VideoAdvancedConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaCodecKind {
@@ -52,6 +53,7 @@ pub struct MediaCodecOptions<'a> {
     /// "vbr" | "cbr" | "cq" (default "vbr")
     pub rate_control: RateControlMode,
     pub tag_hvc1: bool,
+    pub advanced: Option<&'a VideoAdvancedConfig>,
 }
 
 /// Bitrate default aman (kbps) kalau user belum atur bitrate manual di mode MediaCodec.
@@ -105,10 +107,14 @@ pub fn build_mediacodec_args(opts: &MediaCodecOptions<'_>) -> Result<Vec<String>
     }
 
     // Mode CRF diarahkan ke VBR + estimasi bitrate karena banyak SoC Android menolak CQ
-    let mode = match opts.rate_control {
+    let base_mode = match opts.rate_control {
         RateControlMode::Cbr => "cbr",
         RateControlMode::Vbr | RateControlMode::Crf => "vbr",
     };
+    let mode = opts
+        .advanced
+        .map(|a| a.resolve_mediacodec_bitrate_mode(base_mode))
+        .unwrap_or(base_mode);
 
     let bitrate_kbps = opts
         .bitrate_kbps
@@ -119,7 +125,11 @@ pub fn build_mediacodec_args(opts: &MediaCodecOptions<'_>) -> Result<Vec<String>
         });
 
     let (default_gop, _) = default_gop_for_profile(opts.tune_profile, opts.fps_hint);
-    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
+    let gop = opts
+        .advanced
+        .and_then(|a| a.filter.gop_size.filter(|&v| v > 0))
+        .or_else(|| opts.gop_size.filter(|&v| v > 0))
+        .unwrap_or(default_gop);
 
     let mut args = vec![
         "-c:v".to_string(),
@@ -136,12 +146,11 @@ pub fn build_mediacodec_args(opts: &MediaCodecOptions<'_>) -> Result<Vec<String>
         "-g".to_string(),
         gop.to_string(),
     ];
-    if opts.codec == MediaCodecKind::Hevc && opts.tag_hvc1 {
-        args.push("-tag:v".to_string());
-        args.push("hvc1".to_string());
-    }
-
-    if opts.codec == MediaCodecKind::Hevc {
+    let tag_hvc1 = opts
+        .advanced
+        .map(|a| a.resolve_mediacodec_hvc1_tag(opts.tag_hvc1))
+        .unwrap_or(opts.tag_hvc1);
+    if opts.codec == MediaCodecKind::Hevc && tag_hvc1 {
         args.push("-tag:v".to_string());
         args.push("hvc1".to_string());
     }

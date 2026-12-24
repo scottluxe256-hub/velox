@@ -15,7 +15,7 @@ env:
   BUILD_TOOLS: "37.0.0"
   MIN_SDK_RUST: "29"
   GRADLE_VERSION: "9.9.4" # Default resmi AGP 9.5 adalah 9.6.0 jika perlu fallback
-  DOWNLOAD_FFMPEG: "no" # Ubah ke "yes" untuk ikut membundle libffmpeg.so (~41 MB)
+  DOWNLOAD_FFMPEG: "yes" # Ubah ke "yes" untuk ikut membundle libffmpeg.so (~41 MB)
 
 jobs:
   build-apk:

@@ -1,5 +1,6 @@
 use super::filters::{default_gop_for_profile, ColorRange, RateControlMode, VideoPass};
 use super::x265_params::{build_x265_params, X265TuneProfile};
+use super::video_advanced::VideoAdvancedConfig;
 
 const VALID_PRESETS: [&str; 10] = [
     "ultrafast",
@@ -31,6 +32,7 @@ pub struct H265Options<'a> {
     pub tune_profile: Option<&'a str>,
     pub custom_params: Option<&'a str>,
     pub tag_hvc1: bool,
+    pub advanced: Option<&'a VideoAdvancedConfig>,
 }
 
 pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
@@ -64,10 +66,15 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
     let (default_gop, default_keyint_min) =
         default_gop_for_profile(opts.tune_profile, opts.fps_hint);
 
-    let gop = opts.gop_size.filter(|&v| v > 0).unwrap_or(default_gop);
+    let gop = opts
+        .advanced
+        .and_then(|a| a.filter.gop_size.filter(|&v| v > 0))
+        .or_else(|| opts.gop_size.filter(|&v| v > 0))
+        .unwrap_or(default_gop);
     let keyint_min = opts
-        .keyint_min
-        .filter(|&v| v > 0)
+        .advanced
+        .and_then(|a| a.filter.keyint_min.filter(|&v| v > 0))
+        .or_else(|| opts.keyint_min.filter(|&v| v > 0))
         .unwrap_or(default_keyint_min)
         .clamp(1, gop);
 
@@ -90,13 +97,16 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
         gop.to_string(),
         "-keyint_min".to_string(),
         keyint_min.to_string(),
-        "-tag:v".to_string(),
     ];
-    if opts.tag_hvc1 {
+    let tag_hvc1 = opts
+        .advanced
+        .map(|a| a.resolve_hvc1_tag(opts.tag_hvc1))
+        .unwrap_or(opts.tag_hvc1);
+    if tag_hvc1 {
         args.push("-tag:v".to_string());
         args.push("hvc1".to_string());
     }
-  
+
     let is_cbr = opts.rate_control == RateControlMode::Cbr;
     match opts.rate_control {
         RateControlMode::Crf => {
@@ -145,15 +155,23 @@ pub fn build_h265_args(opts: &H265Options<'_>) -> Result<Vec<String>, String> {
     };
 
     let tune = X265TuneProfile::from_opt(opts.tune_profile);
-    if let Some(params) = build_x265_params(
-        opts.params_enabled,
-        tune,
-        opts.custom_params,
-        opts.color_bt709,
-        opts.color_range,
-        is_cbr,
-        pass_info,
-    ) {
+    let params = if let Some(adv) = opts.advanced {
+        let base_bt709 = if adv.filter.color_space.is_some() { false } else { opts.color_bt709 };
+        let base_range = if adv.filter.color_range.is_some() { ColorRange::Keep } else { opts.color_range };
+        let base = build_x265_params(opts.params_enabled, tune, opts.custom_params, base_bt709, base_range, false, None);
+        adv.merge_x265_params(base.as_deref(), is_cbr, pass_info)
+    } else {
+        build_x265_params(
+            opts.params_enabled,
+            tune,
+            opts.custom_params,
+            opts.color_bt709,
+            opts.color_range,
+            is_cbr,
+            pass_info,
+        )
+    };
+    if let Some(params) = params {
         args.push("-x265-params".to_string());
         args.push(params);
     }

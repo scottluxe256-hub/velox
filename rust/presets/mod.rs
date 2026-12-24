@@ -15,5 +15,7 @@ pub mod avif_params;
 pub mod jpg_params;
 pub mod png_params;
 pub mod webp_params;
-
-
+pub mod video_advanced;
+pub mod heic_params;
+pub mod heic_muxer;
+pub mod photo_advanced;
