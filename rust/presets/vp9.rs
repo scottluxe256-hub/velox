@@ -1,5 +1,4 @@
 use super::filters::{default_gop_for_profile, RateControlMode, VideoPass};
-use super::vp9_params::{build_vp9_params, Vp9TuneProfile};
 use super::video_advanced::VideoAdvancedConfig;
 use super::vp9_params::{build_vp9_pairs, build_vp9_params, Vp9TuneProfile};
 

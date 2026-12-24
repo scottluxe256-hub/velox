@@ -1,3 +1,4 @@
+
 name: Build Aeroshi APK
 
 on:
@@ -10,20 +11,28 @@ permissions:
   contents: read
 
 env:
-  NDK_VERSION: "30.0.16248370" # Android NDK r30 LTS
-  ANDROID_PLATFORM: "android-37.1" # Wajib 37.1 untuk Compose BOM 2026.11.01
+  NDK_VERSION: "30.0.16248370"
+  ANDROID_PLATFORM: "android-37.1"
   BUILD_TOOLS: "37.0.0"
   MIN_SDK_RUST: "29"
-  GRADLE_VERSION: "9.9.4" # Default resmi AGP 9.5 adalah 9.6.0 jika perlu fallback
-  DOWNLOAD_FFMPEG: "yes" # Ubah ke "yes" untuk ikut membundle libffmpeg.so (~41 MB)
+  GRADLE_VERSION: "9.9.4"
+  DOWNLOAD_FFMPEG: "yes"
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
 
     steps:
+      # ==========================================
+      # CHECKOUT
+      # ==========================================
+
       - name: Checkout Repository
         uses: actions/checkout@v6
+
+      # ==========================================
+      # JAVA
+      # ==========================================
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -31,7 +40,54 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Cache Android Platform, Build Tools & NDK
+      # ==========================================
+      # GRADLE WRAPPER CACHE
+      # ==========================================
+
+      - name: Cache Generated Gradle Wrapper
+        id: cache-wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            gradlew
+            gradlew.bat
+            gradle/wrapper/gradle-wrapper.jar
+            gradle/wrapper/gradle-wrapper.properties
+          key: gradle-wrapper-${{ runner.os }}-${{ env.GRADLE_VERSION }}
+
+      # ==========================================
+      # GRADLE SETUP
+      # ==========================================
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Generate Gradle Wrapper
+        shell: bash
+        run: |
+          if [ ! -x "./gradlew" ] || \
+             [ ! -f "gradle/wrapper/gradle-wrapper.jar" ] || \
+             [ ! -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+
+            echo "Generating Gradle Wrapper..."
+
+            gradle wrapper \
+              --gradle-version "$GRADLE_VERSION" \
+              --distribution-type bin
+
+          else
+            echo "Gradle Wrapper restored from cache."
+          fi
+
+          chmod +x gradlew
+
+      # ==========================================
+      # ANDROID SDK CACHE
+      # ==========================================
+
+      - name: Cache Android SDK
         id: cache-android-sdk
         uses: actions/cache@v4
         with:
@@ -41,35 +97,59 @@ jobs:
             /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
           key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}-${{ env.NDK_VERSION }}
 
-      - name: Install Android Platform, Build Tools & NDK
+      - name: Install Android SDK and NDK
+        shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" \
+              -name sdkmanager -type f | head -n 1)"
           fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "sdkmanager tidak ditemukan."
+            exit 1
+          fi
+
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-          if [ -d "${SDK_ROOT}/platforms/${ANDROID_PLATFORM}" ] && \
-             [ -d "${SDK_ROOT}/build-tools/${BUILD_TOOLS}" ] && \
-             [ -d "${SDK_ROOT}/ndk/${NDK_VERSION}" ]; then
-            echo "Android SDK/NDK sudah ada dari cache -> skip download."
+          if [ -d "$SDK_ROOT/platforms/$ANDROID_PLATFORM" ] && \
+             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ] && \
+             [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+
+            echo "Android SDK dan NDK ditemukan di cache."
+
           else
+
             yes | "$SDKMANAGER" --licenses > /dev/null || true
+
             "$SDKMANAGER" --install \
               "platform-tools" \
-              "platforms;${ANDROID_PLATFORM}" \
-              "build-tools;${BUILD_TOOLS}" \
-              "ndk;${NDK_VERSION}"
+              "platforms;$ANDROID_PLATFORM" \
+              "build-tools;$BUILD_TOOLS" \
+              "ndk;$NDK_VERSION"
+
           fi
+
+      # ==========================================
+      # RUST CACHE
+      # ==========================================
 
       - name: Cache Rust Build
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "rust -> target"
+
+      # ==========================================
+      # CARGO NDK
+      # ==========================================
 
       - name: Cache cargo-ndk
         id: cache-cargo-ndk
@@ -80,72 +160,122 @@ jobs:
 
       - name: Install cargo-ndk
         if: steps.cache-cargo-ndk.outputs.cache-hit != 'true'
+        shell: bash
         run: |
           mkdir -p ~/.cargo/bin /tmp/cargo-ndk-extract
-          if curl --http1.1 -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+
+          if curl --http1.1 -fsSL \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
             "https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz" \
-            -o /tmp/cargo-ndk.tgz && tar -xzf /tmp/cargo-ndk.tgz -C /tmp/cargo-ndk-extract; then
-            BIN="$(find /tmp/cargo-ndk-extract -maxdepth 3 -type f -name cargo-ndk | head -n 1)"
+            -o /tmp/cargo-ndk.tgz && \
+            tar -xzf /tmp/cargo-ndk.tgz -C /tmp/cargo-ndk-extract; then
+
+            BIN="$(find /tmp/cargo-ndk-extract \
+              -maxdepth 3 -type f -name cargo-ndk | head -n 1)"
+
             if [ -n "$BIN" ]; then
               install -m 755 "$BIN" ~/.cargo/bin/cargo-ndk
             fi
           fi
+
           rm -rf /tmp/cargo-ndk.tgz /tmp/cargo-ndk-extract
+
           if [ ! -x ~/.cargo/bin/cargo-ndk ]; then
-            echo "Download release gagal -> fallback cargo install"
+            echo "Fallback cargo install..."
             cargo install cargo-ndk --version 4.1.2 --locked
           fi
+
           cargo ndk --version
 
-      - name: Build Rust Core (libcore.so)
+      # ==========================================
+      # BUILD RUST CORE
+      # ==========================================
+
+      - name: Build Rust Core
         working-directory: rust
         env:
           ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
           ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
         run: |
           rustup target add aarch64-linux-android
-          cargo ndk -t arm64-v8a --platform "${MIN_SDK_RUST}" -o ../jniLibs build --release
 
-      - name: Cache libdav1d.so
+          cargo ndk \
+            -t arm64-v8a \
+            --platform "$MIN_SDK_RUST" \
+            -o ../jniLibs \
+            build --release
+
+      # ==========================================
+      # DAV1D CACHE
+      # ==========================================
+
+      - name: Cache libdav1d
         uses: actions/cache@v4
         with:
           path: jniLibs/arm64-v8a/libdav1d.so
           key: libdav1d-arm64-1.1.0
 
-      - name: Download Native Libraries (libffmpeg.so & libdav1d.so)
+      # ==========================================
+      # NATIVE LIBRARIES
+      # ==========================================
+
+      - name: Download Native Libraries
         env:
-          FFMPEG_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so"
-          DAV1D_URL: "https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so"
+          FFMPEG_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so
+          DAV1D_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so
+        shell: bash
         run: |
           mkdir -p jniLibs/arm64-v8a
-          if [ "$(echo "${DOWNLOAD_FFMPEG}" | tr '[:upper:]' '[:lower:]')" = "yes" ]; then
-            echo "DOWNLOAD_FFMPEG=yes -> Mengunduh libffmpeg.so (~41 MB)..."
-            curl -fL "$FFMPEG_URL" -o jniLibs/arm64-v8a/libffmpeg.so
+
+          if [ "$(echo "$DOWNLOAD_FFMPEG" | tr '[:upper:]' '[:lower:]')" = "yes" ]; then
+
+            echo "Downloading FFmpeg..."
+            curl -fL "$FFMPEG_URL" \
+              -o jniLibs/arm64-v8a/libffmpeg.so
+
             chmod 755 jniLibs/arm64-v8a/libffmpeg.so
+
           else
-            echo "DOWNLOAD_FFMPEG=${DOWNLOAD_FFMPEG} -> Skip libffmpeg.so (mode fokus frontend)."
+
             rm -f jniLibs/arm64-v8a/libffmpeg.so
+
           fi
+
           if [ ! -s jniLibs/arm64-v8a/libdav1d.so ]; then
-            curl -fL "$DAV1D_URL" -o jniLibs/arm64-v8a/libdav1d.so
+
+            echo "Downloading dav1d..."
+
+            curl -fL "$DAV1D_URL" \
+              -o jniLibs/arm64-v8a/libdav1d.so
+
             chmod 755 jniLibs/arm64-v8a/libdav1d.so
-          else
-            echo "libdav1d.so sudah ada dari cache -> skip download."
+
           fi
+
           ls -lh jniLibs/arm64-v8a/
           file jniLibs/arm64-v8a/*.so
+
+      # ==========================================
+      # RELEASE KEYSTORE
+      # ==========================================
 
       - name: Decode Release Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/aeroshi-release.jks"
-          test -s "$RUNNER_TEMP/aeroshi-release.jks" || { echo "Keystore kosong atau gagal di-decode!"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" \
+            | base64 -d > "$RUNNER_TEMP/aeroshi-release.jks"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
+          test -s "$RUNNER_TEMP/aeroshi-release.jks" || {
+            echo "Keystore kosong atau gagal di-decode!"
+            exit 1
+          }
+
+      # ==========================================
+      # BUILD SIGNED RELEASE APK
+      # ==========================================
 
       - name: Build Signed Release APK
         env:
@@ -153,11 +283,24 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --parallel --build-cache --configuration-cache
+        run: |
+          ./gradlew assembleRelease \
+            --parallel \
+            --build-cache \
+            --configuration-cache \
+            --stacktrace
+
+      # ==========================================
+      # CLEANUP
+      # ==========================================
 
       - name: Clean Up Keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/aeroshi-release.jks"
+
+      # ==========================================
+      # UPLOAD APK
+      # ==========================================
 
       - name: Upload Signed APK
         uses: actions/upload-artifact@v6
