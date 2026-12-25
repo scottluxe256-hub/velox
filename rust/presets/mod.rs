@@ -1,5 +1,6 @@
 pub mod filters;
 pub mod audio;
+pub mod audio_advanced;
 pub mod h264;
 pub mod h265;
 pub mod av1_svt;

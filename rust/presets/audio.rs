@@ -59,6 +59,7 @@ impl AudioCodec {
         matches!(self, Self::PcmS16Le | Self::PcmS24Le | Self::PcmF32Le)
     }
 
+    #[allow(dead_code)]
     pub fn is_lossless(self) -> bool {
         matches!(
             self,
@@ -304,7 +305,7 @@ pub fn build_audio_args(opts: &AudioOptions<'_>) -> Result<AudioPlan, String> {
             let vbr = parse_opus_vbr(opts.vbr_mode);
             args.extend([
                 "-application".to_string(),
-                profile.opus_application().to_string(),
+                "audio".to_string(),
                 "-b:a".to_string(),
                 format!("{br}k"),
                 "-vbr".to_string(),
@@ -329,26 +330,30 @@ pub fn build_audio_args(opts: &AudioOptions<'_>) -> Result<AudioPlan, String> {
     args.push("-ar".to_string());
     args.push(effective_sr.to_string());
 
-    // Urutan rantai filter: aformat(fltp) -> aresample(soxr) -> audio_params -> apad
+    // Universal 32-bit float (fltp) DSP chain untuk SEMUA codec (termasuk lossless):
+    // aformat(fltp) -> aresample(soxr / rate) -> preset / custom -> apad
     let mut af_chain: Vec<String> = Vec::new();
-    let preset_filters = if opts.params_enabled && !codec.is_lossless() {
-        build_audio_filters(true, profile, opts.custom_params)
-    } else {
-        Vec::new()
-    };
+    let preset_filter = build_audio_filters(
+        opts.params_enabled,
+        profile,
+        effective_sr,
+        opts.use_soxr,
+        opts.custom_params,
+    );
 
-    if !preset_filters.is_empty() {
+    if preset_filter.is_some() || opts.use_soxr {
         af_chain.push("aformat=sample_fmts=fltp".to_string());
     }
 
     if opts.use_soxr {
         af_chain.push(format!("aresample={effective_sr}:resampler=soxr:precision=28"));
-    } else if !preset_filters.is_empty() {
-        // Wajib pastikan sample rate 48kHz sebelum masuk filter EQ / slowed
+    } else if preset_filter.is_some() {
         af_chain.push(format!("aresample={effective_sr}"));
     }
 
-    af_chain.extend(preset_filters);
+    if let Some(pf) = preset_filter {
+        af_chain.push(pf);
+    }
 
     let mut need_shortest = false;
     if opts.pad_audio_to_video {
