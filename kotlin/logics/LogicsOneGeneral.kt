@@ -82,6 +82,7 @@ private data class VideoPresetSnapshot(
     val colorBt709: Boolean, val colorRange: String,
     val customParams: String?, val mp4MovflagsMode: String,
     val stripMetadata: Boolean, val title: String?,
+    val x264Mbtree: Boolean = true,
 )
 
 @Stable
@@ -116,6 +117,7 @@ class OneGeneralState(
     var mp4MovflagsMode by mutableStateOf("faststart"); private set // TODO wiring saat PresetConfig diperbarui
     var stripMetadata by mutableStateOf(true); private set
     var title by mutableStateOf<String?>(null); private set
+    var x264Mbtree by mutableStateOf(true); private set
 
     // Status Git-snapshot preset Video
     var activeConfigName by mutableStateOf("Signature"); private set
@@ -177,6 +179,7 @@ class OneGeneralState(
         targetFps, encoderPreset, pixFmt, gopSize, keyintMin, useMinterpolate, fixCfrSetpts,
         colorBt709, colorRange, customParams?.trim()?.takeIf { it.isNotEmpty() },
         mp4MovflagsMode, stripMetadata, title?.trim()?.takeIf { it.isNotEmpty() },
+        x264Mbtree,
     )
 
     private fun syncDirtyState() {
@@ -249,6 +252,11 @@ class OneGeneralState(
     fun onSelectMp4MovflagsMode(mode: String) { if (mode !in MP4_MOVFLAGS_MODES) return; mp4MovflagsMode = mode; syncDirtyState(); tick() }
     fun onStripMetadataToggle(enabled: Boolean) { stripMetadata = enabled; syncDirtyState(); tick() }
     fun onTitleChange(newTitle: String?) { title = newTitle; syncDirtyState() }
+    fun onX264MbtreeToggle(enabled: Boolean) {
+        x264Mbtree = enabled
+        syncDirtyState()
+        tick()
+    }
     fun onSwitchContainerTo(ext: String) = onSelectOutputExt(ext)
     fun onSwitchContainerToMkv() = onSwitchContainerTo("mkv")
 
@@ -268,6 +276,7 @@ class OneGeneralState(
         useMinterpolate = base.useMinterpolate; fixCfrSetpts = base.fixCfrSetpts
         colorBt709 = base.colorBt709; colorRange = base.colorRange; customParams = base.customParams
         mp4MovflagsMode = base.mp4MovflagsMode; stripMetadata = base.stripMetadata; title = base.title
+        x264Mbtree = base.x264Mbtree
         tuneProfile = srcId ?: "signature"; activeConfigName = sourcePresetName ?: "Signature"
         tick()
     }
@@ -293,6 +302,7 @@ class OneGeneralState(
         useMinterpolate = false; fixCfrSetpts = false; colorBt709 = true; colorRange = preset.colorRange
         customParams = null; customWidth = null; customHeight = null; precisionPass = false
         mp4MovflagsMode = "faststart"; stripMetadata = true; title = null
+        x264Mbtree = true
         importedParamsEnabled = null
         enforceHwLimits()
         baselineSnapshot = currentSnapshot()
@@ -333,13 +343,29 @@ class OneGeneralState(
         precisionPass = config.twoPass && videoCodec.supportsTwoPassVbr && rateControl == VideoRateControlMode.VBR
         stripMetadata = config.stripMetadata; title = config.title?.trim()?.takeIf { it.isNotEmpty() }
         (snapshotOutputExt ?: config.outputExt)?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it in MODERN_VIDEO_CONTAINERS }?.let { outputExt = it }
-        snapshotMp4Movflags?.takeIf { it in MP4_MOVFLAGS_MODES }?.let { mp4MovflagsMode = it }
+        (snapshotMp4Movflags ?: config.mp4MovflagsMode)
+            .takeIf { it in MP4_MOVFLAGS_MODES }
+            ?.let { mp4MovflagsMode = it }
+        x264Mbtree = config.x264Mbtree
         importedParamsEnabled = config.paramsEnabled
         audio.applyFullSnapshot(
             audioMode = config.audioMode, rawCodec = config.audioCodec, rawBitrateKbps = config.audioBitrateKbps,
             rawVbrMode = config.audioVbrMode, rawSampleRate = config.sampleRate ?: 0, rawUseSoxr = config.useSoxr,
             rawEnableEq = config.enableEq, rawAudioTuneProfile = config.audioTuneProfile ?: "custom",
             rawAudioCustomParams = config.audioCustomParams, rawPadAudioToVideo = config.padAudioToVideo,
+            rawChannels = config.audioChannels,
+            rawSoxrPrecision = config.soxrPrecision,
+            rawSoxrDither = config.soxrDither,
+            rawSoxrPhase = config.soxrPhase,
+            rawSoxrCutoff = config.soxrCutoff,
+            rawSoxrCheby = config.soxrCheby,
+            rawOutputSampleFmt = config.audioOutputSampleFmt ?: "fltp",
+            rawFdkAfterburner = config.fdkAfterburner,
+            rawOpusApplication = config.opusApplication,
+            rawOpusCompressionLevel = config.opusCompressionLevel,
+            rawOpusFrameDurationMs = config.opusFrameDurationMs,
+            rawFlacCompressionLevel = config.flacCompressionLevel,
+            rawDspConfig = config.audioDsp,
         )
 
         val src = (snapshotSourcePreset ?: config.sourcePreset)?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
@@ -440,6 +466,11 @@ class OneGeneralState(
     fun buildPresetConfig(): PresetConfig {
         val videoDuration = oneTopState.pickedVideo?.probe?.durationMs ?: 0L
         val safeGop = if (videoCodec.isCopy) null else gopSize
+        val effectiveAudioChannels =
+            if (audio.selectedCodec.isCopyOrMute || audio.isHeV2ChannelsLocked) null else audio.channels
+        val effectiveSampleFmt = if (audio.canEditAudioEngine) audio.outputSampleFmt else null
+        val effectiveAudioDsp =
+            if (audio.canEditAudioDsp && hasNonDefaultDsp(audio.dspConfig)) audio.dspConfig else null
         return PresetConfig(
             name = activeConfigName, jobMode = "video", videoCodec = videoCodec.id, rateControl = rateControl.id,
             crf = crf.coerceIn(videoCodec.crfMin, videoCodec.crfMax),
@@ -465,6 +496,21 @@ class OneGeneralState(
             stripMetadata = stripMetadata, title = title?.trim()?.takeIf { it.isNotEmpty() },
             outputExt = outputExt,
             sourcePreset = sourcePresetId?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() },
+            mp4MovflagsMode = mp4MovflagsMode,
+            x264Mbtree = x264Mbtree,
+            audioChannels = effectiveAudioChannels,
+            soxrPrecision = audio.soxrPrecision,
+            soxrDither = audio.soxrDither,
+            soxrPhase = audio.soxrPhase,
+            soxrCutoff = audio.soxrCutoff,
+            soxrCheby = audio.soxrCheby,
+            audioOutputSampleFmt = effectiveSampleFmt,
+            fdkAfterburner = audio.fdkAfterburner,
+            opusApplication = audio.opusApplication,
+            opusCompressionLevel = audio.opusCompressionLevel,
+            opusFrameDurationMs = audio.opusFrameDurationMs,
+            flacCompressionLevel = audio.flacCompressionLevel,
+            audioDsp = effectiveAudioDsp,
         )
     }
 

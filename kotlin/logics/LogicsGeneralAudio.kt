@@ -208,8 +208,7 @@ class AudioTrackState(
 
     /** Path lokal hanya untuk runtime FFmpeg — jangan pernah disertakan saat export JSON. */
     fun resolvedAudioSourcePath(): String? = if (replaceEnabled && !isMute) pickedAudio?.localPath else null
-    // TODO: kirim 0/null saat audio_advanced.rs sudah mendukung mode Original sample rate
-    fun resolvedSampleRateForConfig(): Int = if (selectedCodec.isCopyOrMute) 48000 else (sampleRate ?: 48000)
+    fun resolvedSampleRateForConfig(): Int? = if (selectedCodec.isCopyOrMute) 48000 else sampleRate
     fun resolvedEnableEq(): Boolean = canEditAudioDsp && enableEq
     fun resolvedPadAudioToVideo(videoDurationMs: Long): Boolean =
         padAudioToVideo && resolvedAudioMode == "replace" && selectedCodec != AudioCodecOption.COPY && videoDurationMs > 0L
@@ -344,6 +343,19 @@ class AudioTrackState(
         rawSampleRate: Int, rawUseSoxr: Boolean, rawEnableEq: Boolean,
         rawAudioTuneProfile: String, rawAudioCustomParams: String?, rawPadAudioToVideo: Boolean,
         rawAudioSourcePreset: String? = null,
+        rawChannels: Int? = null,
+        rawSoxrPrecision: Int = 28,
+        rawSoxrDither: String = "default",
+        rawSoxrPhase: Int = 50,
+        rawSoxrCutoff: Float = 0.95f,
+        rawSoxrCheby: Boolean = false,
+        rawOutputSampleFmt: String = "fltp",
+        rawFdkAfterburner: Boolean = true,
+        rawOpusApplication: String = "audio",
+        rawOpusCompressionLevel: Int = 10,
+        rawOpusFrameDurationMs: Float = 20f,
+        rawFlacCompressionLevel: Int = 5,
+        rawDspConfig: AudioDspConfig? = null,
     ) {
         val normMode = audioMode.trim().lowercase(Locale.ROOT)
         when (normMode) {
@@ -372,6 +384,19 @@ class AudioTrackState(
         audioTuneProfile = normProfile
         audioSourcePreset = rawAudioSourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
             ?: normProfile.takeIf { it != "custom" }
+        channels = rawChannels
+        soxrPrecision = rawSoxrPrecision
+        soxrDither = rawSoxrDither
+        soxrPhase = rawSoxrPhase.coerceIn(0, 100)
+        soxrCutoff = rawSoxrCutoff.coerceIn(0.80f, 0.99f)
+        soxrCheby = rawSoxrCheby
+        outputSampleFmt = rawOutputSampleFmt
+        fdkAfterburner = rawFdkAfterburner
+        opusApplication = rawOpusApplication
+        opusCompressionLevel = rawOpusCompressionLevel.coerceIn(0, 10)
+        opusFrameDurationMs = rawOpusFrameDurationMs
+        flacCompressionLevel = rawFlacCompressionLevel.coerceIn(0, 12)
+        if (rawDspConfig != null) dspConfig = rawDspConfig
         baselineSnapshot = if (normProfile != "custom") currentSnapshot() else null
     }
 

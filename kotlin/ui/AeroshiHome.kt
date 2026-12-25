@@ -182,7 +182,8 @@ fun AeroshiHomeScreen(
 
             when (activeTab) {
                 VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(state = generalState, horizontalPad = horizontalPad)
-                VideoConfigTab.ADVANCED, VideoConfigTab.OUTPUT -> Box(
+                VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(state = generalState, horizontalPad = horizontalPad)
+                VideoConfigTab.OUTPUT -> Box(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad).height(120.dp)
                         .clip(RoundedCornerShape(16.dp)).background(AeroshiColors.Surface)
                         .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
