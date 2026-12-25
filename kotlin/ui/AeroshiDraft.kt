@@ -57,6 +57,7 @@ private val DraftSavedAccent = Color(0xFF2ED8A3)
 
 @Composable
 fun AeroshiDraftScreen(
+    isCompressing: Boolean = false,
     state: DraftTabState,
     horizontalPad: Dp,
     modifier: Modifier = Modifier,
@@ -128,8 +129,7 @@ fun AeroshiDraftScreen(
         AeroshiVideoPreviewDialog(
             result = remember(draft.id) { draft.toPreviewResult(context) },
             isFromDraft = true,
-            isFromDraft = true,
-            enableAudioBooster = !oneTopState.isCompressing,
+            enableAudioBooster = remember(draft.id) { !isCompressing },
             onShareDraft = { state.onShareClick(draft) },
             onClose = state::dismissVideoPreview,
         )

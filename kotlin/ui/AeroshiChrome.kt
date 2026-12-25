@@ -117,7 +117,12 @@ fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {})
                         )
                     }
                     selectedNavTab == AeroshiNavTab.DRAFT -> {
-                        AeroshiDraftScreen(state = draftState, horizontalPad = horizontalPad, modifier = Modifier.fillMaxSize())
+                         AeroshiDraftScreen(
+                            state = draftState,
+                            horizontalPad = horizontalPad,
+                            isCompressing = oneTopState.isCompressing,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                     else -> {
                         val labelRes = if (selectedNavTab != AeroshiNavTab.HOME) selectedNavTab.labelRes else selectedMode.labelRes
