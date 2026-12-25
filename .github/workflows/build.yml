@@ -208,7 +208,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew assembleDebug \
+          ./gradlew assembleRelease \
             --parallel \
             --build-cache \
             --configuration-cache \
@@ -230,5 +230,5 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: aeroshi-arm64-release
-          path: build/outputs/apk/debug/*.apk
+          path: build/outputs/apk/release/*.apk
           if-no-files-found: error
