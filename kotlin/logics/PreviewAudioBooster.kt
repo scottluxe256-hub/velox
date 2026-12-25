@@ -13,9 +13,10 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * Audio booster ringan khusus untuk sesi ExoPlayer di halaman preview (+8 dB target).
+ * Audio booster ringan & natural (+8 dB flat, tanpa MBC) khusus sesi ExoPlayer di preview.
  * - Tidak memakai ForegroundService / session global 0 / silent loop.
- * - Aktif otomatis hanya saat output menggunakan speaker HP (mati & lepas saat TWS/headset terhubung).
+ * - Saat speaker HP aktif: mengarahkan rute ke speaker mode game/movie + boost +8 dB bersih.
+ * - Saat TWS/headset/eksternal aktif: rute kembali normal & seluruh efek langsung OFF + release.
  */
 class PreviewAudioBooster(context: Context) {
 
@@ -30,6 +31,7 @@ class PreviewAudioBooster(context: Context) {
     private var attachedSessionId: Int = 0
     private var isActive: Boolean = false
     private var callbackRegistered: Boolean = false
+    private var onSpeakerRouteChanged: ((Boolean) -> Unit)? = null
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -41,13 +43,15 @@ class PreviewAudioBooster(context: Context) {
         }
     }
 
-    fun attach(sessionId: Int) {
+    fun attach(sessionId: Int, onSpeakerRouteChanged: ((Boolean) -> Unit)? = null) {
+        this.onSpeakerRouteChanged = onSpeakerRouteChanged
         if (sessionId <= 0) return
         if (isActive && attachedSessionId == sessionId && callbackRegistered) {
             applyOutputRouteState()
             return
         }
-        release()
+        releaseEffects()
+        unregisterDeviceCallback()
         attachedSessionId = sessionId
         isActive = true
         registerDeviceCallback()
@@ -57,121 +61,54 @@ class PreviewAudioBooster(context: Context) {
     fun release() {
         isActive = false
         attachedSessionId = 0
+        onSpeakerRouteChanged = null
         unregisterDeviceCallback()
         releaseEffects()
     }
 
     private fun applyOutputRouteState() {
         if (!isActive || attachedSessionId <= 0) return
-        if (isBuiltInSpeakerOutput()) {
+        val useSpeaker = isBuiltInSpeaker(audioManager)
+        onSpeakerRouteChanged?.invoke(useSpeaker)
+        if (useSpeaker) {
             if (!hasAnyEffect()) {
                 initEffects(attachedSessionId)
             } else {
                 setEffectsEnabled(true)
             }
         } else {
-            // TWS / Bluetooth / kabel / USB / HDMI aktif -> matikan dan lepas DSP supaya aman & hemat RAM
+            // TWS / Bluetooth / kabel / USB / HDMI aktif -> matikan dan lepas DSP agar aman & hemat RAM
             releaseEffects()
         }
-    }
-
-    private fun isBuiltInSpeakerOutput(): Boolean {
-        val manager = audioManager ?: return false
-        val outputs = try {
-            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        } catch (_: Throwable) {
-            return false
-        }
-        if (outputs.isEmpty()) return true
-        return outputs.none { isExternalOutputType(it.type) }
-    }
-
-    private fun isExternalOutputType(type: Int): Boolean {
-        if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-            type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-            type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-            type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
-            type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
-            type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
-            type == AudioDeviceInfo.TYPE_AUX_LINE ||
-            type == AudioDeviceInfo.TYPE_HDMI ||
-            type == AudioDeviceInfo.TYPE_HDMI_ARC
-        ) {
-            return true
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            type == AudioDeviceInfo.TYPE_USB_HEADSET
-        ) {
-            return true
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            type == AudioDeviceInfo.TYPE_HEARING_AID
-        ) {
-            return true
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            (type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
-                type == AudioDeviceInfo.TYPE_HDMI_EARC)
-        ) {
-            return true
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            type == AudioDeviceInfo.TYPE_BLE_BROADCAST
-        ) {
-            return true
-        }
-        return false
     }
 
     private fun initEffects(sessionId: Int) {
         releaseEffects()
 
-        // 1. Mesin utama (Android 9+): DynamicsProcessing (+8 dB input gain + MBC lembut + limiter -0.3 dBFS)
+        // 1. Mesin utama (Android 9+): Pure flat +8 dB gain (tanpa MBC/EQ biar karakter suara 100% original)
+        //    + limiter pengaman anti-pecah dengan release 150 ms supaya nggak kerasa drop-drop.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             var createdDp: DynamicsProcessing? = null
             try {
                 val config = DynamicsProcessing.Config.Builder(
-                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,
                     1,
-                    false, 0,
-                    true, 3,
-                    false, 0,
-                    true,
+                    false, 0, // Pre-EQ off
+                    false, 0, // MBC off -> hilangkan efek drop-drop/pumping
+                    false, 0, // Post-EQ off
+                    true,     // Limiter pengaman on
                 ).build()
 
                 val dp = DynamicsProcessing(0, sessionId, config)
                 createdDp = dp
                 dp.setInputGainAllChannelsTo(TARGET_GAIN_DB)
 
-                val cutoffs = floatArrayOf(250f, 3500f, 20000f)
-                val attacks = floatArrayOf(5.0f, 3.0f, 3.0f)
-                val releases = floatArrayOf(80.0f, 70.0f, 60.0f)
-                val thresholds = floatArrayOf(-14.0f, -16.0f, -14.0f)
-                val ratios = floatArrayOf(2.0f, 2.2f, 2.0f)
-                val postGains = floatArrayOf(2.0f, 2.8f, 2.0f)
-
-                for (band in 0 until 3) {
-                    val mbcBand = config.getMbcBandByChannelIndex(0, band)
-                    mbcBand.setEnabled(true)
-                    mbcBand.setCutoffFrequency(cutoffs[band])
-                    mbcBand.setAttackTime(attacks[band])
-                    mbcBand.setReleaseTime(releases[band])
-                    mbcBand.setThreshold(thresholds[band])
-                    mbcBand.setRatio(ratios[band])
-                    mbcBand.setKneeWidth(6.0f)
-                    mbcBand.setPostGain(postGains[band])
-                    dp.setMbcBandAllChannelsTo(band, mbcBand)
-                }
-
                 val limiter = config.getLimiterByChannelIndex(0)
                 limiter.setEnabled(true)
                 limiter.setAttackTime(1.0f)
-                limiter.setReleaseTime(40.0f)
-                limiter.setRatio(12.0f)
-                limiter.setThreshold(-0.3f)
+                limiter.setReleaseTime(LIMITER_RELEASE_MS)
+                limiter.setRatio(10.0f)
+                limiter.setThreshold(LIMITER_THRESHOLD_DB)
                 limiter.setPostGain(0.0f)
                 dp.setLimiterAllChannelsTo(limiter)
 
@@ -200,13 +137,13 @@ class PreviewAudioBooster(context: Context) {
             safeReleaseEffect(createdEnhancer)
         }
 
-        // 3. Fallback terakhir jika LoudnessEnhancer tidak tersedia: Equalizer moderat (maks +8 dB)
+        // 3. Fallback terakhir jika LoudnessEnhancer tidak tersedia: Equalizer flat (maks +8 dB)
         var createdEq: Equalizer? = null
         try {
             val eq = Equalizer(0, sessionId)
             createdEq = eq
             val range = eq.bandLevelRange
-            if (range != null && range.size >= 2 && range[1] > 0) {
+            if (range.size >= 2 && range[1] > 0) {
                 val boost = (range[1] * 0.50f).toInt().coerceIn(0, TARGET_GAIN_MB).toShort()
                 val bands = eq.numberOfBands
                 for (i in 0 until bands) {
@@ -269,8 +206,66 @@ class PreviewAudioBooster(context: Context) {
         callbackRegistered = false
     }
 
-    private companion object {
-        const val TARGET_GAIN_DB = 8.0f
-        const val TARGET_GAIN_MB = 800
+    companion object {
+        private const val TARGET_GAIN_DB = 8.0f
+        private const val TARGET_GAIN_MB = 800
+        private const val LIMITER_THRESHOLD_DB = -0.2f
+        private const val LIMITER_RELEASE_MS = 150.0f
+
+        fun isBuiltInSpeaker(context: Context): Boolean {
+            val manager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            return isBuiltInSpeaker(manager)
+        }
+
+        private fun isBuiltInSpeaker(manager: AudioManager?): Boolean {
+            if (manager == null) return false
+            val outputs = try {
+                manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            } catch (_: Throwable) {
+                return false
+            }
+            if (outputs.isEmpty()) return true
+            return outputs.none { isExternalOutputType(it.type) }
+        }
+
+        private fun isExternalOutputType(type: Int): Boolean {
+            if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+                type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+                type == AudioDeviceInfo.TYPE_AUX_LINE ||
+                type == AudioDeviceInfo.TYPE_HDMI ||
+                type == AudioDeviceInfo.TYPE_HDMI_ARC
+            ) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                type == AudioDeviceInfo.TYPE_USB_HEADSET
+            ) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                type == AudioDeviceInfo.TYPE_HEARING_AID
+            ) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                (type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    type == AudioDeviceInfo.TYPE_HDMI_EARC)
+            ) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                type == AudioDeviceInfo.TYPE_BLE_BROADCAST
+            ) {
+                return true
+            }
+            return false
+        }
     }
 }

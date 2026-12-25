@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -190,17 +192,30 @@ class VideoPreviewState(
     }
 }
 
+private fun buildPreviewAudioAttributes(useSpeakerProfile: Boolean): AudioAttributes =
+    AudioAttributes.Builder()
+        .setUsage(if (useSpeakerProfile) C.USAGE_GAME else C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+
 @OptIn(UnstableApi::class)
-private fun buildPreviewPlayer(context: Context, file: File): ExoPlayer {
+private fun buildPreviewPlayer(
+    context: Context,
+    file: File,
+    useSpeakerProfile: Boolean,
+): ExoPlayer {
     val renderersFactory = DefaultRenderersFactory(context)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
-    return ExoPlayer.Builder(context, renderersFactory).build().apply {
-        setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-        repeatMode = Player.REPEAT_MODE_ONE
-        playWhenReady = true
-        prepare()
-    }
+    return ExoPlayer.Builder(context, renderersFactory)
+        .setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
+        .build()
+        .apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = true
+            prepare()
+        }
 }
 
 @Composable
@@ -217,7 +232,12 @@ fun rememberVideoPreviewState(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val player = remember(result.tempFile.absolutePath) { buildPreviewPlayer(context, result.tempFile) }
+    val initialSpeakerRoute = remember(result.tempFile.absolutePath, enableAudioBooster) {
+        enableAudioBooster && PreviewAudioBooster.isBuiltInSpeaker(context)
+    }
+    val player = remember(result.tempFile.absolutePath) {
+        buildPreviewPlayer(context, result.tempFile, initialSpeakerRoute)
+    }
     val booster = remember(result.tempFile.absolutePath, enableAudioBooster) {
         if (enableAudioBooster) PreviewAudioBooster(context) else null
     }
@@ -239,18 +259,28 @@ fun rememberVideoPreviewState(
 
     DisposableEffect(player, lifecycleOwner, booster) {
         var isLifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        var currentSpeakerRoute = initialSpeakerRoute
+
+        val syncAudioRoute: (Boolean) -> Unit = { useSpeakerProfile ->
+            if (enableAudioBooster && !state.isClosingNow && useSpeakerProfile != currentSpeakerRoute) {
+                currentSpeakerRoute = useSpeakerProfile
+                try {
+                    player.setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
+                } catch (_: Throwable) { }
+            }
+        }
 
         val listener = object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
-                    booster?.attach(audioSessionId)
+                    booster?.attach(audioSessionId, syncAudioRoute)
                 }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 state.isPlaying = playing
                 if (playing && isLifecycleActive && !state.isClosingNow) {
-                    booster?.attach(player.audioSessionId)
+                    booster?.attach(player.audioSessionId, syncAudioRoute)
                 } else if (!playing) {
                     booster?.release()
                 }
@@ -278,7 +308,7 @@ fun rememberVideoPreviewState(
                 Lifecycle.Event.ON_RESUME -> {
                     isLifecycleActive = true
                     if (!state.isClosingNow && player.isPlaying) {
-                        booster?.attach(player.audioSessionId)
+                        booster?.attach(player.audioSessionId, syncAudioRoute)
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
@@ -293,7 +323,7 @@ fun rememberVideoPreviewState(
         player.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(observer)
         if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
-            booster?.attach(player.audioSessionId)
+            booster?.attach(player.audioSessionId, syncAudioRoute)
         }
 
         onDispose {
