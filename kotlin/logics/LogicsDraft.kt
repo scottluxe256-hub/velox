@@ -122,8 +122,8 @@ object AeroshiDraftStore {
         for (item in existing) {
             val file = resolveFile(context, item)
             if (item.expiresAtMs <= now || !file.isFile) {
-                runCatching { if (file.exists()) file.delete() }
-                item.thumbFileName?.let { tn -> runCatching { File(thumbsDir(context), tn).delete() } }
+                try { if (file.exists()) file.delete() } catch (_: Throwable) { }
+                item.thumbFileName?.let { tn -> try { File(thumbsDir(context), tn).delete() } catch (_: Throwable) { } }
                 dirty = true
             } else {
                 kept.add(item)
@@ -172,8 +172,8 @@ object AeroshiDraftStore {
         val current = readIndexLocked(context).toMutableList()
         val target = current.firstOrNull { it.id == id }
         if (target != null) {
-            runCatching { resolveFile(context, target).delete() }
-            target.thumbFileName?.let { tn -> runCatching { File(thumbsDir(context), tn).delete() } }
+            try { resolveFile(context, target).delete() } catch (_: Throwable) { }
+            target.thumbFileName?.let { tn -> try { File(thumbsDir(context), tn).delete() } catch (_: Throwable) { } }
             current.removeAll { it.id == id }
             writeIndexLocked(context, current)
         }
@@ -242,7 +242,7 @@ object AeroshiDraftStore {
                 try {
                     retriever.setDataSource(file.absolutePath)
                     retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: retriever.getFrameAtTime(-1L)
-                } catch (_: Throwable) { null } finally { runCatching { retriever.release() } }
+                } catch (_: Throwable) { null } finally { try { retriever.release() } catch (_: Throwable) { } }
             }
             DraftMediaType.PHOTO -> decodeSampledBitmap(file, THUMB_MAX_PX)
             DraftMediaType.AUDIO -> {
@@ -250,7 +250,7 @@ object AeroshiDraftStore {
                 val artBytes = try {
                     retriever.setDataSource(file.absolutePath)
                     retriever.embeddedPicture
-                } catch (_: Throwable) { null } finally { runCatching { retriever.release() } }
+                } catch (_: Throwable) { null } finally { try { retriever.release() } catch (_: Throwable) { } }
                 artBytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
             }
         } ?: return null
@@ -267,7 +267,7 @@ object AeroshiDraftStore {
             if (scaled !== raw) scaled.recycle()
             thumbName
         } catch (_: Throwable) {
-            runCatching { thumbFile.delete() }
+            try { thumbFile.delete() } catch (_: Throwable) { }
             null
         } finally {
             raw.recycle()
@@ -286,7 +286,7 @@ object AeroshiDraftStore {
     }.getOrDefault(emptyList())
 
     private fun writeIndexLocked(context: Context, items: List<DraftItem>) {
-        runCatching {
+        try {
             val arr = JSONArray()
             items.forEach { arr.put(it.toJson()) }
             val target = indexFile(context)
@@ -296,7 +296,7 @@ object AeroshiDraftStore {
                 target.writeText(arr.toString())
                 tmp.delete()
             }
-        }
+        } catch (_: Throwable) { }
     }
 }
 

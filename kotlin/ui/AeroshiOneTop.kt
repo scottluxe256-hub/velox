@@ -73,7 +73,7 @@ private val DOT_ACTIVE_COLOR = Color(0xFF646B8E)
 
 private fun resolveActiveCodecSpec(state: OneTopState, explicit: VideoCodecSpec?): VideoCodecSpec? {
     if (explicit != null) return explicit
-    val fromSub = when (state.liveCompressSublabel?.substringBefore(" · ")?.trim()) {
+    val fromSub = when (state.liveCompressSublabel.substringBefore(" · ").trim()) {
         "Copy" -> VideoCodecSpec.COPY; "H.265 HW" -> VideoCodecSpec.H265_HW; "H.264 HW" -> VideoCodecSpec.H264_HW
         "AV1 HW" -> VideoCodecSpec.AV1_HW; "VP9 HW" -> VideoCodecSpec.VP9_HW; "H.265" -> VideoCodecSpec.H265
         "H.264" -> VideoCodecSpec.H264; "AV1" -> VideoCodecSpec.AV1; "VP9" -> VideoCodecSpec.VP9; else -> null

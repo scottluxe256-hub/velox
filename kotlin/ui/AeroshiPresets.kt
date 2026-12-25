@@ -229,7 +229,7 @@ object AeroshiMediaHelper {
                     if (fmt.containsKey(MediaFormat.KEY_DURATION)) durationMs = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
                 }
             }
-        } catch (_: Throwable) { } finally { runCatching { extractor.release() } }
+        } catch (_: Throwable) { } finally { try { extractor.release() } catch (_: Throwable) { } }
         return AudioTrackDetails(audioCodec, sampleRate, channels, durationMs, hasVideo)
     }
 
@@ -242,7 +242,7 @@ object AeroshiMediaHelper {
             val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             AudioRetrieverInfo(hasAudio, durationMs)
-        } catch (_: Throwable) { AudioRetrieverInfo() } finally { runCatching { retriever.release() } }
+        } catch (_: Throwable) { AudioRetrieverInfo() } finally { try { retriever.release() } catch (_: Throwable) { } }
     }
 
     private fun mimeToAudioCodecName(mime: String): String = when {
@@ -315,7 +315,7 @@ object AeroshiMediaHelper {
     private var startupCacheCleaned = false
 
     private fun deleteDirContents(dir: File) {
-        if (dir.isDirectory) dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        if (dir.isDirectory) dir.listFiles()?.forEach { try { it.deleteRecursively() } catch (_: Throwable) { } }
     }
 
     fun clearInputVideoCache(context: Context) {
@@ -349,7 +349,7 @@ object AeroshiMediaHelper {
         context: Context, preset: PresetConfig,
         outputExt: String? = null, sourcePreset: String? = null,
     ) {
-        runCatching {
+        try {
             val file = File(context.filesDir, USER_PRESETS_FILE)
             val root = if (file.isFile) runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() } else JSONObject()
             val cleanExt = outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
@@ -359,7 +359,7 @@ object AeroshiMediaHelper {
             val json = preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null).toExportJson()
             root.put("last_video_preset", json)
             file.writeText(root.toString())
-        }
+        } catch (_: Throwable) { }
     }
 
     fun loadLastVideoPreset(context: Context): PresetConfig? = runCatching {
@@ -425,7 +425,7 @@ object AeroshiMediaHelper {
                 val scale = 96f / maxOf(raw.width, raw.height).coerceAtLeast(1)
                 thumb = if (scale < 1f) Bitmap.createScaledBitmap(raw, (raw.width * scale).roundToInt().coerceAtLeast(1), (raw.height * scale).roundToInt().coerceAtLeast(1), true) else raw
             }
-        } catch (_: Throwable) { } finally { runCatching { retriever.release() } }
+        } catch (_: Throwable) { } finally { try { retriever.release() } catch (_: Throwable) { } }
 
         val info = readTrackHintsViaExtractor(path)
         if (fps <= 0.0 && info.fps > 0.0) fps = info.fps
@@ -459,7 +459,7 @@ object AeroshiMediaHelper {
                     audioCodec = mimeToAudioCodecName(mime)
                 }
             }
-        } catch (_: Throwable) { } finally { runCatching { extractor.release() } }
+        } catch (_: Throwable) { } finally { try { extractor.release() } catch (_: Throwable) { } }
         return TrackHints(width, height, fps, videoCodec, audioCodec)
     }
 
@@ -471,7 +471,7 @@ object AeroshiMediaHelper {
 
     private fun queryDisplayNameAndSize(context: Context, uri: Uri): Pair<String, Long> {
         var name = "video.mp4"; var size = 0L
-        runCatching {
+        try {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -480,7 +480,7 @@ object AeroshiMediaHelper {
                     if (sizeIdx >= 0 && !c.isNull(sizeIdx)) size = c.getLong(sizeIdx)
                 }
             }
-        }
+        } catch (_: Throwable) { }
         return name to size
     }
 }

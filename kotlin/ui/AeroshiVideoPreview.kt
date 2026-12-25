@@ -55,7 +55,6 @@ import com.scott.aeroshi.logics.rememberVideoPreviewState
 
 private val PreviewBg = Color(0xFF050608)
 private val PreviewBarBg = Color(0xFF0B0D12)
-private val PreviewAccent = Color(0xFF2ED8A3)
 
 @Composable
 fun AeroshiVideoPreviewDialog(
@@ -64,6 +63,7 @@ fun AeroshiVideoPreviewDialog(
     onClearInput: () -> Unit = {},
     onDraftSaved: () -> Unit = {},
     onShareDraft: () -> Unit = {},
+    enableAudioBooster: Boolean = true,
     onClose: () -> Unit,
 ) {
     val state = rememberVideoPreviewState(
@@ -72,6 +72,7 @@ fun AeroshiVideoPreviewDialog(
         onClearInput = onClearInput,
         onDraftSaved = onDraftSaved,
         onShareDraft = onShareDraft,
+        enableAudioBooster = enableAudioBooster,
         onClose = onClose,
     )
     Dialog(
@@ -244,12 +245,12 @@ private fun AudioPreviewStage(fileName: String, codecLabel: String, isPlaying: B
     )
     val emblemScale = if (isPlaying) animScale else 1f
     val borderColor by animateColorAsState(
-        if (isPlaying) PreviewAccent.copy(alpha = 0.48f) else AeroshiColors.SlateBorderStrong,
+        if (isPlaying) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder,
         tween(200),
         label = "audioBorderColor",
     )
     val iconTint by animateColorAsState(
-        if (isPlaying) PreviewAccent else AeroshiColors.TextActiveTab,
+        if (isPlaying) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted,
         tween(200),
         label = "audioIconTint",
     )
@@ -268,7 +269,7 @@ private fun AudioPreviewStage(fileName: String, codecLabel: String, isPlaying: B
                     modifier = Modifier
                         .size(168.dp)
                         .graphicsLayer { scaleX = emblemScale; scaleY = emblemScale }
-                        .background(Brush.radialGradient(listOf(PreviewAccent.copy(alpha = 0.14f), Color.Transparent)), CircleShape),
+                        .background(Brush.radialGradient(listOf(AeroshiColors.TextActiveTab.copy(alpha = 0.10f), Color.Transparent)), CircleShape),
                 )
             }
             Box(
@@ -327,8 +328,8 @@ private fun PreviewScrubberBar(progress: Float, onSeekChange: (Float) -> Unit, o
             val activeW = size.width * clamped
             val thumbR = 6.dp.toPx()
             drawRoundRect(Color.White.copy(alpha = 0.14f), Offset(0f, y), Size(size.width, trackH), CornerRadius(trackH, trackH))
-            drawRoundRect(PreviewAccent, Offset(0f, y), Size(activeW, trackH), CornerRadius(trackH, trackH))
-            drawCircle(PreviewAccent, radius = thumbR, center = Offset(activeW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), size.height / 2f))
+            drawRoundRect(AeroshiColors.TextMuted, Offset(0f, y), Size(activeW, trackH), CornerRadius(trackH, trackH))
+            drawCircle(AeroshiColors.TextActiveTab, radius = thumbR, center = Offset(activeW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR)), size.height / 2f))
         }
     }
 }
@@ -348,7 +349,7 @@ private fun PreviewGlassButton(
     val scale = if (pressed && enabled) 0.96f else 1f
     val borderColor by animateColorAsState(
         when {
-            accentTint -> PreviewAccent.copy(alpha = 0.65f)
+            accentTint -> AeroshiColors.SlateBorderStrong
             pressed && enabled -> Color.White.copy(alpha = 0.34f)
             else -> Color.White.copy(alpha = 0.16f)
         },
@@ -356,7 +357,7 @@ private fun PreviewGlassButton(
         label = "previewGlassBorder",
     )
     val glassBrush = Brush.verticalGradient(
-        colors = if (accentTint) listOf(PreviewAccent.copy(alpha = 0.22f), PreviewAccent.copy(alpha = 0.08f))
+        colors = if (accentTint) listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.07f))
         else listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.04f)),
     )
 
@@ -375,9 +376,9 @@ private fun PreviewGlassButton(
         if (loading) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AeroshiColors.TextActiveTab)
         } else {
-            Icon(imageVector = icon, contentDescription = null, tint = if (accentTint) PreviewAccent else AeroshiColors.TextActiveTab, modifier = Modifier.size(17.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(17.dp))
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Text(text = label, color = if (accentTint) PreviewAccent else AeroshiColors.TextActiveTab, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        Text(text = label, color = AeroshiColors.TextActiveTab, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }

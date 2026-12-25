@@ -440,8 +440,8 @@ object MediaCodecEvaluator {
     }.getOrNull()
 
     private fun writeCache(context: Context, report: DeviceCodecReport) {
-        runCatching {
+        try {
             File(context.filesDir, CACHE_FILE).writeText(report.toJson().toString())
-        }
+        } catch (_: Throwable) { }
     }
 }

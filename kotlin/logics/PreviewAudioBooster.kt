@@ -1,0 +1,276 @@
+package com.scott.aeroshi.logics
+
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+
+/**
+ * Audio booster ringan khusus untuk sesi ExoPlayer di halaman preview (+8 dB target).
+ * - Tidak memakai ForegroundService / session global 0 / silent loop.
+ * - Aktif otomatis hanya saat output menggunakan speaker HP (mati & lepas saat TWS/headset terhubung).
+ */
+class PreviewAudioBooster(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var dynamicsProcessing: DynamicsProcessing? = null
+    private var fallbackEnhancer: LoudnessEnhancer? = null
+    private var fallbackEqualizer: Equalizer? = null
+
+    private var attachedSessionId: Int = 0
+    private var isActive: Boolean = false
+    private var callbackRegistered: Boolean = false
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            applyOutputRouteState()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            applyOutputRouteState()
+        }
+    }
+
+    fun attach(sessionId: Int) {
+        if (sessionId <= 0) return
+        if (isActive && attachedSessionId == sessionId && callbackRegistered) {
+            applyOutputRouteState()
+            return
+        }
+        release()
+        attachedSessionId = sessionId
+        isActive = true
+        registerDeviceCallback()
+        applyOutputRouteState()
+    }
+
+    fun release() {
+        isActive = false
+        attachedSessionId = 0
+        unregisterDeviceCallback()
+        releaseEffects()
+    }
+
+    private fun applyOutputRouteState() {
+        if (!isActive || attachedSessionId <= 0) return
+        if (isBuiltInSpeakerOutput()) {
+            if (!hasAnyEffect()) {
+                initEffects(attachedSessionId)
+            } else {
+                setEffectsEnabled(true)
+            }
+        } else {
+            // TWS / Bluetooth / kabel / USB / HDMI aktif -> matikan dan lepas DSP supaya aman & hemat RAM
+            releaseEffects()
+        }
+    }
+
+    private fun isBuiltInSpeakerOutput(): Boolean {
+        val manager = audioManager ?: return false
+        val outputs = try {
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        } catch (_: Throwable) {
+            return false
+        }
+        if (outputs.isEmpty()) return true
+        return outputs.none { isExternalOutputType(it.type) }
+    }
+
+    private fun isExternalOutputType(type: Int): Boolean {
+        if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            type == AudioDeviceInfo.TYPE_USB_ACCESSORY ||
+            type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+            type == AudioDeviceInfo.TYPE_LINE_DIGITAL ||
+            type == AudioDeviceInfo.TYPE_AUX_LINE ||
+            type == AudioDeviceInfo.TYPE_HDMI ||
+            type == AudioDeviceInfo.TYPE_HDMI_ARC
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            type == AudioDeviceInfo.TYPE_USB_HEADSET
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            type == AudioDeviceInfo.TYPE_HEARING_AID
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                type == AudioDeviceInfo.TYPE_HDMI_EARC)
+        ) {
+            return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            type == AudioDeviceInfo.TYPE_BLE_BROADCAST
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun initEffects(sessionId: Int) {
+        releaseEffects()
+
+        // 1. Mesin utama (Android 9+): DynamicsProcessing (+8 dB input gain + MBC lembut + limiter -0.3 dBFS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            var createdDp: DynamicsProcessing? = null
+            try {
+                val config = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    1,
+                    false, 0,
+                    true, 3,
+                    false, 0,
+                    true,
+                ).build()
+
+                val dp = DynamicsProcessing(0, sessionId, config)
+                createdDp = dp
+                dp.setInputGainAllChannelsTo(TARGET_GAIN_DB)
+
+                val cutoffs = floatArrayOf(250f, 3500f, 20000f)
+                val attacks = floatArrayOf(5.0f, 3.0f, 3.0f)
+                val releases = floatArrayOf(80.0f, 70.0f, 60.0f)
+                val thresholds = floatArrayOf(-14.0f, -16.0f, -14.0f)
+                val ratios = floatArrayOf(2.0f, 2.2f, 2.0f)
+                val postGains = floatArrayOf(2.0f, 2.8f, 2.0f)
+
+                for (band in 0 until 3) {
+                    val mbcBand = config.getMbcBandByChannelIndex(0, band)
+                    mbcBand.setEnabled(true)
+                    mbcBand.setCutoffFrequency(cutoffs[band])
+                    mbcBand.setAttackTime(attacks[band])
+                    mbcBand.setReleaseTime(releases[band])
+                    mbcBand.setThreshold(thresholds[band])
+                    mbcBand.setRatio(ratios[band])
+                    mbcBand.setKneeWidth(6.0f)
+                    mbcBand.setPostGain(postGains[band])
+                    dp.setMbcBandAllChannelsTo(band, mbcBand)
+                }
+
+                val limiter = config.getLimiterByChannelIndex(0)
+                limiter.setEnabled(true)
+                limiter.setAttackTime(1.0f)
+                limiter.setReleaseTime(40.0f)
+                limiter.setRatio(12.0f)
+                limiter.setThreshold(-0.3f)
+                limiter.setPostGain(0.0f)
+                dp.setLimiterAllChannelsTo(limiter)
+
+                if (dp.setEnabled(true) == AudioEffect.SUCCESS && dp.enabled) {
+                    dynamicsProcessing = dp
+                    return
+                }
+                safeReleaseEffect(dp)
+            } catch (_: Throwable) {
+                safeReleaseEffect(createdDp)
+            }
+        }
+
+        // 2. Fallback utama: LoudnessEnhancer tepat +8 dB (800 mB)
+        var createdEnhancer: LoudnessEnhancer? = null
+        try {
+            val enhancer = LoudnessEnhancer(sessionId)
+            createdEnhancer = enhancer
+            enhancer.setTargetGain(TARGET_GAIN_MB)
+            if (enhancer.setEnabled(true) == AudioEffect.SUCCESS && enhancer.enabled) {
+                fallbackEnhancer = enhancer
+                return
+            }
+            safeReleaseEffect(enhancer)
+        } catch (_: Throwable) {
+            safeReleaseEffect(createdEnhancer)
+        }
+
+        // 3. Fallback terakhir jika LoudnessEnhancer tidak tersedia: Equalizer moderat (maks +8 dB)
+        var createdEq: Equalizer? = null
+        try {
+            val eq = Equalizer(0, sessionId)
+            createdEq = eq
+            val range = eq.bandLevelRange
+            if (range != null && range.size >= 2 && range[1] > 0) {
+                val boost = (range[1] * 0.50f).toInt().coerceIn(0, TARGET_GAIN_MB).toShort()
+                val bands = eq.numberOfBands
+                for (i in 0 until bands) {
+                    eq.setBandLevel(i.toShort(), boost)
+                }
+            }
+            if (eq.setEnabled(true) == AudioEffect.SUCCESS && eq.enabled) {
+                fallbackEqualizer = eq
+                return
+            }
+            safeReleaseEffect(eq)
+        } catch (_: Throwable) {
+            safeReleaseEffect(createdEq)
+        }
+    }
+
+    private fun hasAnyEffect(): Boolean =
+        dynamicsProcessing != null || fallbackEnhancer != null || fallbackEqualizer != null
+
+    private fun setEffectsEnabled(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try { dynamicsProcessing?.setEnabled(enabled) } catch (_: Throwable) { }
+        }
+        try { fallbackEnhancer?.setEnabled(enabled) } catch (_: Throwable) { }
+        try { fallbackEqualizer?.setEnabled(enabled) } catch (_: Throwable) { }
+    }
+
+    private fun releaseEffects() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            safeReleaseEffect(dynamicsProcessing)
+        }
+        dynamicsProcessing = null
+        safeReleaseEffect(fallbackEnhancer)
+        fallbackEnhancer = null
+        safeReleaseEffect(fallbackEqualizer)
+        fallbackEqualizer = null
+    }
+
+    private fun safeReleaseEffect(effect: AudioEffect?) {
+        if (effect == null) return
+        try { effect.setEnabled(false) } catch (_: Throwable) { }
+        try { effect.release() } catch (_: Throwable) { }
+    }
+
+    private fun registerDeviceCallback() {
+        if (callbackRegistered) return
+        val manager = audioManager ?: return
+        try {
+            manager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+            callbackRegistered = true
+        } catch (_: Throwable) { }
+    }
+
+    private fun unregisterDeviceCallback() {
+        if (!callbackRegistered) return
+        val manager = audioManager ?: return
+        try {
+            manager.unregisterAudioDeviceCallback(deviceCallback)
+        } catch (_: Throwable) { }
+        callbackRegistered = false
+    }
+
+    private companion object {
+        const val TARGET_GAIN_DB = 8.0f
+        const val TARGET_GAIN_MB = 800
+    }
+}

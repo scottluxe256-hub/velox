@@ -305,7 +305,7 @@ class OneTopState(
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) {
                         AeroshiMediaHelper.clearTempCache(appContext)
-                        if (!completedOk) runCatching { if (outputFile.exists()) outputFile.delete() }
+                        if (!completedOk) try { if (outputFile.exists()) outputFile.delete() } catch (_: Throwable) { }
                     }
                 }
             }

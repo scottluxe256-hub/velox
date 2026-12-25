@@ -290,9 +290,9 @@ object RustBridge {
     ): BridgeResult<String> {
         val listener = object : ProgressListener {
             override fun onProgress(payloadJson: String) {
-                runCatching {
+                try {
                     ProgressEvent.fromJson(payloadJson)?.let(onProgress)
-                }
+                } catch (_: Throwable) { }
             }
         }
         val raw = startCompression(

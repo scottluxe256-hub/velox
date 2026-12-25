@@ -128,6 +128,8 @@ fun AeroshiDraftScreen(
         AeroshiVideoPreviewDialog(
             result = remember(draft.id) { draft.toPreviewResult(context) },
             isFromDraft = true,
+            isFromDraft = true,
+            enableAudioBooster = !oneTopState.isCompressing,
             onShareDraft = { state.onShareClick(draft) },
             onClose = state::dismissVideoPreview,
         )

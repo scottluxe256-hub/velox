@@ -49,6 +49,7 @@ class VideoPreviewState(
     val result: PreviewResult,
     val player: ExoPlayer,
     val isFromDraft: Boolean,
+    private val audioBooster: PreviewAudioBooster? = null,
     private val onClearInput: () -> Unit,
     private val onDraftSaved: () -> Unit,
     private val onShareDraft: () -> Unit,
@@ -67,6 +68,8 @@ class VideoPreviewState(
     var isDrafting by mutableStateOf(false); private set
     var isDrafted by mutableStateOf(false); private set
     private var isClosing = false
+
+    internal val isClosingNow: Boolean get() = isClosing
 
     val progressFraction: Float
         get() = if (isSeeking) seekFraction else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -146,19 +149,31 @@ class VideoPreviewState(
 
     fun onCloseClick() {
         if (isSaving || isDrafting || isClosing) return
-        if (isFromDraft) { isClosing = true; player.stop(); onClose(); return }
-        if (isSaved || isDrafted) {
-            isClosing = true; player.stop()
-            val fileToDelete = result.tempFile
-            CoroutineScope(Dispatchers.IO).launch { runCatching { if (fileToDelete.exists()) fileToDelete.delete() } }
-            onClose(); return
+        if (isFromDraft) {
+            isClosing = true
+            audioBooster?.release()
+            player.stop()
+            onClose()
+            return
         }
-        isClosing = true; isDrafting = true; player.stop()
+        if (isSaved || isDrafted) {
+            isClosing = true
+            audioBooster?.release()
+            player.stop()
+            val fileToDelete = result.tempFile
+            CoroutineScope(Dispatchers.IO).launch { try { if (fileToDelete.exists()) fileToDelete.delete() } catch (_: Throwable) { } }
+            onClose()
+            return
+        }
+        isClosing = true
+        isDrafting = true
+        audioBooster?.release()
+        player.stop()
         val appContext = context.applicationContext
         val snapResult = result
         CoroutineScope(NonCancellable + Dispatchers.IO).launch {
             val saved = AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
-            if (saved.isSuccess) runCatching { if (snapResult.tempFile.exists()) snapResult.tempFile.delete() }
+            if (saved.isSuccess) try { if (snapResult.tempFile.exists()) snapResult.tempFile.delete() } catch (_: Throwable) { }
             withContext(Dispatchers.Main) {
                 isDrafting = false
                 saved.onSuccess {
@@ -195,6 +210,7 @@ fun rememberVideoPreviewState(
     onClearInput: () -> Unit = {},
     onDraftSaved: () -> Unit = {},
     onShareDraft: () -> Unit = {},
+    enableAudioBooster: Boolean = true,
     onClose: () -> Unit,
 ): VideoPreviewState {
     val context = LocalContext.current
@@ -202,33 +218,87 @@ fun rememberVideoPreviewState(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember(result.tempFile.absolutePath) { buildPreviewPlayer(context, result.tempFile) }
-    val state = remember(result.tempFile.absolutePath, player, isFromDraft) {
-        VideoPreviewState(context, haptic, scope, result, player, isFromDraft, onClearInput, onDraftSaved, onShareDraft, onClose)
+    val booster = remember(result.tempFile.absolutePath, enableAudioBooster) {
+        if (enableAudioBooster) PreviewAudioBooster(context) else null
+    }
+    val state = remember(result.tempFile.absolutePath, player, isFromDraft, booster) {
+        VideoPreviewState(
+            context = context,
+            haptic = haptic,
+            scope = scope,
+            result = result,
+            player = player,
+            isFromDraft = isFromDraft,
+            audioBooster = booster,
+            onClearInput = onClearInput,
+            onDraftSaved = onDraftSaved,
+            onShareDraft = onShareDraft,
+            onClose = onClose,
+        )
     }
 
-    DisposableEffect(player, lifecycleOwner) {
+    DisposableEffect(player, lifecycleOwner, booster) {
+        var isLifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { state.isPlaying = playing }
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
+                    booster?.attach(audioSessionId)
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                state.isPlaying = playing
+                if (playing && isLifecycleActive && !state.isClosingNow) {
+                    booster?.attach(player.audioSessionId)
+                } else if (!playing) {
+                    booster?.release()
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val dur = player.duration
                 if (dur > 0L) state.durationMs = dur
             }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     val ratio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
                     if (ratio.isFinite() && ratio > 0f) state.videoAspectRatio = ratio
                 }
             }
+
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
             }
         }
+
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && player.isPlaying) player.pause()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleActive = true
+                    if (!state.isClosingNow && player.isPlaying) {
+                        booster?.attach(player.audioSessionId)
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    isLifecycleActive = false
+                    if (player.isPlaying) player.pause()
+                    booster?.release()
+                }
+                else -> Unit
+            }
         }
+
         player.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(observer)
+        if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
+            booster?.attach(player.audioSessionId)
+        }
+
         onDispose {
+            isLifecycleActive = false
+            booster?.release()
             lifecycleOwner.lifecycle.removeObserver(observer)
             player.removeListener(listener)
             player.stop()

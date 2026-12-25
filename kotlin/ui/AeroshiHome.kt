@@ -202,6 +202,7 @@ fun AeroshiHomeScreen(
             result = preview, isFromDraft = false,
             onClearInput = { oneTopState.clearPickedVideo(silent = true) },
             onDraftSaved = { draftState.refresh() },
+            enableAudioBooster = !oneTopState.isCompressing,
             onClose = { oneTopState.dismissPreview() },
         )
     }
