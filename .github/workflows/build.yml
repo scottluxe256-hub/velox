@@ -1,4 +1,3 @@
-
 name: Build Aeroshi APK
 
 on:
@@ -11,10 +10,8 @@ permissions:
   contents: read
 
 env:
-  NDK_VERSION: "30.0.16248370"
   ANDROID_PLATFORM: "android-37.1"
   BUILD_TOOLS: "37.0.0"
-  MIN_SDK_RUST: "29"
   GRADLE_VERSION: "9.9.4"
   DOWNLOAD_FFMPEG: "yes"
 
@@ -94,10 +91,9 @@ jobs:
           path: |
             /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
             /usr/local/lib/android/sdk/build-tools/${{ env.BUILD_TOOLS }}
-            /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
-          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}-${{ env.NDK_VERSION }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}
 
-      - name: Install Android SDK and NDK
+      - name: Install Android SDK
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -116,15 +112,13 @@ jobs:
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
           if [ -d "$SDK_ROOT/platforms/$ANDROID_PLATFORM" ] && \
-             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ] && \
-             [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ]; then
 
-            echo "Android SDK dan NDK ditemukan di cache."
+            echo "Android SDK ditemukan di cache."
 
           else
 
@@ -133,79 +127,9 @@ jobs:
             "$SDKMANAGER" --install \
               "platform-tools" \
               "platforms;$ANDROID_PLATFORM" \
-              "build-tools;$BUILD_TOOLS" \
-              "ndk;$NDK_VERSION"
+              "build-tools;$BUILD_TOOLS"
 
           fi
-
-      # ==========================================
-      # RUST CACHE
-      # ==========================================
-
-      - name: Cache Rust Build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
-      # ==========================================
-      # CARGO NDK
-      # ==========================================
-
-      - name: Cache cargo-ndk
-        id: cache-cargo-ndk
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/cargo-ndk
-          key: cargo-ndk-${{ runner.os }}-4.1.2
-
-      - name: Install cargo-ndk
-        if: steps.cache-cargo-ndk.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          mkdir -p ~/.cargo/bin /tmp/cargo-ndk-extract
-
-          if curl --http1.1 -fsSL \
-            --retry 5 \
-            --retry-all-errors \
-            --retry-delay 3 \
-            "https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz" \
-            -o /tmp/cargo-ndk.tgz && \
-            tar -xzf /tmp/cargo-ndk.tgz -C /tmp/cargo-ndk-extract; then
-
-            BIN="$(find /tmp/cargo-ndk-extract \
-              -maxdepth 3 -type f -name cargo-ndk | head -n 1)"
-
-            if [ -n "$BIN" ]; then
-              install -m 755 "$BIN" ~/.cargo/bin/cargo-ndk
-            fi
-          fi
-
-          rm -rf /tmp/cargo-ndk.tgz /tmp/cargo-ndk-extract
-
-          if [ ! -x ~/.cargo/bin/cargo-ndk ]; then
-            echo "Fallback cargo install..."
-            cargo install cargo-ndk --version 4.1.2 --locked
-          fi
-
-          cargo ndk --version
-
-      # ==========================================
-      # BUILD RUST CORE
-      # ==========================================
-
-      - name: Build Rust Core
-        working-directory: rust
-        env:
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_NDK_HOME }}
-          ANDROID_NDK: ${{ env.ANDROID_NDK_HOME }}
-        run: |
-          rustup target add aarch64-linux-android
-
-          cargo ndk \
-            -t arm64-v8a \
-            --platform "$MIN_SDK_RUST" \
-            -o ../jniLibs \
-            build --release
 
       # ==========================================
       # DAV1D CACHE

@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
-import com.scott.aeroshi.ProgressEvent
+import com.scott.aeroshi.logics.ProgressEvent
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.AEROSHI_SNAP_DURATION_MS
 import com.scott.aeroshi.logics.AEROSHI_SNAP_EASING

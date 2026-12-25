@@ -26,10 +26,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import com.scott.aeroshi.ProgressEvent
-import com.scott.aeroshi.PresetConfig
 import com.scott.aeroshi.R
-import com.scott.aeroshi.RustBridge
 import com.scott.aeroshi.ui.AEROSHI_VIDEO_PRESETS
 import com.scott.aeroshi.ui.AeroshiMediaHelper
 import com.scott.aeroshi.ui.PickedVideo
@@ -40,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 const val AEROSHI_SNAP_DURATION_MS = 250
 val AEROSHI_SNAP_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -197,7 +195,7 @@ class OneTopState(
         if (currentVideo == null) {
             openVideoPicker()
         } else if (isCompressing) {
-            RustBridge.cancel()
+            AeroshiRunner.cancel()
             activeJob?.cancel()
             isCompressing = false
             progressEvent = null
@@ -249,58 +247,79 @@ class OneTopState(
                 var completedOk = false
                 try {
                     val (result, usedCodec) = withContext(Dispatchers.IO) {
-                        var activeReq = request
-                        var finalCodec = activeReq.preset.videoCodec
-                        var res = runCatching {
-                            RustBridge.compress(context, activeReq) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
-                            }
-                        }.getOrNull()
+                        val ffmpegPath = appContext.applicationInfo.nativeLibraryDir
+                            ?.let { File(it, "libffmpeg.so").absolutePath }
+                            .orEmpty()
 
-                        if (res?.ok != true && res?.code != "STATUS_CANCELLED" && activeReq.hwDecoderCodec != null && isCompressing) {
-                            activeReq = activeReq.copy(hwDecoderCodec = null)
-                            res = runCatching {
-                                RustBridge.compress(context, activeReq) { ev ->
-                                    scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
+                        fun runPass(req: JobRequest): AeroshiResult<String> = try {
+                            AeroshiRunner.execute(ffmpegPath, req) { ev ->
+                                scope.launch(Dispatchers.Main.immediate) {
+                                    if (isCompressing) progressEvent = ev
                                 }
-                            }.getOrNull()
+                            }
+                        } catch (e: Throwable) {
+                            AeroshiResult.Err(AeroshiError("ERR_FFMPEG_FAILED", e.message))
                         }
 
-                        if (res?.ok != true && res?.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) && isCompressing) {
+                        var activeReq = request
+                        var finalCodec = activeReq.preset.videoCodec
+                        var res = runPass(activeReq)
+
+                        if (
+                            res is AeroshiResult.Err &&
+                            res.error.code != "STATUS_CANCELLED" &&
+                            activeReq.hwDecoderCodec != null &&
+                            isCompressing
+                        ) {
+                            activeReq = activeReq.copy(hwDecoderCodec = null)
+                            res = runPass(activeReq)
+                        }
+
+                        if (
+                            res is AeroshiResult.Err &&
+                            res.error.code != "STATUS_CANCELLED" &&
+                            MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) &&
+                            isCompressing
+                        ) {
                             val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
                             finalCodec = swCodec
                             val swPreset = activeReq.preset.copy(
-                                videoCodec = swCodec, pixFmt = "yuv420p",
+                                videoCodec = swCodec,
+                                pixFmt = "yuv420p",
                                 encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "slow",
                                 twoPass = false,
                             )
                             activeReq = activeReq.copy(preset = swPreset)
-                            res = runCatching {
-                                RustBridge.compress(context, activeReq) { ev ->
-                                    scope.launch(Dispatchers.Main.immediate) { progressEvent = ev }
-                                }
-                            }.getOrNull()
+                            res = runPass(activeReq)
                         }
+
                         res to finalCodec
                     }
-                    completedOk = result?.ok == true
+                    completedOk = result is AeroshiResult.Ok
                     isCompressing = false
                     progressEvent = null
-                    if (completedOk) {
-                        previewResult = PreviewResult(
-                            tempFile = outputFile, outputExt = outExt,
-                            mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
-                            sourceSizeBytes = currentVideo.probe.sizeBytes,
-                            outputSizeBytes = outputFile.length(),
-                            codecLabel = formatCodecLabel(usedCodec),
-                            durationMs = currentVideo.probe.durationMs,
-                        )
-                    } else {
-                        Toast.makeText(
-                            context,
-                            result?.detail ?: result?.code ?: context.getString(R.string.toast_compress_failed),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                    when (result) {
+                        is AeroshiResult.Ok -> {
+                            previewResult = PreviewResult(
+                                tempFile = outputFile, outputExt = outExt,
+                                mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
+                                sourceSizeBytes = currentVideo.probe.sizeBytes,
+                                outputSizeBytes = outputFile.length(),
+                                codecLabel = formatCodecLabel(usedCodec),
+                                durationMs = currentVideo.probe.durationMs,
+                            )
+                        }
+                        is AeroshiResult.Err -> {
+                            if (result.error.code != "STATUS_CANCELLED") {
+                                Toast.makeText(
+                                    context,
+                                    result.error.detail ?: result.error.code.ifBlank {
+                                        context.getString(R.string.toast_compress_failed)
+                                    },
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
                     }
                 } finally {
                     withContext(NonCancellable + Dispatchers.IO) {

@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
-import com.scott.aeroshi.MediaProbe
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

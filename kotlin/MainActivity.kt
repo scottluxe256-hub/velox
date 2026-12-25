@@ -11,8 +11,6 @@ import com.scott.aeroshi.ui.AeroshiTheme
 
 class MainActivity : ComponentActivity() {
 
-    private var nativeInitError: String? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -22,12 +20,6 @@ class MainActivity : ComponentActivity() {
         )
         // Cegah scrim abu-abu otomatis pada navigation bar di Android 10+
         window.isNavigationBarContrastEnforced = false
-
-        try {
-            RustBridge.init()
-        } catch (t: Throwable) {
-            nativeInitError = t.message ?: t::class.java.simpleName
-        }
 
         setContent {
             AeroshiTheme {

@@ -6,8 +6,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import com.scott.aeroshi.MediaProbe
-import com.scott.aeroshi.PresetConfig
 import com.scott.aeroshi.R
 import com.scott.aeroshi.ui.VideoPresetTemplate
 import com.scott.aeroshi.ui.formatBitrateKbps

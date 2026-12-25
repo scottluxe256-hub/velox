@@ -12,11 +12,12 @@ import android.content.ContentValues
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.provider.MediaStore
-import com.scott.aeroshi.JobRequest
-import com.scott.aeroshi.MediaProbe
-import com.scott.aeroshi.PresetConfig
-import com.scott.aeroshi.RustBridge
+import com.scott.aeroshi.logics.AeroshiResult
+import com.scott.aeroshi.logics.AeroshiRunner
+import com.scott.aeroshi.logics.JobRequest
 import com.scott.aeroshi.logics.MediaCodecEvaluator
+import com.scott.aeroshi.logics.MediaProbe
+import com.scott.aeroshi.logics.PresetConfig
 import com.scott.aeroshi.logics.VideoCodecSpec
 import org.json.JSONObject
 import java.io.File
@@ -161,7 +162,11 @@ enum class AeroshiMediaFolder(val relativePath: String, val legacyDir: String) {
 object AeroshiMediaHelper {
     private const val USER_PRESETS_FILE = "user_presets.json"
 
-    fun isFfmpegBundled(context: Context): Boolean = File(RustBridge.resolveFfmpegPath(context)).isFile
+    fun isFfmpegBundled(context: Context): Boolean = resolveFfmpegPath(context).isFile
+
+    private fun resolveFfmpegPath(context: Context): File =
+        File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+ 
     fun buildJobRequest(
         context: Context, video: PickedVideo, presetConfig: PresetConfig,
         outputExt: String, audioSourcePath: String? = null,
@@ -192,17 +197,26 @@ object AeroshiMediaHelper {
         inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
         val actualSize = destFile.length().takeIf { it > 0L } ?: reportedSize
 
-        val rustProbe = if (isFfmpegBundled(context)) runCatching { RustBridge.probe(context, destFile.absolutePath) }.getOrNull() else null
+        val probed = if (isFfmpegBundled(context)) {
+            when (
+                val res = runCatching {
+                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, destFile.absolutePath)
+                }.getOrNull()
+            ) {
+                is AeroshiResult.Ok -> res.value
+                else -> null
+            }
+        } else null
         val extractorHints = readAudioTrackDetails(destFile.absolutePath)
         val retrieverInfo = readAudioRetrieverInfo(destFile.absolutePath)
 
-        val audioCodec = rustProbe?.data?.audioCodec?.takeIf { it.isNotBlank() }
+        val audioCodec = probed?.audioCodec?.takeIf { it.isNotBlank() }
             ?: extractorHints.audioCodec ?: if (retrieverInfo.hasAudio) "audio" else null
         if (audioCodec == null) { destFile.delete(); error("Selected file has no audio track.") }
 
-        val durationMs = rustProbe?.data?.durationMs?.takeIf { it > 0L }
+        val durationMs = probed?.durationMs?.takeIf { it > 0L }
             ?: extractorHints.durationMs.takeIf { it > 0L } ?: retrieverInfo.durationMs
-        val fromVideo = extractorHints.hasVideo || (rustProbe?.data?.width ?: 0) > 0 ||
+        val fromVideo = extractorHints.hasVideo || (probed?.width ?: 0) > 0 ||
             ext in setOf("mp4", "mkv", "mov", "m4v", "webm", "ts", "m2ts", "mxf", "avi")
 
         PickedAudio(displayName, destFile.absolutePath, audioCodec, extractorHints.sampleRateHz, extractorHints.channels, durationMs, actualSize, fromVideo)
@@ -356,7 +370,7 @@ object AeroshiMediaHelper {
                 ?: preset.outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             val cleanSource = sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
                 ?: preset.sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
-            val json = preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null).toExportJson()
+            val json = presetToExportJson(preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null))
             root.put("last_video_preset", json)
             file.writeText(root.toString())
         } catch (_: Throwable) { }
@@ -367,7 +381,7 @@ object AeroshiMediaHelper {
         if (!file.isFile) return@runCatching null
         val root = JSONObject(file.readText())
         val obj = root.optJSONObject("last_video_preset") ?: return@runCatching null
-        PresetConfig.fromJson(obj).copy(title = null)
+        presetFromJson(obj).copy(title = null)
     }.getOrNull()
 
     fun exportPresetJson(
@@ -377,16 +391,121 @@ object AeroshiMediaHelper {
             ?: preset.outputExt?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
         val cleanSource = sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             ?: preset.sourcePreset?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
-        return preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null)
-            .toExportJson()
+        return presetToExportJson(preset.copy(outputExt = cleanExt, sourcePreset = cleanSource, title = null))
             .toString(2)
     }
 
     fun importPresetJson(rawJson: String): Result<PresetConfig> = runCatching {
         val obj = JSONObject(rawJson.trim())
         val target = obj.optJSONObject("preset") ?: obj.optJSONObject("last_video_preset") ?: obj
-        PresetConfig.fromJson(target).copy(title = null)
+        presetFromJson(target).copy(title = null)
     }
+
+    private fun presetToExportJson(p: PresetConfig): JSONObject = JSONObject().apply {
+        put("name", p.name)
+        put("job_mode", p.jobMode)
+        put("video_codec", p.videoCodec)
+        put("rate_control", p.rateControl)
+        put("crf", p.crf ?: JSONObject.NULL)
+        put("video_bitrate_kbps", p.videoBitrateKbps ?: JSONObject.NULL)
+        put("encoder_preset", p.encoderPreset ?: JSONObject.NULL)
+        put("pix_fmt", p.pixFmt ?: JSONObject.NULL)
+        put("gop_size", p.gopSize ?: JSONObject.NULL)
+        put("keyint_min", p.keyintMin ?: JSONObject.NULL)
+        put("short_side", p.shortSide ?: JSONObject.NULL)
+        put("width", p.width ?: JSONObject.NULL)
+        put("height", p.height ?: JSONObject.NULL)
+        put("target_fps", p.targetFps ?: JSONObject.NULL)
+        put("use_minterpolate", p.useMinterpolate)
+        put("fix_cfr_setpts", p.fixCfrSetpts)
+        put("color_bt709", p.colorBt709)
+        put("color_range", p.colorRange)
+        put("params_enabled", p.paramsEnabled)
+        put("tune_profile", p.tuneProfile ?: JSONObject.NULL)
+        put("custom_params", p.customParams ?: JSONObject.NULL)
+        put("audio_mode", p.audioMode)
+        put("audio_codec", p.audioCodec)
+        put("audio_bitrate_kbps", p.audioBitrateKbps ?: JSONObject.NULL)
+        put("sample_rate", p.sampleRate ?: JSONObject.NULL)
+        put("use_soxr", p.useSoxr)
+        put("enable_eq", p.enableEq)
+        put("audio_vbr_mode", p.audioVbrMode ?: JSONObject.NULL)
+        put("audio_tune_profile", p.audioTuneProfile ?: JSONObject.NULL)
+        put("audio_custom_params", p.audioCustomParams ?: JSONObject.NULL)
+        put("pad_audio_to_video", p.padAudioToVideo)
+        put("two_pass", p.twoPass)
+        put("image_codec", p.imageCodec)
+        put("image_quality", p.imageQuality ?: JSONObject.NULL)
+        put("image_effort", p.imageEffort ?: JSONObject.NULL)
+        put("image_scale_algo", p.imageScaleAlgo ?: JSONObject.NULL)
+        put("image_bit_depth", p.imageBitDepth ?: JSONObject.NULL)
+        put("image_chroma", p.imageChroma ?: JSONObject.NULL)
+        put("image_lossless", p.imageLossless)
+        put("image_keep_alpha", p.imageKeepAlpha)
+        put("image_bg_color", p.imageBgColor ?: JSONObject.NULL)
+        put("image_params_enabled", p.imageParamsEnabled)
+        put("image_tune_profile", p.imageTuneProfile ?: JSONObject.NULL)
+        put("image_custom_params", p.imageCustomParams ?: JSONObject.NULL)
+        put("strip_metadata", p.stripMetadata)
+        put("output_ext", p.outputExt ?: JSONObject.NULL)
+        put("source_preset", p.sourcePreset ?: JSONObject.NULL)
+    }
+
+    private fun presetFromJson(obj: JSONObject): PresetConfig = PresetConfig(
+        name = obj.optString("name", "Default H.265"),
+        jobMode = obj.optString("job_mode", "video"),
+        videoCodec = obj.optString("video_codec", "h265"),
+        rateControl = obj.optNullableStr("rate_control") ?: "crf",
+        crf = obj.optNullableIntVal("crf"),
+        videoBitrateKbps = obj.optNullableIntVal("video_bitrate_kbps"),
+        encoderPreset = if (!obj.has("encoder_preset")) "slow" else obj.optNullableStr("encoder_preset"),
+        pixFmt = obj.optNullableStr("pix_fmt") ?: "yuv420p",
+        gopSize = obj.optNullableIntVal("gop_size"),
+        keyintMin = obj.optNullableIntVal("keyint_min"),
+        shortSide = obj.optNullableIntVal("short_side"),
+        width = obj.optNullableIntVal("width"),
+        height = obj.optNullableIntVal("height"),
+        targetFps = obj.optNullableIntVal("target_fps"),
+        useMinterpolate = obj.optBoolean("use_minterpolate", false),
+        fixCfrSetpts = obj.optBoolean("fix_cfr_setpts", false),
+        colorBt709 = obj.optBoolean("color_bt709", true),
+        colorRange = obj.optString("color_range", "tv"),
+        paramsEnabled = obj.optBoolean("params_enabled", false),
+        tuneProfile = obj.optNullableStr("tune_profile") ?: "signature",
+        customParams = obj.optNullableStr("custom_params"),
+        audioMode = obj.optString("audio_mode", "encode"),
+        audioCodec = obj.optString("audio_codec", "libfdk_aac"),
+        audioBitrateKbps = obj.optNullableIntVal("audio_bitrate_kbps"),
+        sampleRate = obj.optNullableIntVal("sample_rate"),
+        useSoxr = obj.optBoolean("use_soxr", true),
+        enableEq = obj.optBoolean("enable_eq", false),
+        audioVbrMode = obj.optNullableStr("audio_vbr_mode"),
+        audioTuneProfile = obj.optNullableStr("audio_tune_profile") ?: "signature",
+        audioCustomParams = obj.optNullableStr("audio_custom_params"),
+        padAudioToVideo = obj.optBoolean("pad_audio_to_video", false),
+        twoPass = obj.optBoolean("two_pass", false),
+        imageCodec = obj.optString("image_codec", "webp"),
+        imageQuality = obj.optNullableIntVal("image_quality"),
+        imageEffort = obj.optNullableIntVal("image_effort"),
+        imageScaleAlgo = obj.optNullableStr("image_scale_algo") ?: "lanczos",
+        imageBitDepth = obj.optNullableIntVal("image_bit_depth"),
+        imageChroma = obj.optNullableStr("image_chroma"),
+        imageLossless = obj.optBoolean("image_lossless", false),
+        imageKeepAlpha = obj.optBoolean("image_keep_alpha", true),
+        imageBgColor = obj.optNullableStr("image_bg_color") ?: "#FFFFFF",
+        imageParamsEnabled = obj.optBoolean("image_params_enabled", false),
+        imageTuneProfile = obj.optNullableStr("image_tune_profile") ?: "signature",
+        imageCustomParams = obj.optNullableStr("image_custom_params"),
+        stripMetadata = obj.optBoolean("strip_metadata", true),
+        outputExt = obj.optNullableStr("output_ext"),
+        sourcePreset = obj.optNullableStr("source_preset"),
+    )
+
+    private fun JSONObject.optNullableStr(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key)
+
+    private fun JSONObject.optNullableIntVal(key: String): Int? =
+        if (!has(key) || isNull(key)) null else optInt(key)
 
     fun importAndProbeVideo(context: Context, uri: Uri): Result<PickedVideo> = runCatching {
         val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
@@ -399,10 +518,19 @@ object AeroshiMediaHelper {
         inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
         val actualSize = destFile.length().takeIf { it > 0L } ?: reportedSize
 
-        val rustProbe = if (isFfmpegBundled(context)) runCatching { RustBridge.probe(context, destFile.absolutePath) }.getOrNull() else null
+        val probed = if (isFfmpegBundled(context)) {
+            when (
+                val res = runCatching {
+                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, destFile.absolutePath)
+                }.getOrNull()
+            ) {
+                is AeroshiResult.Ok -> res.value
+                else -> null
+            }
+        } else null
         val fallback = extractFallbackInfo(destFile.absolutePath, actualSize)
-        val finalProbe = if (rustProbe?.ok == true && rustProbe.data != null) rustProbe.data else fallback.probe
-        PickedVideo(displayName, destFile.absolutePath, finalProbe, fallback.thumbnail, usedFallbackProbe = rustProbe?.ok != true)
+        val finalProbe = probed ?: fallback.probe
+        PickedVideo(displayName, destFile.absolutePath, finalProbe, fallback.thumbnail, usedFallbackProbe = probed == null)
     }
 
     private data class FallbackProbeResult(val probe: MediaProbe, val thumbnail: Bitmap?)
