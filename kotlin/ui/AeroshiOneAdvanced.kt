@@ -1092,7 +1092,7 @@ private fun AudioAdvancedSection(
             options = AdvancedOptions.HIGHPASS_PRESETS.map { hz ->
                 SheetOption(value = hz, label = hz?.let { "$it Hz" } ?: "Off")
             },
-            selected = dsp.highpassHz,
+            selected = audio.dspConfig.highpassHz,
             onSelect = { hz -> audio.onUpdateDsp { it.copy(highpassHz = hz) } },
             onDismiss = { showHighpassSheet = false },
         )
@@ -1104,7 +1104,7 @@ private fun AudioAdvancedSection(
             options = AdvancedOptions.BASS_FREQ_PRESETS.map { hz ->
                 SheetOption(value = hz, label = hz?.let { "$it Hz" } ?: "Off")
             },
-            selected = dsp.bassFreqHz,
+            selected = audio.dspConfig.bassFreqHz,
             onSelect = { hz ->
                 audio.onUpdateDsp {
                     it.copy(
@@ -1123,7 +1123,7 @@ private fun AudioAdvancedSection(
             options = AdvancedOptions.HIGHSHELF_FREQ_PRESETS.map { hz ->
                 SheetOption(value = hz, label = hz?.let { "$it Hz" } ?: "Off")
             },
-            selected = dsp.highshelfFreqHz,
+            selected = audio.dspConfig.highshelfFreqHz,
             onSelect = { hz ->
                 audio.onUpdateDsp {
                     it.copy(
