@@ -5,10 +5,25 @@ import kotlin.math.roundToInt
 
 val ALLOWED_RESOLUTIONS = listOf(144, 240, 360, 540, 720, 1080, 1440, 2160)
 val ALLOWED_FPS = listOf(1, 8, 12, 24, 30, 45, 50, 60, 90, 120, 240)
+val ALLOWED_H26X_LEVELS = listOf(
+    "3.0", "3.1", "3.2",
+    "4.0", "4.1", "4.2",
+    "5.0", "5.1", "5.2",
+    "6.0", "6.1", "6.2",
+)
 
 private val VALID_X26X_PRESETS = setOf(
     "ultrafast", "superfast", "veryfast", "faster", "fast",
     "medium", "slow", "slower", "veryslow", "placebo",
+)
+
+private val VALID_H26X_LEVELS = setOf(
+    "1.0", "1b", "1.1", "1.2", "1.3",
+    "2.0", "2.1", "2.2",
+    "3.0", "3.1", "3.2",
+    "4.0", "4.1", "4.2",
+    "5.0", "5.1", "5.2",
+    "6.0", "6.1", "6.2",
 )
 
 enum class VideoCodec(
@@ -112,6 +127,7 @@ data class VideoFilterAdvanced(
     val fullChromaInp: Boolean? = null,
     val colorSpace: ColorSpace? = null,
     val colorRange: ColorRange? = null,
+    val scd: String? = null,             // none | fdiff (untuk minterpolate)
 ) {
     fun resolveTiming(): TimingToggleState {
         val wantsMi = useMinterpolate == true
@@ -137,8 +153,6 @@ data class VideoFilterAdvanced(
 
 data class FilterOptions(
     val shortSide: Int? = null,
-    val width: Int? = null,
-    val height: Int? = null,
     val targetFps: Int? = null,
     val sourceFps: Double? = null,
     val useMinterpolate: Boolean = false,
@@ -176,6 +190,7 @@ data class VideoEncodeConfig(
     val customParams: String? = null,
     val tagHvc1: Boolean = false,
     val advanced: VideoAdvancedConfig? = null,
+    val level: String? = null,           // null/auto | 3.0..6.2 (untuk H.264/H.265)
 )
 
 private fun <T> err(msg: String): Result<T> = Result.failure(IllegalArgumentException(msg))
@@ -183,7 +198,24 @@ private fun <T> err(msg: String): Result<T> = Result.failure(IllegalArgumentExce
 private fun roundFps(fps: Double?): Int? =
     fps?.takeIf { it.isFinite() && it > 0.0 && it <= 240.0 }?.roundToInt()?.coerceIn(1, 240)
 
-private fun evenDim(px: Int): Int = px.coerceAtLeast(2) and 1.inv()
+fun normalizeH26xLevel(raw: String?): Result<String?> {
+    val cleaned = raw?.trim()?.lowercase(Locale.ROOT) ?: return Result.success(null)
+    if (cleaned.isEmpty() || cleaned == "auto" || cleaned == "keep") return Result.success(null)
+    val mapped = when (cleaned) {
+        "1" -> "1.0"
+        "2" -> "2.0"
+        "3" -> "3.0"
+        "4" -> "4.0"
+        "5" -> "5.0"
+        "6" -> "6.0"
+        else -> cleaned
+    }
+    return if (mapped in VALID_H26X_LEVELS) {
+        Result.success(mapped)
+    } else {
+        err("Level video '$raw' tidak didukung. Gunakan: $ALLOWED_H26X_LEVELS atau auto.")
+    }
+}
 
 private fun parseVp9Speed(raw: String?): Result<Pair<String, Int>> {
     val cleaned = raw?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)
@@ -262,9 +294,7 @@ fun buildVideoFilter(opts: FilterOptions, adv: VideoFilterAdvanced? = null): Res
     if (customW != null && customW > 8192) return err("Lebar ${customW}px melebihi batas (maks 8192).")
     if (customH != null && customH > 8192) return err("Tinggi ${customH}px melebihi batas (maks 8192).")
 
-    val targetRes = if (customW != null || customH != null) {
-        null
-    } else when (val r = opts.shortSide) {
+    val targetRes = when (val r = opts.shortSide) {
         null, 0 -> null
         in ALLOWED_RESOLUTIONS -> r
         else -> return err("Resolusi ${r}p tidak didukung. Gunakan: $ALLOWED_RESOLUTIONS")
@@ -282,23 +312,9 @@ fun buildVideoFilter(opts: FilterOptions, adv: VideoFilterAdvanced? = null): Res
     val chain = mutableListOf<String>()
 
     val scaleOpts = buildList {
-        when {
-            customW != null && customH != null -> {
-                add("w=${evenDim(customW)}")
-                add("h=${evenDim(customH)}")
-            }
-            customW != null -> {
-                add("w='trunc(min(iw,${evenDim(customW)})/2)*2'")
-                add("h=-2")
-            }
-            customH != null -> {
-                add("w=-2")
-                add("h='trunc(min(ih,${evenDim(customH)})/2)*2'")
-            }
-            targetRes != null -> {
-                add("w='if(gt(iw,ih),-2,trunc(min(iw,$targetRes)/2)*2)'")
-                add("h='if(gt(iw,ih),trunc(min(ih,$targetRes)/2)*2,-2)'")
-            }
+        if (targetRes != null) {
+            add("w='if(gt(iw,ih),-2,trunc(min(iw,$targetRes)/2)*2)'")
+            add("h='if(gt(iw,ih),trunc(min(ih,$targetRes)/2)*2,-2)'")
         }
         colorSpace.scaleMatrix?.let { add("out_color_matrix=$it") }
         rangeOpt?.let { add("out_range=$it") }
@@ -324,7 +340,12 @@ fun buildVideoFilter(opts: FilterOptions, adv: VideoFilterAdvanced? = null): Res
             val mc = if (eff.mcMode?.trim()?.equals("obmc", true) == true) "obmc" else "aobmc"
             val me = if (eff.meMode?.trim()?.equals("bilat", true) == true) "bilat" else "bidir"
             val vsbmc = if (eff.vsbmc ?: true) 1 else 0
-            chain += "minterpolate=fps=$t:mi_mode=$mi:mc_mode=$mc:me_mode=$me:vsbmc=$vsbmc"
+            val scdPart = when (eff.scd?.trim()?.lowercase(Locale.ROOT)) {
+                "none" -> ":scd=none"
+                "fdiff" -> ":scd=fdiff"
+                else -> ""
+            }
+            chain += "minterpolate=fps=$t:mi_mode=$mi:mc_mode=$mc:me_mode=$me:vsbmc=$vsbmc$scdPart"
             forceCfr = true
             outputRate = t.toString()
             effectiveFps = t
@@ -448,9 +469,15 @@ fun buildVideoCodecArgs(cfg: VideoEncodeConfig): Result<List<String>> {
             if (preset !in VALID_X26X_PRESETS) {
                 return err("Preset ${codec.encoder} '$preset' tidak valid.")
             }
+            val level = normalizeH26xLevel(cfg.level).getOrElse { return Result.failure(it) }
             args += listOf(
                 "-preset", preset,
                 "-profile:v", profile!!,
+            )
+            if (level != null) {
+                args += listOf("-level:v", level)
+            }
+            args += listOf(
                 "-pix_fmt", pixFmt,
                 "-g", gop.toString(),
                 "-keyint_min", keyintMin.toString(),

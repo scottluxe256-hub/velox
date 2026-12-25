@@ -41,12 +41,11 @@ data class PresetConfig(
     val rateControl: String = "crf",
     val videoBitrateKbps: Int? = null,
     val encoderPreset: String? = "slow",
+    val videoLevel: String? = null,
     val pixFmt: String? = "yuv420p",
     val gopSize: Int? = null,
     val keyintMin: Int? = null,
     val shortSide: Int? = null,
-    val width: Int? = null,
-    val height: Int? = null,
     val targetFps: Int? = null,
     val useMinterpolate: Boolean = false,
     val fixCfrSetpts: Boolean = false,
@@ -323,8 +322,6 @@ object AeroshiCommand {
             val filterPlan = buildVideoFilter(
                 FilterOptions(
                     shortSide = cfg.shortSide,
-                    width = cfg.width,
-                    height = cfg.height,
                     targetFps = cfg.targetFps,
                     sourceFps = request.sourceFps,
                     useMinterpolate = cfg.useMinterpolate,
@@ -372,6 +369,7 @@ object AeroshiCommand {
                             customParams = cfg.customParams,
                             tagHvc1 = false,
                             advanced = cfg.videoAdvanced,
+                            level = cfg.videoLevel,
                         ),
                     ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
@@ -395,6 +393,7 @@ object AeroshiCommand {
                             customParams = cfg.customParams,
                             tagHvc1 = isMp4Family,
                             advanced = cfg.videoAdvanced,
+                            level = cfg.videoLevel,
                         ),
                     ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
@@ -471,9 +470,9 @@ object AeroshiCommand {
                     applyX264MbtreeWiring(target, cfg.x264Mbtree)
                 }
 
-                val containerColor = cfg.videoAdvanced?.filter?.colorSpace?.setparamsTags
-                    ?: if (cfg.colorBt709) Triple("bt709", "bt709", "bt709") else null
-                containerColor?.let { (cp, trc, cs) ->
+                val effColorSpace = cfg.videoAdvanced?.filter?.colorSpace
+                    ?: if (cfg.colorBt709) ColorSpace.BT709 else ColorSpace.KEEP
+                effColorSpace.setparamsTags?.let { (cp, trc, cs) ->
                     target += listOf(
                         "-color_primaries", cp,
                         "-color_trc", trc,
