@@ -436,28 +436,28 @@ private val SR_AAC = intArrayOf(8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 3
 
 private fun checkAudioContainer(codec: AudioCodec, rawExt: String): Result<Unit> {
     val ext = rawExt.trim().trimStart('.').lowercase(Locale.ROOT)
-    return when (ext) {
-        "webm" if codec != AudioCodec.OPUS ->
+    return when {
+        ext == "webm" && codec != AudioCodec.OPUS ->
             audioErr("Container .webm hanya mendukung audio libopus. Gunakan .mkv untuk codec audio lain.")
-        "mp4", "m4v", "m4a" if codec.isPcm ->
+        ext in setOf("mp4", "m4v", "m4a") && codec.isPcm ->
             audioErr("Audio PCM/WAV tidak didukung di container .mp4/.m4a. Gunakan .mkv, .mov, atau .wav.")
-        "mov" if codec == AudioCodec.OPUS || codec == AudioCodec.FLAC ->
+        ext == "mov" && (codec == AudioCodec.OPUS || codec == AudioCodec.FLAC) ->
             audioErr("Audio ${codec.ffmpegEncoder} tidak didukung di container .mov. Gunakan .mkv.")
-        "ts" if codec.isPcm || codec == AudioCodec.ALAC || codec == AudioCodec.OPUS || codec == AudioCodec.FLAC ->
+        ext == "ts" && (codec.isPcm || codec == AudioCodec.ALAC || codec == AudioCodec.OPUS || codec == AudioCodec.FLAC) ->
             audioErr("Audio ${codec.ffmpegEncoder} tidak didukung di container .ts. Gunakan .mkv.")
-        "m2ts" if codec == AudioCodec.OPUS || codec == AudioCodec.FLAC || codec == AudioCodec.ALAC ->
+        ext == "m2ts" && (codec == AudioCodec.OPUS || codec == AudioCodec.FLAC || codec == AudioCodec.ALAC) ->
             audioErr("Audio ${codec.ffmpegEncoder} tidak didukung di container .m2ts. Gunakan .mkv.")
-        "mxf" if !codec.isPcm ->
+        ext == "mxf" && !codec.isPcm ->
             audioErr("Container .mxf memerlukan audio PCM (pcm_s16le / pcm_s24le / pcm_f32le).")
-        "wav" if !codec.isPcm ->
+        ext == "wav" && !codec.isPcm ->
             audioErr("Container .wav hanya mendukung PCM (pcm_s16le / pcm_s24le / pcm_f32le).")
-        "flac" if codec != AudioCodec.FLAC ->
+        ext == "flac" && codec != AudioCodec.FLAC ->
             audioErr("Container .flac hanya mendukung audio flac.")
-        "opus", "ogg" if codec != AudioCodec.OPUS ->
+        ext in setOf("opus", "ogg") && codec != AudioCodec.OPUS ->
             audioErr("Container .opus/.ogg hanya mendukung audio libopus.")
-        "ac3" if codec != AudioCodec.AC3 ->
+        ext == "ac3" && codec != AudioCodec.AC3 ->
             audioErr("Container .ac3 hanya mendukung audio ac3.")
-        "eac3" if codec != AudioCodec.EAC3 ->
+        ext == "eac3" && codec != AudioCodec.EAC3 ->
             audioErr("Container .eac3 hanya mendukung audio eac3.")
         else -> Result.success(Unit)
     }

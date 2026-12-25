@@ -95,12 +95,6 @@ data class HeicPresetDefaults(
     val isLossless: Boolean,
 )
 
-data class JpgPresetDefaults(
-    val defaultQscale: Int,
-    val defaultHuffman: String,
-    val defaultPixFmt: String,
-)
-
 enum class PhotoTuneProfile(private val aliases: Set<String>) {
     NONE(emptySet()),
     SIGNATURE(setOf("signature", "aeroshi", "aeroshi_signature", "velox", "velox_signature")),
