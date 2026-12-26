@@ -266,3 +266,7 @@ private fun parseSvtPreset(raw: String?): Int {
         else -> 5
     }
 }
+
+internal fun Double.fmt(): String =
+    String.format(Locale.ROOT, "%.2f", if (!isFinite() || abs(this) < 1e-9) 0.0 else this)
+        .trimEnd('0').let { if (it.endsWith('.')) "${it}0" else it }
