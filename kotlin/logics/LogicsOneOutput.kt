@@ -126,7 +126,8 @@ class OneOutputState(private val generalState: OneGeneralState) {
         }
 
     val activeAudioCodec: AudioCodec
-        get() = AudioCodec.parse(generalState.audioCodec).getOrDefault(AudioCodec.FDK_AAC)
+        get() = AudioCodec.parse(generalState.buildExportSnapshot().first.audioCodec)
+            .getOrDefault(AudioCodec.FDK_AAC)
 
     fun update(next: VideoOutputState) {
         data = next.applyNormalized(activeCodec, activeAudioCodec)
