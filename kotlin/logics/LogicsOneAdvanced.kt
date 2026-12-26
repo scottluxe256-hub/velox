@@ -3,7 +3,7 @@ package com.scott.aeroshi.logics
 import androidx.compose.runtime.*
 import com.scott.aeroshi.presets.*
 
-enum class AdvMeOption(val wire: String, val label: String) {
+enum class AdvMeOption(val key: String, val label: String) {
     DIA("dia", "Diamond (dia)"),
     HEX("hex", "Hexagon (hex)"),
     UMH("umh", "Uneven Multi-Hex (umh)"),
@@ -33,7 +33,7 @@ enum class AdvSvtTuneOption(val id: Int, val label: String) {
     SSIM(2, "2 · SSIM"),
 }
 
-enum class AdvVp9TuneOption(val wire: String, val label: String) {
+enum class AdvVp9TuneOption(val key: String, val label: String) {
     DEFAULT("default", "Default"),
     SCREEN("screen", "Screen"),
     FILM("film", "Film"),
@@ -61,7 +61,7 @@ class OneAdvancedState(
     // Card 1: GOP & Motion
     var gopSize by mutableStateOf<Int?>(null)
         private set
-    var me by mutableStateOf(MotionEst.HEX)
+    var me by mutableStateOf(Me.HEX)
         private set
 
     // Card 2: Frame & Rate Control
@@ -157,8 +157,8 @@ class OneAdvancedState(
         }
 
     private fun markModified() {
-        // Biar status bar di HomeScreen tahu ada perubahan di Advanced
-        generalState.markCustomIfNeeded()
+        // Ganti ke helper status custom yang ada di OneGeneralState (misal onUserEdit / markCustom)
+        generalState.onUserEdit()
     }
 
     fun onSelectGop(value: Int?) {
@@ -168,11 +168,11 @@ class OneAdvancedState(
 
     fun onSelectMe(option: AdvMeOption) {
         me = when (option) {
-            AdvMeOption.DIA -> MotionEst.DIA
-            AdvMeOption.HEX -> MotionEst.HEX
-            AdvMeOption.UMH -> MotionEst.UMH
-            AdvMeOption.STAR -> MotionEst.STAR
-            AdvMeOption.SEA -> MotionEst.SEA
+            AdvMeOption.DIA -> Me.DIA
+            AdvMeOption.HEX -> Me.HEX
+            AdvMeOption.UMH -> Me.UMH
+            AdvMeOption.STAR -> Me.STAR
+            AdvMeOption.SEA -> Me.SEA
         }
         markModified()
     }
@@ -257,7 +257,7 @@ class OneAdvancedState(
         vp9AqMode = this@OneAdvancedState.vp9AqMode
         autoAltRef = this@OneAdvancedState.autoAltRef
         isRealtime = this@OneAdvancedState.isRealtime
-        customParams = this@OneAdvancedState.customParams.trim().ifBlank { null }
+        customParams = this@OneAdvancedState.customParams.trim()
     }.normalize()
 }
 

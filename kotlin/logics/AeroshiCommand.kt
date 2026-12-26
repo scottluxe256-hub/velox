@@ -427,7 +427,7 @@ private fun buildParamsVideoCodecArgs(
         }
 
         if (pass != null && params.codec != VideoCodec.H265) {
-            addAll(listOf("-pass", "${pass.number}", "-passlogfile", pass.logPath))
+            addAll(listOf("-pass", "${pass.num}", "-passlogfile", pass.logPath))
         }
 
         when (params.codec) {
@@ -440,7 +440,7 @@ private fun buildParamsVideoCodecArgs(
                     params.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
                     params.psyRd?.let { set("psy-rd", "${it.fmt()},${(params.psyTrellis ?: 0.0).fmt()}") }
                     set("rc-lookahead", "${params.rcLookahead}")
-                    set("me", params.me.wire)
+                    set("me", params.me.key)
                     set("merange", "${params.merange}")
                     set("subme", "${params.subme}")
                     set("open-gop", if (params.openGop) "1" else "0")
@@ -469,7 +469,7 @@ private fun buildParamsVideoCodecArgs(
                         set("psy-rdoq", it.psyRdoq.fmt())
                     }
                     set("rc-lookahead", "${params.rcLookahead}")
-                    set("me", params.me.wire)
+                    set("me", params.me.key)
                     set("merange", "${params.merange}")
                     set("subme", "${params.subme}")
                     set("sao", if (params.sao) "1" else "0")
@@ -488,7 +488,7 @@ private fun buildParamsVideoCodecArgs(
                     applyCustom(params.customParams)
                     if (isCbr) set("strict-cbr", "1")
                     if (pass != null) {
-                        set("pass", "${pass.number}")
+                        set("pass", "${pass.num}")
                         set("stats", pass.logPath)
                     }
                 }
@@ -527,7 +527,7 @@ private fun buildParamsVideoCodecArgs(
 
             VideoCodec.VP9 -> {
                 val list = ParamList().apply {
-                    set("tune-content", params.vp9Tune.wire)
+                    set("tune-content", params.vp9Tune.key)
                     set("aq-mode", "${params.vp9AqMode}")
                     set("auto-alt-ref", if (params.autoAltRef) "1" else "0")
                     set("row-mt", "1")

@@ -35,7 +35,7 @@ fun AeroshiOneAdvancedSection(
     var showCustomDialog by remember { mutableStateOf(false) }
 
     val enabled = state.controlsEnabled
-    val meLabel = state.availableMeOptions.firstOrNull { it.wire == state.me.wire }?.label ?: state.me.wire.uppercase(Locale.ROOT)
+    val meLabel = state.availableMeOptions.firstOrNull { it.key == state.me.key }?.label ?: state.me.key.uppercase(Locale.ROOT)
     val aqLabel = state.availableAqModes.firstOrNull { it.id == state.aqMode }?.label ?: "${state.aqMode}"
 
     Column(
@@ -220,7 +220,7 @@ fun AeroshiOneAdvancedSection(
                         AdvToggleRow("Enable Variance Boost", "Preserve detail in dark/low-contrast scenes", state.enableVarianceBoost, enabled, state::onEnableVarianceBoostToggle)
                     }
                     state.isVp9 -> {
-                        val tuneLabel = AdvVp9TuneOption.entries.firstOrNull { it.wire == state.vp9Tune.wire }?.label ?: "Default"
+                        val tuneLabel = AdvVp9TuneOption.entries.firstOrNull { it.key == state.vp9Tune.key }?.label ?: "Default"
                         val aqVp9Label = AdvVp9AqModeOption.entries.firstOrNull { it.id == state.vp9AqMode }?.label ?: "${state.vp9AqMode}"
                         AeroshiSettingRow(Lucide.SlidersHorizontal, "VP9 Tune", tuneLabel, enabled, { showVp9Tune = true })
                         AeroshiDivider(14.dp)
@@ -258,7 +258,7 @@ fun AeroshiOneAdvancedSection(
     if (showMe) AeroshiOptionPopup(
         title = "Motion Estimation (me)",
         options = state.availableMeOptions.map { SheetOption(it, it.label) },
-        selected = state.availableMeOptions.firstOrNull { it.wire == state.me.wire } ?: AdvMeOption.HEX,
+        selected = state.availableMeOptions.firstOrNull { it.key == state.me.key } ?: AdvMeOption.HEX,
         onSelect = state::onSelectMe,
         onDismiss = { showMe = false },
     )
@@ -285,9 +285,9 @@ fun AeroshiOneAdvancedSection(
     )
     if (showVp9Tune) AeroshiOptionPopup(
         title = "VP9 Tune",
-        options = AdvVp9TuneOption.entries.map { SheetOption(it.wire, it.label) },
-        selected = state.vp9Tune.wire,
-        onSelect = { w -> state.onSelectVp9Tune(Vp9Tune.entries.firstOrNull { it.wire == w } ?: Vp9Tune.DEFAULT) },
+        options = AdvVp9TuneOption.entries.map { SheetOption(it.key, it.label) },
+        selected = state.vp9Tune.key,
+        onSelect = { key -> state.onSelectVp9Tune(Vp9Tune.entries.firstOrNull { it.key == key } ?: Vp9Tune.DEFAULT) },
         onDismiss = { showVp9Tune = false },
     )
     if (showVp9Aq) AeroshiOptionPopup(

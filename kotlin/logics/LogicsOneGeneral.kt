@@ -1,4 +1,4 @@
-package com.scott.aeroshi.logics
+  package com.scott.aeroshi.logics
 
 import android.content.Context
 import android.net.Uri
@@ -396,6 +396,11 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         val base = baselineSnapshot ?: run { tuneProfile = "custom"; activeConfigName = "Custom"; return }
         if (currentSnapshot() == base) { val id = sourcePresetId; val name = sourcePresetName; if (id != null && name != null) { tuneProfile = id; activeConfigName = name } }
         else { tuneProfile = "custom"; activeConfigName = "Custom" }
+    }
+
+    internal fun markCustomIfNeeded() {
+        tuneProfile = "custom"
+        activeConfigName = "Custom"
     }
 
     fun onSelectVideoCodec(spec: VideoCodecSpec) {
