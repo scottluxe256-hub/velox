@@ -565,8 +565,8 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
 @Composable
 fun rememberOneGeneralState(
     oneTopState: OneTopState,
+    codecReport: DeviceCodecReport = remember { DeviceCodecReport() },
     audio: AudioTrackState = rememberAudioTrackState(),
-    codecReport: DeviceCodecReport = rememberDeviceCodecReport(),
 ): OneGeneralState {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
