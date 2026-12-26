@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 enum class OutputSheet {
     CONTAINER, COLOR_SPACE, COLOR_RANGE, PIX_FMT,
-    SCALE_ALGO, PROFILE, SAMPLE_RATE, AUDIO_BIT_DEPTH,
+    SCALE_ALGO, PROFILE, AUDIO_PRESET, SAMPLE_RATE,
 }
 
 data class VideoOutputState(
@@ -22,8 +22,12 @@ data class VideoOutputState(
     val fixCfrSetpts: Boolean = false,
     val useMinterpolate: Boolean = false,
     val isHdr10: Boolean = false,
+    val audioTuneProfile: AudioTuneProfile = AudioTuneProfile.SIGNATURE,
     val sampleRate: Int = 48_000,
-    val audioBitDepth: Int = 16,
+    val audioChannels: String = "keep",
+    val useSoxr: Boolean = true,
+    val extraStereoEnabled: Boolean = false,
+    val extraStereoWidth: Float = 1.25f,
     val padAudioToVideo: Boolean = false,
 )
 
@@ -47,7 +51,15 @@ fun allowedProfilesFor(codec: VideoCodec): List<Profile> = when (codec) {
     VideoCodec.AV1_SVT -> listOf(Profile.AUTO)
 }
 
-fun allowedSampleRates(): List<Int> = listOf(48_000, 44_100, 32_000, 24_000, 16_000)
+fun allowedSampleRates(audioCodec: AudioCodec): List<Int> = when (audioCodec) {
+    AudioCodec.OPUS -> listOf(48_000, 24_000, 16_000, 12_000, 8_000)
+    AudioCodec.AC3, AudioCodec.EAC3, AudioCodec.FDK_AAC_HE_V2 -> listOf(48_000, 44_100, 32_000)
+    AudioCodec.FDK_AAC_HE -> listOf(48_000, 44_100, 32_000, 24_000, 22_050, 16_000)
+    AudioCodec.FDK_XHE_AAC -> listOf(48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 8_000)
+    AudioCodec.FDK_AAC, AudioCodec.AAC -> listOf(96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 16_000)
+    AudioCodec.FLAC, AudioCodec.ALAC, AudioCodec.PCM_S16LE, AudioCodec.PCM_S24LE, AudioCodec.PCM_F32LE ->
+        listOf(192_000, 176_400, 96_000, 88_200, 48_000, 44_100, 32_000)
+}
 
 fun pixFmtLabel(pixFmt: String): String = when (pixFmt) {
     "yuv420p" -> "8-bit (yuv420p)"
@@ -58,25 +70,43 @@ fun pixFmtLabel(pixFmt: String): String = when (pixFmt) {
 }
 
 fun sampleRateLabel(sr: Int): String = when (sr) {
+    192_000 -> "192 kHz"
+    176_400 -> "176.4 kHz"
+    96_000 -> "96 kHz"
+    88_200 -> "88.2 kHz"
+    64_000 -> "64 kHz"
     48_000 -> "48 kHz"
     44_100 -> "44.1 kHz"
     32_000 -> "32 kHz"
     24_000 -> "24 kHz"
+    22_050 -> "22.05 kHz"
     16_000 -> "16 kHz"
+    12_000 -> "12 kHz"
+    8_000 -> "8 kHz"
     else -> "${sr / 1000} kHz"
 }
 
-fun VideoOutputState.applyNormalized(codec: VideoCodec): VideoOutputState {
+fun VideoOutputState.applyNormalized(codec: VideoCodec, audioCodec: AudioCodec = AudioCodec.FDK_AAC): VideoOutputState {
     val validContainers = allowedContainersFor(codec)
     val validPixFmts = allowedPixFmtsFor(codec)
     val validProfiles = allowedProfilesFor(codec)
+    val validSampleRates = allowedSampleRates(audioCodec)
     return copy(
         outputExt = if (outputExt in validContainers) outputExt else validContainers.first(),
         pixFmt = if (pixFmt in validPixFmts) pixFmt else validPixFmts.first(),
         profile = if (profile in validProfiles) profile else Profile.AUTO,
+        sampleRate = if (sampleRate in validSampleRates) sampleRate else if (48_000 in validSampleRates) 48_000 else validSampleRates.first(),
         tagHvc1 = if (codec.isHevcFamily && outputExt in setOf("mp4", "mov")) tagHvc1 else false,
         isHdr10 = if (codec == VideoCodec.H265 && pixFmt == "yuv420p10le") isHdr10 else false,
         fixCfrSetpts = if (useMinterpolate) false else fixCfrSetpts,
+        audioChannels = if (audioCodec == AudioCodec.FDK_AAC_HE || audioCodec == AudioCodec.FDK_AAC_HE_V2) {
+            "keep"
+        } else if (audioChannels in setOf("keep", "mono", "stereo")) {
+            audioChannels
+        } else {
+            "keep"
+        },
+        extraStereoWidth = extraStereoWidth.coerceIn(1.0f, 1.6f),
     )
 }
 
@@ -95,8 +125,11 @@ class OneOutputState(private val generalState: OneGeneralState) {
             else -> VideoCodec.H265
         }
 
+    val activeAudioCodec: AudioCodec
+        get() = AudioCodec.parse(generalState.audioCodec).getOrDefault(AudioCodec.FDK_AAC)
+
     fun update(next: VideoOutputState) {
-        data = next.applyNormalized(activeCodec)
+        data = next.applyNormalized(activeCodec, activeAudioCodec)
     }
 
     fun applyPreset(presetName: PresetName) {
@@ -147,8 +180,12 @@ class OneOutputState(private val generalState: OneGeneralState) {
         put("fix_cfr_setpts", data.fixCfrSetpts)
         put("use_minterpolate", data.useMinterpolate)
         put("is_hdr10", data.isHdr10)
+        put("audio_tune_profile", data.audioTuneProfile.name)
         put("sample_rate", data.sampleRate)
-        put("audio_bit_depth", data.audioBitDepth)
+        put("audio_channels", data.audioChannels)
+        put("use_soxr", data.useSoxr)
+        put("extra_stereo_enabled", data.extraStereoEnabled)
+        put("extra_stereo_width", data.extraStereoWidth.toDouble())
         put("pad_audio_to_video", data.padAudioToVideo)
     }.toString()
 
@@ -167,10 +204,14 @@ class OneOutputState(private val generalState: OneGeneralState) {
             fixCfrSetpts = o.optBoolean("fix_cfr_setpts", data.fixCfrSetpts),
             useMinterpolate = o.optBoolean("use_minterpolate", data.useMinterpolate),
             isHdr10 = o.optBoolean("is_hdr10", data.isHdr10),
+            audioTuneProfile = runCatching { AudioTuneProfile.valueOf(o.optString("audio_tune_profile", data.audioTuneProfile.name)) }.getOrDefault(data.audioTuneProfile),
             sampleRate = o.optInt("sample_rate", data.sampleRate),
-            audioBitDepth = o.optInt("audio_bit_depth", data.audioBitDepth),
+            audioChannels = o.optString("audio_channels", data.audioChannels),
+            useSoxr = o.optBoolean("use_soxr", data.useSoxr),
+            extraStereoEnabled = o.optBoolean("extra_stereo_enabled", data.extraStereoEnabled),
+            extraStereoWidth = o.optDouble("extra_stereo_width", data.extraStereoWidth.toDouble()).toFloat(),
             padAudioToVideo = o.optBoolean("pad_audio_to_video", data.padAudioToVideo),
-        ).applyNormalized(activeCodec)
+        ).applyNormalized(activeCodec, activeAudioCodec)
     }
 }
 

@@ -57,7 +57,12 @@ try {
 
 val stdoutThread = Thread {
     try {
-        proc.inputStream.use { it.readBytes() }
+        val buf = ByteArray(8192)
+        proc.inputStream.use { stream ->
+            while (stream.read(buf) != -1) {
+                // drain stdout
+            }
+        }
     } catch (_: Exception) {}
 }.apply { start() }
 

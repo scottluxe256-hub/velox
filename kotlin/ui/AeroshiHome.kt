@@ -192,6 +192,7 @@ fun AeroshiHomeScreen(
                 VideoConfigTab.OUTPUT -> AeroshiOneOutput(
                     state = outputState.data,
                     codec = outputState.activeCodec,
+                    audioCodec = outputState.activeAudioCodec,
                     enabled = generalState.controlsEnabled,
                     onStateChange = outputState::update,
                     modifier = Modifier.padding(horizontal = hPad),
