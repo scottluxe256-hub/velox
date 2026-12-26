@@ -570,8 +570,8 @@ fun rememberOneGeneralState(
         DeviceCodecReport(
             deviceName = Build.MODEL.orEmpty(),
             androidSdk = Build.VERSION.SDK_INT,
-            encoders = emptyList(),
-            decoders = emptyList(),
+            encoders = emptyMap(),
+            decoders = emptyMap(),
         )
     },
     audio: AudioTrackState = rememberAudioTrackState(),
