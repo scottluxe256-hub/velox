@@ -168,4 +168,62 @@
     <string name="draft_toast_no_player">No app available to open this file</string>
     <string name="draft_photo_load_failed">Unable to load image preview</string>
     <string name="general_preset_active_fmt">Preset: %1$s</string>
+
+    <!-- Home Video: Advanced tab -->
+    <string name="adv_hw_or_copy_disabled">Stream copy or hardware codec active — switch to CPU codec (x264, x265, SVT-AV1, or VP9) to tune advanced parameters.</string>
+    <string name="adv_gop">GOP</string>
+    <string name="adv_gop_title">GOP Size</string>
+    <string name="adv_gop_sub">KeyintMin is calculated automatically behind the scenes.</string>
+    <string name="adv_auto">Auto</string>
+    <string name="adv_none">None</string>
+    <string name="adv_motion_me">Motion (me)</string>
+    <string name="adv_motion_me_title">Motion Estimation (me)</string>
+    <string name="adv_frame_rc_group">Frame &amp; Rate Control</string>
+    <string name="adv_ref_frames">Ref Frames</string>
+    <string name="adv_bframes">B-Frames</string>
+    <string name="adv_rc_lookahead">RC Lookahead</string>
+    <string name="adv_qcomp">QComp</string>
+    <string name="adv_mb_cu_tree">MB / CU Tree</string>
+    <string name="adv_mb_cu_tree_sub">Adaptive quantization across frame trees</string>
+    <string name="adv_open_gop">Open GOP</string>
+    <string name="adv_open_gop_sub">Allow B-frames to reference across GOP boundaries</string>
+    <string name="adv_aq_mode">AQ Mode</string>
+    <string name="adv_aq_strength">AQ Strength</string>
+    <string name="adv_psy_rd">Psy-RD</string>
+    <string name="adv_psy_trellis">Psy-Trellis</string>
+    <string name="adv_deblock">Deblock Filter</string>
+    <string name="adv_deblock_sub">Control in-loop deblocking strength</string>
+    <string name="adv_deblock_alpha">Deblock Alpha</string>
+    <string name="adv_deblock_beta">Deblock Beta</string>
+    <string name="adv_rdoq_preset">RDOQ Preset</string>
+    <string name="adv_psy_rdoq">Psy-RDOQ</string>
+    <string name="adv_sao">SAO (Sample Adaptive Offset)</string>
+    <string name="adv_sao_sub">Disable for sharper edges and less blur</string>
+    <string name="adv_strong_intra_smoothing">Strong Intra Smoothing</string>
+    <string name="adv_strong_intra_smoothing_sub">Disable to preserve fine gradients and lines</string>
+    <string name="adv_svt_tune">SVT-AV1 Tune</string>
+    <string name="adv_lookahead">Lookahead</string>
+    <string name="adv_film_grain">Film Grain</string>
+    <string name="adv_sharpness">Sharpness</string>
+    <string name="adv_qm_min">QM Min</string>
+    <string name="adv_qm_max">QM Max</string>
+    <string name="adv_var_boost_strength">Variance Boost Strength</string>
+    <string name="adv_enable_qm">Enable QM</string>
+    <string name="adv_enable_qm_sub">Quantization matrices for cleaner flat areas</string>
+    <string name="adv_film_grain_denoise">Film Grain Denoise</string>
+    <string name="adv_film_grain_denoise_sub">Remove source grain before synthesis</string>
+    <string name="adv_enable_var_boost">Enable Variance Boost</string>
+    <string name="adv_enable_var_boost_sub">Preserve detail in dark or low-contrast scenes</string>
+    <string name="adv_vp9_tune">VP9 Tune</string>
+    <string name="adv_vp9_aq_mode">VP9 AQ Mode</string>
+    <string name="adv_auto_alt_ref">Auto Alt-Ref</string>
+    <string name="adv_auto_alt_ref_sub">Use alternate reference frames for efficiency</string>
+    <string name="adv_realtime_mode">Realtime Mode</string>
+    <string name="adv_realtime_mode_sub">Zero lag-in-frames for low-latency encoding</string>
+    <string name="adv_custom_params">Custom Params</string>
+    <string name="adv_custom_params_hint">e.g. deblock=-1,-1:aq-mode=3</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_apply">Apply</string>
 </resources>
+
+

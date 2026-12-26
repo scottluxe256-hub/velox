@@ -2,6 +2,7 @@ package com.scott.aeroshi.logics
 
 import androidx.compose.runtime.*
 import com.scott.aeroshi.presets.*
+import java.util.Locale
 
 enum class AdvMeOption(val key: String, val label: String) {
     DIA("dia", "Diamond (dia)"),
@@ -221,6 +222,42 @@ class OneAdvancedState(
         markModified()
     }
 
+    fun applyPresetDefaults(presetId: String, presetGopSize: Int? = null) {
+        gopSize = presetGopSize
+        when (presetId.lowercase(Locale.ROOT)) {
+            "anime" -> {
+                refFrames = 6; bframes = 6; rcLookahead = 60; qcomp = 0.65f
+                mbCuTree = true; openGop = false; aqMode = 3; aqStrength = 0.8f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 1.5f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.DETAIL; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 45
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 1
+                autoAltRef = true; isRealtime = false; customParams = ""
+            }
+            "fast" -> {
+                refFrames = 2; bframes = 2; rcLookahead = 15; qcomp = 0.60f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = 0; deblockBeta = 0
+                psyRd = 1.5f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.OFF; psyRdoq = 0.0f
+                sao = true; strongIntraSmoothing = true; svtTune = 0; svtLookahead = 16
+                enableQm = false; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 1
+                autoAltRef = false; isRealtime = true; customParams = ""
+            }
+            else -> {
+                refFrames = 4; bframes = 4; rcLookahead = 40; qcomp = 0.60f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 2.0f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.BALANCED; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 33
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 0
+                autoAltRef = true; isRealtime = false; customParams = ""
+            }
+        }
+    }
+
     /** keyintMin otomatis di balik layar mengikuti gopSize. */
     private fun resolveAutoKeyintMin(): Int? = gopSize?.let { (it / 2).coerceAtLeast(1) }
 
@@ -259,7 +296,3 @@ class OneAdvancedState(
         customParams = this@OneAdvancedState.customParams.trim()
     }.normalize()
 }
-
-@Composable
-fun rememberOneAdvancedState(generalState: OneGeneralState): OneAdvancedState =
-    remember(generalState) { OneAdvancedState(generalState) }

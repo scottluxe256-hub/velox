@@ -367,6 +367,11 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     var sourcePresetName by mutableStateOf<String?>("Signature"); private set; var hasImportedSnapshot by mutableStateOf(false); private set
 
     private var baselineSnapshot: VideoPresetSnapshot? = null; private var importedParamsEnabled: Boolean? = null; internal var lastPresetEffectKey: Pair<Int, Boolean>? = null
+    internal var advancedState: OneAdvancedState? = null
+
+    internal fun attachAdvancedState(adv: OneAdvancedState) {
+        advancedState = adv
+    }
 
     val hasVideo: Boolean get() = oneTopState.pickedVideo != null; val controlsEnabled: Boolean get() = hasVideo && !oneTopState.isCompressing
     val isVideoCopy: Boolean get() = videoCodec.isCopy; val isCustom: Boolean get() = tuneProfile == "custom"; val isModifiedFromPreset: Boolean get() = isCustom && sourcePresetName != null
@@ -466,6 +471,7 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         pixFmt = t.pixFmt; gopSize = preset.gopSize; keyintMin = preset.keyintMin; useMinterpolate = false; fixCfrSetpts = false; colorBt709 = true; colorRange = preset.colorRange
         customParams = null; customWidth = null; customHeight = null; precisionPass = false; mp4MovflagsMode = "faststart"; stripMetadata = true; title = null; importedParamsEnabled = null
         enforceHwLimits(); baselineSnapshot = currentSnapshot()
+        advancedState?.applyPresetDefaults(preset.tuneProfile, preset.gopSize)
     }
 
     fun applyFullSnapshot(config: PresetConfig, snapshotOutputExt: String? = null, snapshotSourcePreset: String? = null, snapshotMp4Movflags: String? = null): String? {
@@ -557,15 +563,8 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
 }
 
 @Composable
-fun rememberOneGeneralState(oneTopState: OneTopState): OneGeneralState {
-    val ctx = LocalContext.current; val hap = LocalHapticFeedback.current; val audio = rememberAudioTrackState(); val rep = remember(ctx) { MediaCodecEvaluator.evaluate(ctx) }
-    val state = remember(ctx, hap, oneTopState, audio, rep) { OneGeneralState(ctx, hap, oneTopState, audio, rep) }
-    SideEffect { oneTopState.attachGeneralProviders({ state.buildPresetConfig() to state.outputExt }, { state.audio.resolvedAudioSourcePath() }, { state.audio.attachedBadgeName }, { state.buildCompressSublabel() }, { state.validateBeforeCompress() }) }
-    val effectKey = oneTopState.activePresetIndex to oneTopState.presetsEnabled; val wasEnabled = remember { booleanArrayOf(effectKey.second) }
-    LaunchedEffect(effectKey) {
-        if (state.lastPresetEffectKey != effectKey) { state.lastPresetEffectKey = effectKey; if (effectKey.second) state.applyPreset(oneTopState.activePreset) else if (wasEnabled[0]) state.onPresetsDisabled() }
-        wasEnabled[0] = effectKey.second
-    }
-    val picked = oneTopState.pickedVideo; LaunchedEffect(picked) { if (picked != null) state.onVideoPickedChanged() }
+fun rememberOneAdvancedState(generalState: OneGeneralState): OneAdvancedState {
+    val state = remember(generalState) { OneAdvancedState(generalState) }
+    SideEffect { generalState.attachAdvancedState(state) }
     return state
 }
