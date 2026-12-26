@@ -18,14 +18,20 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.scott.aeroshi.R
 import com.scott.aeroshi.ui.AeroshiMediaFolder
 import com.scott.aeroshi.ui.AeroshiMediaHelper
 import kotlinx.coroutines.*
 import java.io.File
+import java.nio.ByteBuffer
 
 private val AudioExtensions = setOf("opus", "ogg", "m4a", "aac", "mp3", "flac", "wav", "ac3", "eac3", "alac")
 
@@ -209,11 +215,13 @@ private fun buildPreviewPlayer(
             context: Context,
             enableFloatOutput: Boolean,
             enableAudioTrackPlaybackParams: Boolean,
-        ): androidx.media3.exoplayer.audio.AudioSink =
-            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                // Matikan float output supaya PCM 32-bit float / 24-bit aman diputar di semua driver Android & tidak bentrok dengan AudioBooster
+        ): AudioSink =
+            DefaultAudioSink.Builder(context)
+                // Matikan passthrough AC3/EAC3 & paksa ke jalur PCM 16-bit aman
+                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(To16BitPcmAudioProcessor()))
                 .build()
     }
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -359,4 +367,69 @@ fun rememberVideoPreviewState(
     }
 
     return state
+}
+
+/**
+ * Downconvert PCM 24-bit, 32-bit integer, dan 32-bit float menjadi 16-bit PCM
+ * khusus untuk jalur playback preview agar aman di semua driver AudioTrack dan
+ * kompatibel penuh dengan PreviewAudioBooster (DynamicsProcessing / LoudnessEnhancer).
+ * File hasil kompresi asli tidak diubah sama sekali.
+ */
+@OptIn(UnstableApi::class)
+private class To16BitPcmAudioProcessor : BaseAudioProcessor() {
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        return when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_16BIT -> AudioProcessor.AudioFormat.NOT_SET
+            C.ENCODING_PCM_24BIT,
+            C.ENCODING_PCM_32BIT,
+            C.ENCODING_PCM_FLOAT -> AudioProcessor.AudioFormat(
+                inputAudioFormat.sampleRate,
+                inputAudioFormat.channelCount,
+                C.ENCODING_PCM_16BIT,
+            )
+            else -> AudioProcessor.AudioFormat.NOT_SET
+        }
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val pos = inputBuffer.position()
+        val limit = inputBuffer.limit()
+        val size = limit - pos
+        val outSize = when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_24BIT -> (size / 3) * 2
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> (size / 4) * 2
+            else -> 0
+        }
+        val out = replaceOutputBuffer(outSize)
+        when (inputAudioFormat.encoding) {
+            C.ENCODING_PCM_24BIT -> {
+                var i = pos
+                while (i + 2 < limit) {
+                    // Little-endian 24-bit: ambil 2 byte teratas (LSB dibuang)
+                    out.put(inputBuffer.get(i + 1))
+                    out.put(inputBuffer.get(i + 2))
+                    i += 3
+                }
+            }
+            C.ENCODING_PCM_32BIT -> {
+                var i = pos
+                while (i + 3 < limit) {
+                    // Little-endian 32-bit int: ambil 2 byte teratas
+                    out.put(inputBuffer.get(i + 2))
+                    out.put(inputBuffer.get(i + 3))
+                    i += 4
+                }
+            }
+            C.ENCODING_PCM_FLOAT -> {
+                var i = pos
+                while (i + 3 < limit) {
+                    val sample = (inputBuffer.getFloat(i).coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    out.putShort(sample)
+                    i += 4
+                }
+            }
+        }
+        inputBuffer.position(limit)
+        out.flip()
+    }
 }

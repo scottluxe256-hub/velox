@@ -92,7 +92,7 @@ class PreviewAudioBooster(context: Context) {
             try {
                 val config = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,
-                    1,
+                    2, // Stereo-safe agar tidak bermasalah pada driver yang menolak channelCount = 1
                     false, 0, // Pre-EQ off
                     false, 0, // MBC off -> hilangkan efek drop-drop/pumping
                     false, 0, // Post-EQ off
