@@ -27,12 +27,17 @@ import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.*
 import kotlinx.coroutines.*
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced), OUTPUT(R.string.tab_output),
 }
+
+private const val AEROSHI_PREFS = "aeroshi_home_prefs"
+private const val KEY_LAST_ADV_JSON = "last_advanced_json"
+private const val KEY_LAST_MOVFLAGS = "last_mp4_movflags"
 
 @Composable
 fun AeroshiHomeScreen(
@@ -42,16 +47,28 @@ fun AeroshiHomeScreen(
     generalState: OneGeneralState = rememberOneGeneralState(oneTopState),
     advancedState: OneAdvancedState = rememberOneAdvancedState(generalState),
 ) {
-    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
     var showJsonMenu by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val (cfg, ext) = generalState.buildExportSnapshot()
-        val json = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        val baseJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        val bundleJson = runCatching {
+            JSONObject(baseJson).apply {
+                put("mp4_movflags_mode", generalState.mp4MovflagsMode)
+                put("advanced_raw", advancedState.exportJson())
+            }.toString(2)
+        }.getOrDefault(baseJson)
         scope.launch {
-            val res = withContext(Dispatchers.IO) { runCatching { (ctx.contentResolver.openOutputStream(uri) ?: error("Unable to open destination file.")).bufferedWriter(Charsets.UTF_8).use { it.write(json) } } }
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    (ctx.contentResolver.openOutputStream(uri) ?: error("Unable to open destination file."))
+                        .bufferedWriter(Charsets.UTF_8).use { it.write(bundleJson) }
+                }
+            }
             Toast.makeText(ctx, res.exceptionOrNull()?.message ?: "Preset exported", if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
         }
     }
@@ -59,9 +76,22 @@ fun AeroshiHomeScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val res = withContext(Dispatchers.IO) { runCatching { AeroshiMediaHelper.importPresetJson((ctx.contentResolver.openInputStream(uri) ?: error("Unable to open selected file.")).bufferedReader(Charsets.UTF_8).use { it.readText() }).getOrThrow() } }
-            res.onSuccess { val warn = generalState.applyFullSnapshot(it); Toast.makeText(ctx, warn ?: "Preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }
-                .onFailure { Toast.makeText(ctx, it.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show() }
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = (ctx.contentResolver.openInputStream(uri) ?: error("Unable to open selected file."))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    val root = runCatching { JSONObject(raw.trim()) }.getOrNull()
+                    val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
+                    val movflags = root?.optString("mp4_movflags_mode", "")?.takeIf { it.isNotBlank() }
+                    val advRaw = root?.optString("advanced_raw", "")?.takeIf { it.isNotBlank() }
+                    Triple(cfg, movflags, advRaw)
+                }
+            }
+            res.onSuccess { (cfg, movflags, advRaw) ->
+                val warn = generalState.applyFullSnapshot(cfg, snapshotMp4Movflags = movflags)
+                advRaw?.let { advancedState.importJson(it) }
+                Toast.makeText(ctx, warn ?: "Preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            }.onFailure { Toast.makeText(ctx, it.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -69,24 +99,46 @@ fun AeroshiHomeScreen(
     val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
 
     BoxWithConstraints(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        val w = maxWidth; val hPad = horizontalPadFor(w)
+        val w = maxWidth
+        val hPad = horizontalPadFor(w)
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 104.dp)) {
             AeroshiOneTopSection(oneTopState, w, hPad, activeVideoCodec = if (showPlaceholder) null else generalState.videoCodec, compressSublabelOverride = compressSub)
             Spacer(Modifier.height(22.dp))
             VideoConfigTabRow(
-                activeTab, { activeTab = it },
+                activeTab = activeTab,
+                onTabSelect = { activeTab = it },
                 onSaveClick = {
                     val (cfg, ext) = generalState.buildExportSnapshot()
+                    val advJson = advancedState.exportJson()
+                    val movflags = generalState.mp4MovflagsMode
                     scope.launch {
-                        val ok = withContext(Dispatchers.IO) { runCatching { AeroshiMediaHelper.saveLastVideoPreset(ctx.applicationContext, cfg, ext, cfg.sourcePreset) }.isSuccess }
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                AeroshiMediaHelper.saveLastVideoPreset(ctx.applicationContext, cfg, ext, cfg.sourcePreset)
+                                ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                                    .edit()
+                                    .putString(KEY_LAST_ADV_JSON, advJson)
+                                    .putString(KEY_LAST_MOVFLAGS, movflags)
+                                    .apply()
+                            }.isSuccess
+                        }
                         Toast.makeText(ctx, if (ok) "Preset saved" else "Failed to save preset", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onLastClick = {
                     scope.launch {
-                        val loaded = withContext(Dispatchers.IO) { AeroshiMediaHelper.loadLastVideoPreset(ctx.applicationContext) }
-                        if (loaded == null) Toast.makeText(ctx, "No saved preset yet", Toast.LENGTH_SHORT).show()
-                        else { val warn = generalState.applyFullSnapshot(loaded); Toast.makeText(ctx, warn ?: "Loaded last saved preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }
+                        val (loaded, advJson, movflags) = withContext(Dispatchers.IO) {
+                            val cfg = AeroshiMediaHelper.loadLastVideoPreset(ctx.applicationContext)
+                            val prefs = ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                            Triple(cfg, prefs.getString(KEY_LAST_ADV_JSON, null), prefs.getString(KEY_LAST_MOVFLAGS, null))
+                        }
+                        if (loaded == null) {
+                            Toast.makeText(ctx, "No saved preset yet", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val warn = generalState.applyFullSnapshot(loaded, snapshotMp4Movflags = movflags)
+                            advJson?.let { advancedState.importJson(it) }
+                            Toast.makeText(ctx, warn ?: "Loaded last saved preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
                 onMoreClick = { showJsonMenu = true },
@@ -102,7 +154,14 @@ fun AeroshiHomeScreen(
                     Modifier.fillMaxWidth().padding(horizontal = hPad).height(120.dp).clip(RoundedCornerShape(16.dp))
                         .background(AeroshiColors.Surface).border(1.dp, AeroshiColors.Divider, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
-                ) { Text(stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)), color = AeroshiColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                ) {
+                    Text(
+                        stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)),
+                        color = AeroshiColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
     }
