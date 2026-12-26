@@ -11,11 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +40,6 @@ import java.util.Locale
 
 private val selectableAudioPresets = AudioTuneProfile.entries.filter { it != AudioTuneProfile.CUSTOM }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AeroshiOneOutput(
     state: VideoOutputState,
@@ -272,28 +267,14 @@ fun AeroshiOneOutput(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    val sliderState = rememberSliderState(
+                    AeroshiGlassSlider(
                         value = norm.extraStereoWidth,
                         valueRange = 1.0f..1.6f,
-                    )
-                    LaunchedEffect(norm.extraStereoWidth) {
-                        if (sliderState.value != norm.extraStereoWidth) {
-                            sliderState.value = norm.extraStereoWidth
-                        }
-                    }
-                    Slider(
-                        state = sliderState,
-                        onValueChange = {
-                            val clamped = it.coerceIn(1.0f, 1.6f)
-                            sliderState.value = clamped
-                            onStateChange(norm.copy(extraStereoWidth = clamped))
-                        },
+                        step = 0.05f,
                         enabled = enabled,
-                        colors = SliderDefaults.colors(
-                            thumbColor = AeroshiColors.TextActiveTab,
-                            activeTrackColor = AeroshiColors.TextActiveTab,
-                            inactiveTrackColor = AeroshiColors.SlateBorder,
-                        ),
+                        onValueChange = { onStateChange(norm.copy(extraStereoWidth = it)) },
+                        minusContentDescription = stringResource(R.string.cd_slider_decrease),
+                        plusContentDescription = stringResource(R.string.cd_slider_increase),
                     )
                 }
             }
