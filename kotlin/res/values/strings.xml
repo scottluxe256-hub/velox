@@ -258,6 +258,30 @@
     <string name="out_audio_bit_depth">Audio bit depth</string>
     <string name="out_pad_audio">Pad audio to video</string>
     <string name="out_pad_audio_sub">Extend silent tail if audio is shorter</string>
+    <string name="out_keep">Keep</string>
+    <string name="out_audio_preset">Audio preset</string>
+    <string name="out_audio_preset_sub">Apply tuned EQ and stereo profile</string>
+    <string name="out_audio_preset_select">Preset profile</string>
+    <string name="out_channels">Channels</string>
+    <string name="out_ch_keep">Keep</string>
+    <string name="out_ch_mono">Mono</string>
+    <string name="out_ch_stereo">Stereo</string>
+    <string name="out_soxr">SoXR resampler</string>
+    <string name="out_soxr_sub">High-precision 28-bit audio resampling when changing sample rate.</string>
+    <string name="out_extra_stereo">Extra stereo</string>
+    <string name="out_extra_stereo_sub">Widen stereo soundstage using FFmpeg extrastereo filter.</string>
+    <string name="out_stereo_width">Stereo width</string>
+    <string name="out_ap_signature_sub">Clean mids, airy highs &amp; wide stereo</string>
+    <string name="out_ap_enhanced_sub">Pop vocal boost with subtle reverb</string>
+    <string name="out_ap_slowed_sub">0.90x speed with deep reverb</string>
+    <string name="out_ap_flow_sub">Warm bass &amp; smooth limiter for EDM</string>
+    <string name="out_ap_clear_sub">Removes muddiness for crisp clarity</string>
+    <string name="out_ap_dj_sub">Heavy bass split &amp; wide club stereo</string>
+    <string name="out_ap_balanced_sub">Natural sound with subtle highpass</string>
+    <string name="out_ap_bass_sub">Punchy low-end boost</string>
+    <string name="out_ap_vocal_sub">Focused voice for podcasts</string>
+    <string name="out_ap_bright_sub">Energetic rock &amp; treble lift</string>
+    <string name="out_ap_normalize_sub">Dynamic loudness leveling</string>
 </resources>
 
 

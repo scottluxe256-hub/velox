@@ -79,7 +79,7 @@ fun buildVideoFilter(opts: FilterOptions, p: VideoParams): FilterPlan {
     val srcFps = roundFps(opts.sourceFps)
     when {
         p.useMinterpolate -> {
-            val t = requireNotNull(targetFps) { "Target FPS wajib dipilih saat minterpolation aktif." }
+            val t = targetFps ?: requireNotNull(srcFps) { "Target FPS wajib dipilih saat minterpolation aktif." }
             if (srcFps != null) chain += "setpts=N/($srcFps*TB)" else skipped = true
             chain += "minterpolate=fps=$t:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
             forceCfr = true; outRate = "$t"; effFps = t

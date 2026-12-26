@@ -11,9 +11,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,9 @@ import com.scott.aeroshi.presets.ScaleAlgo
 import com.scott.aeroshi.presets.VideoCodec
 import java.util.Locale
 
+private val selectableAudioPresets = AudioTuneProfile.entries.filter { it != AudioTuneProfile.CUSTOM }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AeroshiOneOutput(
     state: VideoOutputState,
@@ -185,13 +190,29 @@ fun AeroshiOneOutput(
 
         // Card Audio Output Detail
         AeroshiGlassCard(enabled = enabled) {
-            AeroshiSettingRow(
+            OutputToggleRow(
                 icon = Lucide.SlidersHorizontal,
-                label = "Audio Preset",
-                value = audioTuneProfileLabel(norm.audioTuneProfile),
+                title = stringResource(R.string.out_audio_preset),
+                subtitle = stringResource(R.string.out_audio_preset_sub),
+                checked = norm.audioPresetEnabled,
                 enabled = enabled,
-                onClick = { activeSheet = OutputSheet.AUDIO_PRESET },
+                onCheckedChange = {
+                    if (!it && activeSheet == OutputSheet.AUDIO_PRESET) activeSheet = null
+                    onStateChange(norm.copy(audioPresetEnabled = it))
+                },
             )
+            AnimatedVisibility(visible = norm.audioPresetEnabled) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AeroshiDivider(horizontalPadding = 14.dp)
+                    AeroshiSettingRow(
+                        icon = Lucide.Music,
+                        label = stringResource(R.string.out_audio_preset_select),
+                        value = audioTuneProfileLabel(norm.audioTuneProfile),
+                        enabled = enabled,
+                        onClick = { activeSheet = OutputSheet.AUDIO_PRESET },
+                    )
+                }
+            }
             AeroshiDivider(horizontalPadding = 14.dp)
             AeroshiSettingRow(
                 icon = Lucide.AudioLines,
@@ -211,8 +232,8 @@ fun AeroshiOneOutput(
             AeroshiDivider(horizontalPadding = 14.dp)
             OutputToggleRow(
                 icon = Lucide.Sparkles,
-                title = "SoXR Resampler",
-                subtitle = "High-precision 28-bit audio resampling when changing sample rate.",
+                title = stringResource(R.string.out_soxr),
+                subtitle = stringResource(R.string.out_soxr_sub),
                 checked = norm.useSoxr,
                 enabled = enabled,
                 onCheckedChange = { onStateChange(norm.copy(useSoxr = it)) },
@@ -220,8 +241,8 @@ fun AeroshiOneOutput(
             AeroshiDivider(horizontalPadding = 14.dp)
             OutputToggleRow(
                 icon = Lucide.Headphones,
-                title = "Extra Stereo",
-                subtitle = "Widen stereo soundstage using FFmpeg extrastereo filter.",
+                title = stringResource(R.string.out_extra_stereo),
+                subtitle = stringResource(R.string.out_extra_stereo_sub),
                 checked = norm.extraStereoEnabled,
                 enabled = enabled,
                 onCheckedChange = { onStateChange(norm.copy(extraStereoEnabled = it)) },
@@ -239,7 +260,7 @@ fun AeroshiOneOutput(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Stereo Width",
+                            stringResource(R.string.out_stereo_width),
                             color = AeroshiColors.TextMuted,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -251,10 +272,22 @@ fun AeroshiOneOutput(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Slider(
+                    val sliderState = rememberSliderState(
                         value = norm.extraStereoWidth,
-                        onValueChange = { onStateChange(norm.copy(extraStereoWidth = it.coerceIn(1.0f, 1.6f))) },
                         valueRange = 1.0f..1.6f,
+                    )
+                    LaunchedEffect(norm.extraStereoWidth) {
+                        if (sliderState.value != norm.extraStereoWidth) {
+                            sliderState.value = norm.extraStereoWidth
+                        }
+                    }
+                    Slider(
+                        state = sliderState,
+                        onValueChange = {
+                            val clamped = it.coerceIn(1.0f, 1.6f)
+                            sliderState.value = clamped
+                            onStateChange(norm.copy(extraStereoWidth = clamped))
+                        },
                         enabled = enabled,
                         colors = SliderDefaults.colors(
                             thumbColor = AeroshiColors.TextActiveTab,
@@ -320,13 +353,15 @@ fun AeroshiOneOutput(
             onSelect = { onStateChange(norm.copy(profile = it)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.AUDIO_PRESET -> AeroshiOptionBottomSheet(
-            title = "Audio Preset",
-            options = AudioTuneProfile.entries.map { SheetOption(it, audioTuneProfileLabel(it), audioTuneProfileSub(it)) },
-            selected = norm.audioTuneProfile,
-            onSelect = { onStateChange(norm.copy(audioTuneProfile = it)) },
-            onDismiss = { activeSheet = null },
-        )
+        OutputSheet.AUDIO_PRESET -> if (norm.audioPresetEnabled) {
+            AeroshiOptionBottomSheet(
+                title = stringResource(R.string.out_audio_preset),
+                options = selectableAudioPresets.map { SheetOption(it, audioTuneProfileLabel(it), audioTuneProfileSub(it)) },
+                selected = norm.audioTuneProfile,
+                onSelect = { onStateChange(norm.copy(audioTuneProfile = it)) },
+                onDismiss = { activeSheet = null },
+            )
+        }
         OutputSheet.SAMPLE_RATE -> AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_sample_rate),
             options = allowedSampleRates(audioCodec).map { SheetOption(it, sampleRateLabel(it)) },
@@ -344,7 +379,11 @@ private fun OutputChannelsRow(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    val options = listOf("keep" to "Keep", "mono" to "Mono", "stereo" to "Stereo")
+    val options = listOf(
+        "keep" to stringResource(R.string.out_ch_keep),
+        "mono" to stringResource(R.string.out_ch_mono),
+        "stereo" to stringResource(R.string.out_ch_stereo),
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -354,42 +393,14 @@ private fun OutputChannelsRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AeroshiIconBadge(Lucide.Volume2)
-            Text("Channels", color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.out_channels), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { (key, label) ->
-                val isSelected = selected == key
-                val bg = if (isSelected) AeroshiColors.TextActiveTab.copy(alpha = 0.16f) else AeroshiColors.Slate1.copy(0.28f)
-                val border = if (isSelected) AeroshiColors.TextActiveTab else AeroshiColors.SlateBorder
-                val txt = if (isSelected) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bg)
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .clickable(
-                            enabled = enabled,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.RadioButton,
-                        ) { onSelect(key) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = txt,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        AeroshiPillSelector(
+            options = options,
+            selected = selected,
+            enabled = enabled,
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -480,20 +491,23 @@ private fun OutputTextFieldRow(
     }
 }
 
+@Composable
 private fun colorSpaceLabel(cs: ColorSpace): String = when (cs) {
-    ColorSpace.KEEP -> "Keep"
+    ColorSpace.KEEP -> stringResource(R.string.out_keep)
     ColorSpace.BT709 -> "BT.709 (HD)"
     ColorSpace.BT601_NTSC -> "BT.601 NTSC"
     ColorSpace.BT601_PAL -> "BT.601 PAL"
     ColorSpace.BT2020 -> "BT.2020 (HDR)"
 }
 
+@Composable
 private fun colorRangeLabel(cr: ColorRange): String = when (cr) {
-    ColorRange.KEEP -> "Keep"
+    ColorRange.KEEP -> stringResource(R.string.out_keep)
     ColorRange.LIMITED -> "Limited (TV)"
     ColorRange.FULL -> "Full (PC)"
 }
 
+@Composable
 private fun scaleAlgoLabel(sa: ScaleAlgo): String = when (sa) {
     ScaleAlgo.SPLINE -> "Spline"
     ScaleAlgo.LANCZOS -> "Lanczos"
@@ -503,8 +517,9 @@ private fun scaleAlgoLabel(sa: ScaleAlgo): String = when (sa) {
     ScaleAlgo.NEIGHBOR -> "Nearest"
 }
 
+@Composable
 private fun profileLabel(p: Profile): String = when (p) {
-    Profile.AUTO -> "Auto"
+    Profile.AUTO -> stringResource(R.string.adv_auto)
     Profile.BASELINE -> "Baseline"
     Profile.MAIN -> "Main"
     Profile.HIGH -> "High"
@@ -514,6 +529,7 @@ private fun profileLabel(p: Profile): String = when (p) {
     Profile.VP9_2 -> "Profile 2 (10-bit)"
 }
 
+@Composable
 private fun audioTuneProfileLabel(p: AudioTuneProfile): String = when (p) {
     AudioTuneProfile.SIGNATURE -> "Signature"
     AudioTuneProfile.ENHANCED -> "Enhanced"
@@ -526,20 +542,21 @@ private fun audioTuneProfileLabel(p: AudioTuneProfile): String = when (p) {
     AudioTuneProfile.VOCAL -> "Vocal"
     AudioTuneProfile.BRIGHT -> "Bright"
     AudioTuneProfile.NORMALIZE -> "Normalize"
-    AudioTuneProfile.CUSTOM -> "Custom"
+    AudioTuneProfile.CUSTOM -> "Signature"
 }
 
+@Composable
 private fun audioTuneProfileSub(p: AudioTuneProfile): String = when (p) {
-    AudioTuneProfile.SIGNATURE -> "Clean mids, airy highs & wide stereo"
-    AudioTuneProfile.ENHANCED -> "Pop vocal boost with subtle reverb"
-    AudioTuneProfile.SLOWED -> "0.90x speed with deep reverb"
-    AudioTuneProfile.FLOW -> "Warm bass & smooth limiter for EDM"
-    AudioTuneProfile.CLEAR -> "Removes muddiness for crisp clarity"
-    AudioTuneProfile.DJ -> "Heavy bass split & wide club stereo"
-    AudioTuneProfile.BALANCED -> "Natural sound with subtle highpass"
-    AudioTuneProfile.BASS -> "Punchy low-end boost"
-    AudioTuneProfile.VOCAL -> "Focused voice for podcasts"
-    AudioTuneProfile.BRIGHT -> "Energetic rock & treble lift"
-    AudioTuneProfile.NORMALIZE -> "Dynamic loudness leveling"
-    AudioTuneProfile.CUSTOM -> "Manual audio tuning"
+    AudioTuneProfile.SIGNATURE -> stringResource(R.string.out_ap_signature_sub)
+    AudioTuneProfile.ENHANCED -> stringResource(R.string.out_ap_enhanced_sub)
+    AudioTuneProfile.SLOWED -> stringResource(R.string.out_ap_slowed_sub)
+    AudioTuneProfile.FLOW -> stringResource(R.string.out_ap_flow_sub)
+    AudioTuneProfile.CLEAR -> stringResource(R.string.out_ap_clear_sub)
+    AudioTuneProfile.DJ -> stringResource(R.string.out_ap_dj_sub)
+    AudioTuneProfile.BALANCED -> stringResource(R.string.out_ap_balanced_sub)
+    AudioTuneProfile.BASS -> stringResource(R.string.out_ap_bass_sub)
+    AudioTuneProfile.VOCAL -> stringResource(R.string.out_ap_vocal_sub)
+    AudioTuneProfile.BRIGHT -> stringResource(R.string.out_ap_bright_sub)
+    AudioTuneProfile.NORMALIZE -> stringResource(R.string.out_ap_normalize_sub)
+    AudioTuneProfile.CUSTOM -> stringResource(R.string.out_ap_signature_sub)
 }

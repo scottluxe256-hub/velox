@@ -22,6 +22,7 @@ data class VideoOutputState(
     val fixCfrSetpts: Boolean = false,
     val useMinterpolate: Boolean = false,
     val isHdr10: Boolean = false,
+    val audioPresetEnabled: Boolean = false,
     val audioTuneProfile: AudioTuneProfile = AudioTuneProfile.SIGNATURE,
     val sampleRate: Int = 48_000,
     val audioChannels: String = "keep",
@@ -91,6 +92,7 @@ fun VideoOutputState.applyNormalized(codec: VideoCodec, audioCodec: AudioCodec =
     val validPixFmts = allowedPixFmtsFor(codec)
     val validProfiles = allowedProfilesFor(codec)
     val validSampleRates = allowedSampleRates(audioCodec)
+    val normalizedTuneProfile = if (audioTuneProfile == AudioTuneProfile.CUSTOM) AudioTuneProfile.SIGNATURE else audioTuneProfile
     return copy(
         outputExt = if (outputExt in validContainers) outputExt else validContainers.first(),
         pixFmt = if (pixFmt in validPixFmts) pixFmt else validPixFmts.first(),
@@ -99,6 +101,7 @@ fun VideoOutputState.applyNormalized(codec: VideoCodec, audioCodec: AudioCodec =
         tagHvc1 = if (codec.isHevcFamily && outputExt in setOf("mp4", "mov")) tagHvc1 else false,
         isHdr10 = if (codec == VideoCodec.H265 && pixFmt == "yuv420p10le") isHdr10 else false,
         fixCfrSetpts = if (useMinterpolate) false else fixCfrSetpts,
+        audioTuneProfile = normalizedTuneProfile,
         audioChannels = if (audioCodec == AudioCodec.FDK_AAC_HE || audioCodec == AudioCodec.FDK_AAC_HE_V2) {
             "keep"
         } else if (audioChannels in setOf("keep", "mono", "stereo")) {
@@ -181,6 +184,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
         put("fix_cfr_setpts", data.fixCfrSetpts)
         put("use_minterpolate", data.useMinterpolate)
         put("is_hdr10", data.isHdr10)
+        put("audio_preset_enabled", data.audioPresetEnabled)
         put("audio_tune_profile", data.audioTuneProfile.name)
         put("sample_rate", data.sampleRate)
         put("audio_channels", data.audioChannels)
@@ -205,6 +209,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
             fixCfrSetpts = o.optBoolean("fix_cfr_setpts", data.fixCfrSetpts),
             useMinterpolate = o.optBoolean("use_minterpolate", data.useMinterpolate),
             isHdr10 = o.optBoolean("is_hdr10", data.isHdr10),
+            audioPresetEnabled = o.optBoolean("audio_preset_enabled", data.audioPresetEnabled),
             audioTuneProfile = runCatching { AudioTuneProfile.valueOf(o.optString("audio_tune_profile", data.audioTuneProfile.name)) }.getOrDefault(data.audioTuneProfile),
             sampleRate = o.optInt("sample_rate", data.sampleRate),
             audioChannels = o.optString("audio_channels", data.audioChannels),
