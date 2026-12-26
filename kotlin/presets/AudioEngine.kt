@@ -278,6 +278,9 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
                 else -> Unit
             }
         }
+        else -> Unit
+    }
+
     val sr = resolveSampleRate(codec, opts.sampleRate?.takeIf { it > 0 } ?: 48_000)
     args += listOf("-ar", "$sr")
 
