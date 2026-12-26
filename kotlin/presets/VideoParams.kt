@@ -203,7 +203,3 @@ internal class ParamList {
     fun joinColon(): String = items.values.joinToString(":") { (k, v) -> if (v.isEmpty()) k else "$k=$v" }
     fun entries(): Collection<Pair<String, String>> = items.values
 }
-
-private fun Double.finiteOr(fb: Double) = if (isFinite()) this else fb
-internal fun Double.fmt(): String = String.format(Locale.ROOT, "%.2f", if (!isFinite() || abs(this) < 1e-9) 0.0 else this)
-    .trimEnd('0').let { if (it.endsWith('.')) "${it}0" else it }

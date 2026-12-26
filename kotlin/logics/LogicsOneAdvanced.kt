@@ -157,8 +157,7 @@ class OneAdvancedState(
         }
 
     private fun markModified() {
-        // Ganti ke helper status custom yang ada di OneGeneralState (misal onUserEdit / markCustom)
-        generalState.onUserEdit()
+        generalState.markCustomIfNeeded()
     }
 
     fun onSelectGop(value: Int?) {
