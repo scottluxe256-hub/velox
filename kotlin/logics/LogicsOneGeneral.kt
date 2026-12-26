@@ -2,6 +2,7 @@ package com.scott.aeroshi.logics
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -565,7 +566,14 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
 @Composable
 fun rememberOneGeneralState(
     oneTopState: OneTopState,
-    codecReport: DeviceCodecReport = remember { DeviceCodecReport() },
+    codecReport: DeviceCodecReport = remember {
+        DeviceCodecReport(
+            deviceName = Build.MODEL.orEmpty(),
+            androidSdk = Build.VERSION.SDK_INT,
+            encoders = emptyList(),
+            decoders = emptyList(),
+        )
+    },
     audio: AudioTrackState = rememberAudioTrackState(),
 ): OneGeneralState {
     val context = LocalContext.current
