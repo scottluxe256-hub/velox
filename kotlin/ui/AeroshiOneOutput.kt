@@ -365,17 +365,30 @@ private fun OutputChannelsRow(
         "mono" to stringResource(R.string.out_ch_mono),
         "stereo" to stringResource(R.string.out_ch_stereo),
     )
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             AeroshiIconBadge(Lucide.Volume2)
-            Text(stringResource(R.string.out_channels), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(
+                stringResource(R.string.out_channels),
+                color = AeroshiColors.TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Spacer(Modifier.width(8.dp))
         AeroshiPillSelector(
             options = options,
             selected = selected,
