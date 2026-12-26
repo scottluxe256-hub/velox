@@ -150,7 +150,7 @@ fun AeroshiOneAdvancedSection(
                 }
                 if (state.isX265) {
                     AeroshiDivider()
-                    AeroshiSettingRow(Lucide.Sliders, stringResource(R.string.adv_rdoq_preset), state.rdoqPreset.label, enabled, { showRdoq = true })
+                    AeroshiSettingRow(Lucide.SlidersHorizontal, stringResource(R.string.adv_rdoq_preset), state.rdoqPreset.label, enabled, { showRdoq = true })
                     if (state.rdoqPreset.level > 0) {
                         Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 13.dp)) {
                             AdvSliderBlock(

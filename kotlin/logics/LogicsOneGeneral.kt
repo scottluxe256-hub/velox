@@ -1,4 +1,4 @@
-  package com.scott.aeroshi.logics
+package com.scott.aeroshi.logics
 
 import android.content.Context
 import android.net.Uri
@@ -559,6 +559,25 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         if (!hasVideo && !oneTopState.presetsEnabled && !hasImportedSnapshot) return "— · —"; if (videoCodec.isCopy) return "Copy"
         val rc = when (rateControl) { VideoRateControlMode.CRF -> "CRF $crf"; VideoRateControlMode.VBR -> "VBR ${formatBitrateKbps(videoBitrateKbps).replace(" ", "")}"; VideoRateControlMode.CBR -> "CBR ${formatBitrateKbps(videoBitrateKbps).replace(" ", "")}" }
         return "${videoCodec.shortLabel} · $rc"
+    }
+}
+
+@Composable
+fun rememberOneGeneralState(
+    oneTopState: OneTopState,
+    audio: AudioTrackState = rememberAudioTrackState(),
+    codecReport: DeviceCodecReport = rememberDeviceCodecReport(),
+): OneGeneralState {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    return remember(context, haptic, oneTopState, audio, codecReport) {
+        OneGeneralState(
+            context = context,
+            haptic = haptic,
+            oneTopState = oneTopState,
+            audio = audio,
+            codecReport = codecReport,
+        )
     }
 }
 
