@@ -195,11 +195,9 @@ try {
                             }
                         }
                     }
-                }         }
-    }
-} catch (_: Exception) {}
+                } catch (_: Exception) {}
 
-val exitCode = try {
+                val exitCode = try {
                     proc.waitFor()
                 } catch (_: InterruptedException) {
                     proc.destroyForcibly(); Thread.currentThread().interrupt(); null
@@ -260,11 +258,6 @@ private fun cleanupTwoPassLogs(tempDir: String) {
         if (it.name.startsWith("aeroshi_2pass")) deleteQuietly(it)
     }
 }
-
-    private fun cleanupTwoPassLogs(tempDir: String) {
-        if (tempDir.isBlank()) return
-        File(tempDir).listFiles()?.forEach { if (it.name.startsWith("aeroshi_2pass")) runCatching { it.delete() } }
-    }
 
 private fun cleanupHeicTemps(tempDir: String) {
     if (tempDir.isBlank()) return

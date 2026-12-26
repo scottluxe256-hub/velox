@@ -86,12 +86,12 @@ class OneOutputState(private val generalState: OneGeneralState) {
         private set
 
     val activeCodec: VideoCodec
-        get() = when (generalState.videoCodec.lowercase()) {
-            "h264", "libx264", "avc" -> VideoCodec.H264
-            "av1", "libsvtav1" -> VideoCodec.AV1_SVT
-            "vp9", "libvpx-vp9" -> VideoCodec.VP9
-            "h264_mediacodec" -> VideoCodec.H264_MC
-            "hevc_mediacodec" -> VideoCodec.HEVC_MC
+        get() = when (generalState.videoCodec) {
+            VideoCodecSpec.H264 -> VideoCodec.H264
+            VideoCodecSpec.H264_HW -> VideoCodec.H264_MC
+            VideoCodecSpec.H265_HW -> VideoCodec.HEVC_MC
+            VideoCodecSpec.AV1, VideoCodecSpec.AV1_HW -> VideoCodec.AV1_SVT
+            VideoCodecSpec.VP9, VideoCodecSpec.VP9_HW -> VideoCodec.VP9
             else -> VideoCodec.H265
         }
 

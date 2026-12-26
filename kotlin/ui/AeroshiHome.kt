@@ -124,7 +124,7 @@ fun AeroshiHomeScreen(
         generalState.lastPresetEffectKey = key
         if (oneTopState.presetsEnabled) {
             generalState.applyPreset(oneTopState.activePreset)
-            outputState.applyPreset(com.scott.aeroshi.presets.PresetName.parse(oneTopState.activePreset.name))
+            outputState.applyPreset(com.scott.aeroshi.presets.PresetName.parse(oneTopState.activePreset.id))
         } else {
             generalState.onPresetsDisabled()
         }
