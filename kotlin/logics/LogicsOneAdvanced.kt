@@ -351,7 +351,57 @@ class OneAdvancedState(private val generalState: OneGeneralState) {
                 sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 45
                 enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
                 enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 1
-                autoAltRef = true; isRealtime = false; customParams = ""
+                autoAltRef = true; isRealtime = false
+            }
+            "cinematic" -> {
+                me = Me.STAR; refFrames = 5; bframes = 4; rcLookahead = 50; qcomp = 0.70f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 2.0f; psyTrellis = 0.1f; rdoqPreset = AdvRdoqPreset.SHARP; psyRdoq = 2.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 45
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 4; filmGrainDenoise = false
+                enableVarianceBoost = true; varianceBoostStrength = 2; svtSharpness = 0
+                vp9Tune = Vp9Tune.FILM; vp9AqMode = 2; autoAltRef = true; isRealtime = false
+            }
+            "archive" -> {
+                me = Me.UMH; refFrames = 6; bframes = 6; rcLookahead = 60; qcomp = 0.60f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 1.8f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.DETAIL; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 50
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 1
+                autoAltRef = true; isRealtime = false
+            }
+            "screen" -> {
+                me = Me.HEX; refFrames = 4; bframes = 4; rcLookahead = 30; qcomp = 0.60f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 0.9f
+                deblockEnabled = true; deblockAlpha = -2; deblockBeta = -2
+                psyRd = 2.0f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.BALANCED; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 1; svtLookahead = 25
+                enableQm = false; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 1; vp9Tune = Vp9Tune.SCREEN; vp9AqMode = 1
+                autoAltRef = true; isRealtime = false
+            }
+            "game" -> {
+                me = Me.HEX; refFrames = 4; bframes = 3; rcLookahead = 30; qcomp = 0.65f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 1.8f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.BALANCED; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 30
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 2
+                autoAltRef = true; isRealtime = false
+            }
+            "balanced" -> {
+                me = Me.HEX; refFrames = 3; bframes = 4; rcLookahead = 30; qcomp = 0.60f
+                mbCuTree = true; openGop = false; aqMode = 2; aqStrength = 1.0f
+                deblockEnabled = true; deblockAlpha = -1; deblockBeta = -1
+                psyRd = 1.8f; psyTrellis = 0.0f; rdoqPreset = AdvRdoqPreset.BALANCED; psyRdoq = 1.0f
+                sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 28
+                enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
+                enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 0
+                autoAltRef = true; isRealtime = false
             }
             "fast" -> {
                 me = Me.HEX; refFrames = 2; bframes = 2; rcLookahead = 15; qcomp = 0.60f
@@ -361,7 +411,7 @@ class OneAdvancedState(private val generalState: OneGeneralState) {
                 sao = true; strongIntraSmoothing = true; svtTune = 0; svtLookahead = 16
                 enableQm = false; filmGrain = 0; filmGrainDenoise = false
                 enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 1
-                autoAltRef = false; isRealtime = true; customParams = ""
+                autoAltRef = false; isRealtime = true
             }
             else -> {
                 me = Me.HEX; refFrames = 4; bframes = 4; rcLookahead = 40; qcomp = 0.60f
@@ -371,7 +421,7 @@ class OneAdvancedState(private val generalState: OneGeneralState) {
                 sao = false; strongIntraSmoothing = false; svtTune = 0; svtLookahead = 33
                 enableQm = true; qmMin = 0; qmMax = 15; filmGrain = 0; filmGrainDenoise = false
                 enableVarianceBoost = false; svtSharpness = 0; vp9Tune = Vp9Tune.DEFAULT; vp9AqMode = 0
-                autoAltRef = true; isRealtime = false; customParams = ""
+                autoAltRef = true; isRealtime = false
             }
         }
     }

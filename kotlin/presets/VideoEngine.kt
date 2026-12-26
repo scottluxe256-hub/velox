@@ -130,24 +130,29 @@ fun buildVideoCodecArgs(cfg: VideoEncodeConfig): List<String> {
 
     when (c) {
         VideoCodec.H264, VideoCodec.H265 -> {
-            val profile = when (c to pixFmt) {
+            val autoProfile = when (c to pixFmt) {
                 VideoCodec.H264 to "yuv420p" -> "high"
                 VideoCodec.H264 to "yuv420p10le" -> "high10"
                 VideoCodec.H265 to "yuv420p" -> "main"
                 VideoCodec.H265 to "yuv420p10le" -> "main10"
                 else -> error("pix_fmt '$pixFmt' tidak didukung untuk ${c.encoder}.")
             }
+            val profile = p.profile.takeIf {
+                (c == VideoCodec.H264 && it in setOf(Profile.BASELINE, Profile.MAIN, Profile.HIGH, Profile.HIGH10)) ||
+                    (c == VideoCodec.H265 && it in setOf(Profile.MAIN, Profile.MAIN10))
+            }?.wire ?: autoProfile
             val preset = (cfg.encoderPreset?.trim()?.takeIf { it.isNotEmpty() } ?: c.defaultPreset).lowercase(Locale.ROOT)
             require(preset in VALID_X26X_PRESETS) { "Preset ${c.encoder} '$preset' tidak valid." }
             args += listOf("-preset", preset, "-profile:v", profile, "-pix_fmt", pixFmt, "-g", "$gop", "-keyint_min", "$keyintMin")
             if (c == VideoCodec.H265 && p.tagHvc1) args += listOf("-tag:v", "hvc1")
         }
         VideoCodec.VP9 -> {
-            val profile = when (pixFmt) {
+            val autoProfile = when (pixFmt) {
                 "yuv420p", "yuva420p" -> "0"
                 "yuv420p10le" -> "2"
                 else -> error("pix_fmt '$pixFmt' tidak didukung untuk VP9.")
             }
+            val profile = p.profile.takeIf { it in setOf(Profile.VP9_0, Profile.VP9_2) }?.wire ?: autoProfile
             val (deadline, cpu) = parseVp9Speed(cfg.encoderPreset)
             vp9Realtime = deadline == "realtime"
             val tileCols = when (cfg.shortSide) { in 1..360 -> 0; in 361..719 -> 1; in 720..1080 -> 2; in 1081..4320 -> 3; else -> 2 }
@@ -187,53 +192,81 @@ fun buildVideoCodecArgs(cfg: VideoEncodeConfig): List<String> {
     }
 
     when (c) {
-        VideoCodec.H264 -> buildList {
-            add("ref=${p.refFrames}"); add("bframes=${p.bframes}"); add("aq-mode=${p.aqMode}")
-            add("aq-strength=${p.aqStrength.fmt()}"); add("qcomp=${p.qcomp.fmt()}"); add("rc-lookahead=${p.rcLookahead}")
-            add("me=${p.me.key}"); add("merange=${p.merange}"); add("subme=${p.subme}")
-            add("mbtree=${if (p.mbCuTree) 1 else 0}"); add("open-gop=${if (p.openGop) 1 else 0}")
-            p.deblock?.let { add("deblock=${it.alpha},${it.beta}") }
-            p.psyRd?.let { add("psy-rd=${it.fmt()},${(p.psyTrellis ?: 0.0).fmt()}") }
-            p.colorSpace.prim?.let { add("colorprim=$it") }
-            p.colorSpace.trc?.let { add("transfer=$it") }
-            p.colorSpace.matrix?.let { add("colormatrix=$it") }
-            p.colorRange.x264?.let { add("fullrange=$it") }
-            if (isCbr) { add("nal-hrd=cbr"); add("force-cfr=1") }
-            if (p.customParams.isNotBlank()) add(p.customParams.trim())
-        }.takeIf { it.isNotEmpty() }?.let { args += listOf("-x264-params", it.joinToString(":")) }
+        VideoCodec.H264 -> ParamList().apply {
+            set("ref", "${p.refFrames}")
+            set("bframes", "${p.bframes}")
+            set("aq-mode", "${p.aqMode}")
+            set("aq-strength", p.aqStrength.fmt())
+            set("qcomp", p.qcomp.fmt())
+            set("rc-lookahead", "${p.rcLookahead}")
+            set("me", p.me.key)
+            set("merange", "${p.merange}")
+            set("subme", "${p.subme}")
+            set("mbtree", if (p.mbCuTree) "1" else "0")
+            set("open-gop", if (p.openGop) "1" else "0")
+            set("scenecut", "40")
+            p.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
+            p.psyRd?.let { set("psy-rd", "${it.fmt()},${(p.psyTrellis ?: 0.0).fmt()}") }
+            p.colorSpace.prim?.let { set("colorprim", it) }
+            p.colorSpace.trc?.let { set("transfer", it) }
+            p.colorSpace.matrix?.let { set("colormatrix", it) }
+            p.colorRange.x264?.let { set("fullrange", it) }
+            applyCustom(p.customParams)
+            if (isCbr) { set("nal-hrd", "cbr"); set("force-cfr", "1") }
+        }.joinColon().takeIf { it.isNotEmpty() }?.let { args += listOf("-x264-params", it) }
 
-        VideoCodec.H265 -> buildList {
-            add("ref=${p.refFrames}"); add("bframes=${p.bframes}"); add("aq-mode=${p.aqMode}")
-            add("aq-strength=${p.aqStrength.fmt()}"); add("qcomp=${p.qcomp.fmt()}"); add("rc-lookahead=${p.rcLookahead}")
-            add("me=${p.me.key}"); add("merange=${p.merange}"); add("subme=${p.subme}")
-            add("cutree=${if (p.mbCuTree) 1 else 0}"); add("open-gop=${if (p.openGop) 1 else 0}")
-            add(if (p.sao) "sao=1" else "no-sao=1")
-            add(if (p.strongIntraSmoothing) "strong-intra-smoothing=1" else "no-strong-intra-smoothing=1")
-            add("wpp=1"); add("frame-threads=0"); add("pools=+")
-            p.deblock?.let { add("deblock=${it.alpha},${it.beta}") }
-            p.psyRd?.let { add("psy-rd=${it.fmt()}") }
-            p.rdoq?.let { add("rdoq-level=${it.level}"); add("psy-rdoq=${it.psyRdoq.fmt()}") }
-            p.colorSpace.prim?.let { add("colorprim=$it") }
-            p.colorSpace.trc?.let { add("transfer=$it") }
-            p.colorSpace.matrix?.let { add("colormatrix=$it") }
-            p.colorRange.x265?.let { add("range=$it") }
-            if (isCbr) add("strict-cbr=1")
-            cfg.pass?.let { add("pass=${it.num}"); add("stats=${it.logPath}.log") }
-            if (p.customParams.isNotBlank()) add(p.customParams.trim())
-        }.takeIf { it.isNotEmpty() }?.let { args += listOf("-x265-params", it.joinToString(":")) }
+        VideoCodec.H265 -> ParamList().apply {
+            set("ref", "${p.refFrames}")
+            set("bframes", "${p.bframes}")
+            set("aq-mode", "${p.aqMode}")
+            set("aq-strength", p.aqStrength.fmt())
+            set("qcomp", p.qcomp.fmt())
+            set("rc-lookahead", "${p.rcLookahead}")
+            set("me", p.me.key)
+            set("merange", "${p.merange}")
+            set("subme", "${p.subme}")
+            set("cutree", if (p.mbCuTree) "1" else "0")
+            set("open-gop", if (p.openGop) "1" else "0")
+            set("sao", if (p.sao) "1" else "0")
+            set("strong-intra-smoothing", if (p.strongIntraSmoothing) "1" else "0")
+            set("wpp", "1")
+            set("frame-threads", "0")
+            set("pools", "+")
+            p.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
+            p.psyRd?.let { set("psy-rd", it.fmt()) }
+            p.rdoq?.let { set("rdoq-level", "${it.level}"); set("psy-rdoq", it.psyRdoq.fmt()) }
+            p.colorSpace.prim?.let { set("colorprim", it) }
+            p.colorSpace.trc?.let { set("transfer", it) }
+            p.colorSpace.matrix?.let { set("colormatrix", it) }
+            p.colorRange.x265?.let { set("range", it) }
+            if (p.isHdr10) {
+                pushIfMissing("hdr10", "1")
+                pushIfMissing("hdr10-opt", "1")
+                pushIfMissing("repeat-headers", "1")
+            }
+            applyCustom(p.customParams)
+            if (isCbr) set("strict-cbr", "1")
+            cfg.pass?.let { set("pass", "${it.num}"); set("stats", "${it.logPath}.log") }
+        }.joinColon().takeIf { it.isNotEmpty() }?.let { args += listOf("-x265-params", it) }
 
-        VideoCodec.AV1_SVT -> buildList {
-            add("tune=${p.svtTune}"); add("lookahead=${p.svtLookahead}")
-            add("enable-qm=${if (p.enableQm) 1 else 0}"); add("qm-min=${p.qmMin}"); add("qm-max=${p.qmMax}")
-            add("film-grain=${p.filmGrain}")
-            if (p.filmGrainDenoise) add("film-grain-denoise=1")
-            p.colorSpace.prim?.let { add("color-primaries=$it") }
-            p.colorSpace.trc?.let { add("transfer-characteristics=$it") }
-            p.colorSpace.svtMatrix?.let { add("matrix-coefficients=$it") }
-            p.colorRange.svt?.let { add("color-range=$it") }
-            svtRc?.let { add("rc=$it") }
-            if (p.customParams.isNotBlank()) add(p.customParams.trim())
-        }.takeIf { it.isNotEmpty() }?.let { args += listOf("-svtav1-params", it.joinToString(":")) }
+        VideoCodec.AV1_SVT -> ParamList().apply {
+            set("tune", "${p.svtTune}")
+            set("lookahead", "${p.svtLookahead}")
+            set("enable-qm", if (p.enableQm) "1" else "0")
+            if (p.enableQm) { set("qm-min", "${p.qmMin}"); set("qm-max", "${p.qmMax}") }
+            set("film-grain", "${p.filmGrain}")
+            if (p.filmGrain > 0 || p.filmGrainDenoise) set("film-grain-denoise", if (p.filmGrainDenoise) "1" else "0")
+            set("enable-variance-boost", if (p.enableVarianceBoost) "1" else "0")
+            if (p.enableVarianceBoost) set("variance-boost-strength", "${p.varianceBoostStrength}")
+            if (p.svtSharpness != 0) set("sharpness", "${p.svtSharpness}")
+            p.colorSpace.prim?.let { set("color-primaries", it) }
+            p.colorSpace.trc?.let { set("transfer-characteristics", it) }
+            p.colorSpace.svtMatrix?.let { set("matrix-coefficients", it) }
+            p.colorRange.svt?.let { set("color-range", it) }
+            svtRc?.let { set("rc", "$it") }
+            set("lp", "0")
+            applyCustom(p.customParams)
+        }.joinColon().takeIf { it.isNotEmpty() }?.let { args += listOf("-svtav1-params", it) }
 
         VideoCodec.VP9 -> {
             val altRef = if (p.isAlpha || vp9Realtime) 0 else if (p.autoAltRef) 1 else 0

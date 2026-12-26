@@ -98,6 +98,31 @@ fun AeroshiHomeScreen(
     val showPlaceholder = !generalState.hasVideo && !oneTopState.presetsEnabled && !generalState.hasImportedSnapshot
     val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
 
+    SideEffect {
+        oneTopState.attachGeneralProviders(
+            cfg = generalState::buildExportSnapshot,
+            audioPath = generalState.audio::resolvedAudioSourcePath,
+            audioName = { generalState.audio.attachedBadgeName },
+            sublabel = generalState::buildCompressSublabel,
+            validate = generalState::validateBeforeCompress,
+        )
+    }
+
+    LaunchedEffect(oneTopState.pickedVideo?.localPath) {
+        generalState.onVideoPickedChanged()
+    }
+
+    LaunchedEffect(oneTopState.activePresetIndex, oneTopState.presetsEnabled) {
+        val key = oneTopState.activePresetIndex to oneTopState.presetsEnabled
+        if (generalState.lastPresetEffectKey == key) return@LaunchedEffect
+        generalState.lastPresetEffectKey = key
+        if (oneTopState.presetsEnabled) {
+            generalState.applyPreset(oneTopState.activePreset)
+        } else {
+            generalState.onPresetsDisabled()
+        }
+    }
+
     BoxWithConstraints(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val w = maxWidth
         val hPad = horizontalPadFor(w)

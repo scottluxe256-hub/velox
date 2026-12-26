@@ -34,11 +34,9 @@ fun AeroshiOneAdvancedSection(
     var showSvtTune by remember { mutableStateOf(false) }
     var showVp9Tune by remember { mutableStateOf(false) }
     var showVp9Aq by remember { mutableStateOf(false) }
-    var showCustomDialog by remember { mutableStateOf(false) }
 
     val enabled = state.controlsEnabled
     val autoLabel = stringResource(R.string.adv_auto)
-    val noneLabel = stringResource(R.string.adv_none)
     val meLabel = state.availableMeOptions.firstOrNull { it.key == state.me.key }?.label ?: state.me.key.uppercase(Locale.ROOT)
     val aqLabel = state.availableAqModes.firstOrNull { it.id == state.aqMode }?.label ?: "${state.aqMode}"
 
@@ -214,17 +212,6 @@ fun AeroshiOneAdvancedSection(
                 }
             }
         }
-
-        // Card 5 — Custom Params
-        AeroshiGlassCard(enabled = enabled) {
-            AeroshiSettingRow(
-                icon = Lucide.Terminal,
-                label = stringResource(R.string.adv_custom_params),
-                value = state.customParams.trim().ifBlank { noneLabel },
-                enabled = enabled,
-                onClick = { showCustomDialog = true },
-            )
-        }
     }
 
     if (showGop) AeroshiOptionPopup(
@@ -277,33 +264,6 @@ fun AeroshiOneAdvancedSection(
         onSelect = state::onSelectVp9AqMode,
         onDismiss = { showVp9Aq = false },
     )
-    if (showCustomDialog) {
-        var draft by remember(state.customParams) { mutableStateOf(state.customParams) }
-        Dialog(onDismissRequest = { showCustomDialog = false }) {
-            val shape = RoundedCornerShape(18.dp)
-            Column(
-                Modifier.fillMaxWidth().clip(shape)
-                    .background(AeroshiColors.DialogBg)
-                    .border(1.dp, AeroshiColors.SlateBorderStrong, shape)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(stringResource(R.string.adv_custom_params), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text(stringResource(R.string.adv_custom_params_hint), color = AeroshiColors.TextMuted, fontSize = 12.sp) },
-                    singleLine = false,
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AeroshiGlassButton(stringResource(R.string.action_cancel), Lucide.X, { showCustomDialog = false }, Modifier.weight(1f), height = 38.dp)
-                    AeroshiGlassButton(stringResource(R.string.action_apply), Lucide.Check, { state.onCustomParamsChange(draft); showCustomDialog = false }, Modifier.weight(1f), height = 38.dp)
-                }
-            }
-        }
-    }
 }
 
 @Composable

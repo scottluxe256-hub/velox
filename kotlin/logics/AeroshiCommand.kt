@@ -80,9 +80,9 @@ data class PresetConfig(
     val title: String? = null,
     val outputExt: String? = null,
     val sourcePreset: String? = null,
-    val videoScaleAlgo: String = "spline", // dikontrol dari tab Output (default spline)
-    val videoProfile: String = "auto",     // dikontrol dari tab Output (disesuaikan codec)
-    val audioBitDepth: Int? = null,        // null = off/auto (lossy/PCM codec-driven), 16/24 utk FLAC/ALAC
+    val videoScaleAlgo: String = "spline",
+    val videoProfile: String = "auto",
+    val audioBitDepth: Int? = null,
 )
 
 data class MediaProbe(
@@ -116,31 +116,32 @@ object AeroshiCommand {
     private val HW_DECODERS = setOf("h264_mediacodec", "hevc_mediacodec", "av1_mediacodec", "vp9_mediacodec")
     private val TWO_PASS_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc", "vp9", "libvpx-vp9")
     private val X26X_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc")
+    private val VALID_MC_PIX_FMTS = setOf("nv12", "yuv420p", "p010le", "yuv420p10le")
 
     internal fun isImageMode(raw: String): Boolean =
         raw.trim().lowercase(Locale.ROOT) in setOf("image", "photo", "foto")
 
     private fun invalidConfig(detail: String) = AeroshiResult.Err(AeroshiError("ERR_INVALID_CONFIG", detail))
 
-private fun parseScaleAlgo(raw: String?): ScaleAlgo = when (raw?.trim()?.lowercase(Locale.ROOT)) {
-    "lanczos" -> ScaleAlgo.LANCZOS
-    "bicubic" -> ScaleAlgo.BICUBIC
-    "bilinear" -> ScaleAlgo.BILINEAR
-    "area" -> ScaleAlgo.AREA
-    "neighbor", "nearest" -> ScaleAlgo.NEIGHBOR
-    else -> ScaleAlgo.SPLINE
-}
+    private fun parseScaleAlgo(raw: String?): ScaleAlgo = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+        "lanczos" -> ScaleAlgo.LANCZOS
+        "bicubic" -> ScaleAlgo.BICUBIC
+        "bilinear" -> ScaleAlgo.BILINEAR
+        "area" -> ScaleAlgo.AREA
+        "neighbor", "nearest" -> ScaleAlgo.NEIGHBOR
+        else -> ScaleAlgo.SPLINE
+    }
 
-private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowercase(Locale.ROOT)) {
-    "baseline" -> Profile.BASELINE
-    "main" -> Profile.MAIN
-    "high" -> Profile.HIGH
-    "high10" -> Profile.HIGH10
-    "main10" -> Profile.MAIN10
-    "0", "vp9_0" -> Profile.VP9_0
-    "2", "vp9_2" -> Profile.VP9_2
-    else -> Profile.AUTO
-}
+    private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+        "baseline" -> Profile.BASELINE
+        "main" -> Profile.MAIN
+        "high" -> Profile.HIGH
+        "high10" -> Profile.HIGH10
+        "main10" -> Profile.MAIN10
+        "0", "vp9_0" -> Profile.VP9_0
+        "2", "vp9_2" -> Profile.VP9_2
+        else -> Profile.AUTO
+    }
 
     private fun baseArgs(hwDecoder: String?) = mutableListOf(
         "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
@@ -246,8 +247,8 @@ private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowerc
                 args += buildAudioArgs(
                     AudioOptions(
                         audioMode = audioMode, audioCodec = audioCodec, bitrateKbps = cfg.audioBitrateKbps,
-                        vbrMode = cfg.audioVbrMode, sampleRate = cfg.sampleRate, useSoxr = cfg.useSoxr,
-                        paramsEnabled = cfg.enableEq, tuneProfile = cfg.audioTuneProfile,
+                        vbrMode = cfg.audioVbrMode, sampleRate = cfg.sampleRate, bitDepth = cfg.audioBitDepth,
+                        useSoxr = cfg.useSoxr, paramsEnabled = cfg.enableEq, tuneProfile = cfg.audioTuneProfile,
                         customParams = cfg.audioCustomParams, advanced = cfg.audioAdvanced,
                         padAudioToVideo = false, durationMs = request.durationMs, containerExt = ext,
                     ),
@@ -306,12 +307,17 @@ private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowerc
                 if (codec.isMediaCodec) {
                     target += buildMediaCodecArgs(codec, vParams, cfg, filterPlan.effectiveFps)
                 } else {
-                    target += buildParamsVideoCodecArgs(
-                        params = vParams,
-                        cfg = cfg,
-                        pass = pass,
-                        fpsHint = filterPlan.effectiveFps,
-                        widthHint = widthHint,
+                    target += buildVideoCodecArgs(
+                        VideoEncodeConfig(
+                            params = vParams,
+                            encoderPreset = cfg.encoderPreset,
+                            crf = cfg.crf,
+                            bitrateKbps = cfg.videoBitrateKbps,
+                            pass = pass,
+                            pixFmt = cfg.pixFmt,
+                            shortSide = widthHint,
+                            fpsHint = filterPlan.effectiveFps,
+                        ),
                     )
                 }
                 vParams.colorSpace.let { cs ->
@@ -341,6 +347,7 @@ private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowerc
                 bitrateKbps = cfg.audioBitrateKbps,
                 vbrMode = cfg.audioVbrMode,
                 sampleRate = cfg.sampleRate,
+                bitDepth = cfg.audioBitDepth,
                 useSoxr = cfg.useSoxr,
                 paramsEnabled = cfg.enableEq,
                 tuneProfile = cfg.audioTuneProfile,
@@ -367,222 +374,39 @@ private fun parseVideoProfile(raw: String?): Profile = when (raw?.trim()?.lowerc
         if (cfg.stripMetadata) args += listOf("-map_metadata", "-1", "-map_chapters", "-1")
         cfg.title?.trim()?.takeIf { it.isNotEmpty() }?.let { args += listOf("-metadata", "title=$it") }
     }
-}
 
-private fun isProfileAllowed(codec: VideoCodec, profile: Profile): Boolean = when (codec) {
-    VideoCodec.H264 -> profile in setOf(Profile.BASELINE, Profile.MAIN, Profile.HIGH, Profile.HIGH10)
-    VideoCodec.H264_MC -> profile in setOf(Profile.BASELINE, Profile.MAIN, Profile.HIGH)
-    VideoCodec.H265, VideoCodec.HEVC_MC -> profile in setOf(Profile.MAIN, Profile.MAIN10)
-    VideoCodec.VP9 -> profile in setOf(Profile.VP9_0, Profile.VP9_2)
-    VideoCodec.AV1_SVT -> false
-}
-
-private fun autoTileColumns(width: Int?): Int = when {
-    width == null || width <= 0 -> 1
-    width >= 2560 -> 3
-    width >= 1280 -> 2
-    width >= 640 -> 1
-    else -> 0
-}
-
-private fun buildParamsVideoCodecArgs(
-    params: VideoParams,
-    cfg: PresetConfig,
-    pass: VideoPass?,
-    fpsHint: Int?,
-    widthHint: Int?,
-): List<String> {
-    val isCbr = params.rateControl == RateControl.CBR
-    val gop = params.gopSize?.takeIf { it > 0 } ?: params.preset.defaultGop(fpsHint).first
-    val keyintMin = (params.keyintMin?.takeIf { it > 0 } ?: params.preset.defaultGop(fpsHint).second).coerceAtMost(gop)
-    val pixFmt = cfg.pixFmt?.trim()?.takeIf { it.isNotEmpty() } ?: "yuv420p"
-
-    return buildList {
-        addAll(listOf("-c:v", params.codec.encoder))
-        if (isProfileAllowed(params.codec, params.profile)) {
-            params.profile.wire?.let { addAll(listOf("-profile:v", it)) }
-        }
-        val speed = cfg.encoderPreset?.trim()?.takeIf { it.isNotEmpty() }
-        if (speed != null && params.codec != VideoCodec.VP9) {
-            addAll(listOf("-preset", speed))
-        }
-        addAll(listOf("-pix_fmt", pixFmt, "-g", "$gop"))
-        if (params.codec == VideoCodec.H264 || params.codec == VideoCodec.H265) {
-            addAll(listOf("-keyint_min", "$keyintMin"))
-        }
-
-        when (params.rateControl) {
-            RateControl.CRF -> {
-                cfg.crf?.let { addAll(listOf("-crf", "$it")) }
-                if (params.codec == VideoCodec.VP9) addAll(listOf("-b:v", "0"))
-            }
-            RateControl.VBR, RateControl.CBR -> {
-                cfg.videoBitrateKbps?.takeIf { it > 0 }?.let { br ->
-                    addAll(listOf("-b:v", "${br}k"))
-                    if (isCbr) {
-                        addAll(listOf("-maxrate", "${br}k", "-bufsize", "${br * 2}k"))
-                    }
-                }
-            }
-        }
-
-        if (pass != null && params.codec != VideoCodec.H265) {
-            addAll(listOf("-pass", "${pass.num}", "-passlogfile", pass.logPath))
-        }
-
-        when (params.codec) {
-            VideoCodec.H264 -> {
-                val list = ParamList().apply {
-                    set("ref", "${params.refFrames}")
-                    set("bframes", "${params.bframes}")
-                    set("aq-mode", "${params.aqMode}")
-                    set("aq-strength", params.aqStrength.fmt())
-                    params.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
-                    params.psyRd?.let { set("psy-rd", "${it.fmt()},${(params.psyTrellis ?: 0.0).fmt()}") }
-                    set("rc-lookahead", "${params.rcLookahead}")
-                    set("me", params.me.key)
-                    set("merange", "${params.merange}")
-                    set("subme", "${params.subme}")
-                    set("open-gop", if (params.openGop) "1" else "0")
-                    set("qcomp", params.qcomp.fmt())
-                    set("mbtree", if (params.mbCuTree) "1" else "0")
-                    set("scenecut", "40")
-                    applyCustom(params.customParams)
-                    if (isCbr) {
-                        set("nal-hrd", "cbr")
-                        set("force-cfr", "1")
-                    }
-                }
-                addAll(listOf("-x264-params", list.joinColon()))
-            }
-
-            VideoCodec.H265 -> {
-                val list = ParamList().apply {
-                    set("ref", "${params.refFrames}")
-                    set("bframes", "${params.bframes}")
-                    set("aq-mode", "${params.aqMode}")
-                    set("aq-strength", params.aqStrength.fmt())
-                    params.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
-                    params.psyRd?.let { set("psy-rd", it.fmt()) }
-                    params.rdoq?.let {
-                        set("rdoq-level", "${it.level}")
-                        set("psy-rdoq", it.psyRdoq.fmt())
-                    }
-                    set("rc-lookahead", "${params.rcLookahead}")
-                    set("me", params.me.key)
-                    set("merange", "${params.merange}")
-                    set("subme", "${params.subme}")
-                    set("sao", if (params.sao) "1" else "0")
-                    set("strong-intra-smoothing", if (params.strongIntraSmoothing) "1" else "0")
-                    set("open-gop", if (params.openGop) "1" else "0")
-                    set("qcomp", params.qcomp.fmt())
-                    set("cutree", if (params.mbCuTree) "1" else "0")
-                    set("wpp", "1")
-                    set("pools", "+")
-                    set("frame-threads", "0")
-                    if (params.isHdr10) {
-                        pushIfMissing("hdr10", "1")
-                        pushIfMissing("hdr10-opt", "1")
-                        pushIfMissing("repeat-headers", "1")
-                    }
-                    applyCustom(params.customParams)
-                    if (isCbr) set("strict-cbr", "1")
-                    if (pass != null) {
-                        set("pass", "${pass.num}")
-                        set("stats", pass.logPath)
-                    }
-                }
-                addAll(listOf("-x265-params", list.joinColon()))
-            }
-
-            VideoCodec.AV1_SVT -> {
-                val list = ParamList().apply {
-                    set("tune", "${params.svtTune}")
-                    set("lookahead", "${params.svtLookahead}")
-                    set("enable-qm", if (params.enableQm) "1" else "0")
-                    if (params.enableQm) {
-                        set("qm-min", "${params.qmMin}")
-                        set("qm-max", "${params.qmMax}")
-                    }
-                    set("film-grain", "${params.filmGrain}")
-                    if (params.filmGrain > 0 || params.filmGrainDenoise) {
-                        set("film-grain-denoise", if (params.filmGrainDenoise) "1" else "0")
-                    }
-                    set("enable-variance-boost", if (params.enableVarianceBoost) "1" else "0")
-                    if (params.enableVarianceBoost) {
-                        set("variance-boost-strength", "${params.varianceBoostStrength}")
-                    }
-                    if (params.svtSharpness != 0) set("sharpness", "${params.svtSharpness}")
-                    set("keyint", "$gop")
-                    set("lp", "0")
-                    applyCustom(params.customParams)
-                    when (params.rateControl) {
-                        RateControl.VBR -> set("rc", "1")
-                        RateControl.CBR -> set("rc", "2")
-                        RateControl.CRF -> Unit
-                    }
-                }
-                addAll(listOf("-svtav1-params", list.joinColon()))
-            }
-
-            VideoCodec.VP9 -> {
-                val list = ParamList().apply {
-                    set("tune-content", params.vp9Tune.key)
-                    set("aq-mode", "${params.vp9AqMode}")
-                    set("auto-alt-ref", if (params.autoAltRef) "1" else "0")
-                    set("row-mt", "1")
-                    set("threads", "0")
-                    set("tile-columns", "${autoTileColumns(widthHint)}")
-                    set("tile-rows", "0")
-                    set("frame-parallel", "0")
-                    set("deadline", "good")
-                    set("static-thresh", "0")
-                    applyCustom(params.customParams, vp9Only = true)
-                    if (params.isAlpha) set("auto-alt-ref", "0")
-                    if (params.isRealtime) {
-                        set("lag-in-frames", "0")
-                        set("auto-alt-ref", "0")
-                    }
-                }
-                list.entries().forEach { (k, v) -> addAll(listOf("-$k", v)) }
-            }
-
-            VideoCodec.H264_MC, VideoCodec.HEVC_MC -> Unit
-        }
-
-        if (params.codec.isHevcFamily && params.tagHvc1) {
-            addAll(listOf("-tag:v", "hvc1"))
-        }
+    private fun isProfileAllowed(codec: VideoCodec, profile: Profile): Boolean = when (codec) {
+        VideoCodec.H264_MC -> profile in setOf(Profile.BASELINE, Profile.MAIN, Profile.HIGH)
+        VideoCodec.HEVC_MC -> profile in setOf(Profile.MAIN, Profile.MAIN10)
+        else -> false
     }
-}
 
-private val VALID_MC_PIX_FMTS = setOf("nv12", "yuv420p", "p010le", "yuv420p10le")
-
-private fun buildMediaCodecArgs(
-    codec: VideoCodec,
-    p: VideoParams,
-    cfg: PresetConfig,
-    fpsHint: Int?,
-): List<String> {
-    val pixFmt = cfg.pixFmt?.trim()?.takeIf { it.isNotEmpty() } ?: "nv12"
-    require(pixFmt in VALID_MC_PIX_FMTS) { "pix_fmt '$pixFmt' belum didukung untuk MediaCodec." }
-    val mode = if (p.rateControl == RateControl.CBR || p.bitrateMode == BitrateMode.CBR) "cbr" else "vbr"
-    val base = if (codec == VideoCodec.H264_MC) 8000.0 else 5500.0
-    val resScale = when (cfg.shortSide) {
-        null -> 1.0; in 1..360 -> 0.18; in 361..540 -> 0.35; in 541..720 -> 0.58
-        in 721..1080 -> 1.0; in 1081..1440 -> 1.75; else -> 3.0
-    }
-    val crfScale = cfg.crf?.let { (1.0 + (25.0 - it).coerceIn(-15.0, 12.0) * 0.06).coerceIn(0.35, 2.0) } ?: 1.0
-    val fpsScale = ((fpsHint ?: 30).coerceAtLeast(1) / 30.0).pow(0.65).coerceIn(0.12, 3.8)
-    val br = cfg.videoBitrateKbps?.takeIf { it > 0 }?.coerceIn(50, 150_000)
-        ?: (base * resScale * crfScale * fpsScale).roundToInt().coerceIn(100, 80_000)
-    val gop = p.gopSize?.takeIf { it > 0 } ?: p.preset.defaultGop(fpsHint).first
-
-    return buildList {
-        addAll(listOf("-c:v", codec.encoder, "-ndk_codec", "1", "-pix_fmt", pixFmt, "-bitrate_mode", mode, "-b:v", "${br}k", "-g", "$gop"))
-        if (isProfileAllowed(codec, p.profile)) {
-            p.profile.wire?.let { addAll(listOf("-profile:v", it)) }
+    private fun buildMediaCodecArgs(
+        codec: VideoCodec,
+        p: VideoParams,
+        cfg: PresetConfig,
+        fpsHint: Int?,
+    ): List<String> {
+        val pixFmt = cfg.pixFmt?.trim()?.takeIf { it.isNotEmpty() } ?: "nv12"
+        require(pixFmt in VALID_MC_PIX_FMTS) { "pix_fmt '$pixFmt' belum didukung untuk MediaCodec." }
+        val mode = if (p.rateControl == RateControl.CBR || p.bitrateMode == BitrateMode.CBR) "cbr" else "vbr"
+        val base = if (codec == VideoCodec.H264_MC) 8000.0 else 5500.0
+        val resScale = when (cfg.shortSide) {
+            null -> 1.0; in 1..360 -> 0.18; in 361..540 -> 0.35; in 541..720 -> 0.58
+            in 721..1080 -> 1.0; in 1081..1440 -> 1.75; else -> 3.0
         }
-        if (codec == VideoCodec.HEVC_MC && p.tagHvc1) addAll(listOf("-tag:v", "hvc1"))
+        val crfScale = cfg.crf?.let { (1.0 + (25.0 - it).coerceIn(-15.0, 12.0) * 0.06).coerceIn(0.35, 2.0) } ?: 1.0
+        val fpsScale = ((fpsHint ?: 30).coerceAtLeast(1) / 30.0).pow(0.65).coerceIn(0.12, 3.8)
+        val br = cfg.videoBitrateKbps?.takeIf { it > 0 }?.coerceIn(50, 150_000)
+            ?: (base * resScale * crfScale * fpsScale).roundToInt().coerceIn(100, 80_000)
+        val gop = p.gopSize?.takeIf { it > 0 } ?: p.preset.defaultGop(fpsHint).first
+
+        return buildList {
+            addAll(listOf("-c:v", codec.encoder, "-ndk_codec", "1", "-pix_fmt", pixFmt, "-bitrate_mode", mode, "-b:v", "${br}k", "-g", "$gop"))
+            if (isProfileAllowed(codec, p.profile)) {
+                p.profile.wire?.let { addAll(listOf("-profile:v", it)) }
+            }
+            if (codec == VideoCodec.HEVC_MC && p.tagHvc1) addAll(listOf("-tag:v", "hvc1"))
+        }
     }
 }

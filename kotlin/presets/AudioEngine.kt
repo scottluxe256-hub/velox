@@ -136,7 +136,7 @@ data class AudioAdvancedParams(
 
 data class AudioOptions(
     val audioMode: String, val audioCodec: String, val bitrateKbps: Int? = null, val vbrMode: String? = null,
-    val sampleRate: Int? = null, val useSoxr: Boolean = true, val paramsEnabled: Boolean = false,
+    val sampleRate: Int? = null, val bitDepth: Int? = null, val useSoxr: Boolean = true, val paramsEnabled: Boolean = false,
     val tuneProfile: String? = null, val customParams: String? = null, val advanced: AudioAdvancedParams? = null,
     val padAudioToVideo: Boolean = false, val durationMs: Long? = null, val containerExt: String,
 )
@@ -270,10 +270,14 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
         AudioCodec.AAC -> args += listOf("-b:a", "${(opts.bitrateKbps ?: 128).coerceIn(32, 512)}k")
         AudioCodec.OPUS -> args += listOf("-application", "audio", "-b:a", "${(opts.bitrateKbps ?: 96).coerceIn(12, 510)}k", "-vbr", parseOpusVbr(opts.vbrMode), "-compression_level", "10")
         AudioCodec.AC3, AudioCodec.EAC3 -> args += listOf("-b:a", "${(opts.bitrateKbps ?: 192).coerceIn(64, 640)}k")
-        AudioCodec.FLAC -> args += listOf("-compression_level", "5")
-        else -> Unit
-    }
-
+        AudioCodec.FLAC -> {
+            args += listOf("-compression_level", "5")
+            when (opts.bitDepth) {
+                16 -> args += listOf("-sample_fmt", "s16")
+                24 -> args += listOf("-sample_fmt", "s32")
+                else -> Unit
+            }
+        }
     val sr = resolveSampleRate(codec, opts.sampleRate?.takeIf { it > 0 } ?: 48_000)
     args += listOf("-ar", "$sr")
 
@@ -296,4 +300,4 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
     }
     if (af.isNotEmpty()) args += listOf("-af", af.joinToString(","))
     return Result.success(AudioPlan(args, needShortest))
-}
+}"

@@ -220,8 +220,18 @@
     <string name="adv_auto_alt_ref_sub">Use alternate reference frames for efficiency</string>
     <string name="adv_realtime_mode">Realtime Mode</string>
     <string name="adv_realtime_mode_sub">Zero lag-in-frames for low-latency encoding</string>
-    <string name="adv_custom_params">Custom Params</string>
-    <string name="adv_custom_params_hint">e.g. deblock=-1,-1:aq-mode=3</string>
+    <string name="preset_json_title">Preset JSON</string>
+    <string name="preset_json_export">Export JSON</string>
+    <string name="preset_json_export_sub">Save current settings to a .json file</string>
+    <string name="preset_json_import">Import JSON</string>
+    <string name="preset_json_import_sub">Load settings from a .json file</string>
+    <string name="toast_preset_saved">Preset saved</string>
+    <string name="toast_preset_save_failed">Failed to save preset</string>
+    <string name="toast_preset_none">No saved preset yet</string>
+    <string name="toast_preset_loaded">Loaded last saved preset</string>
+    <string name="toast_preset_imported">Preset imported</string>
+    <string name="toast_preset_exported">Preset exported</string>
+    <string name="toast_preset_invalid_json">Invalid preset JSON</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_apply">Apply</string>
 </resources>
