@@ -303,4 +303,4 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
     }
     if (af.isNotEmpty()) args += listOf("-af", af.joinToString(","))
     return Result.success(AudioPlan(args, needShortest))
-}"
+}
