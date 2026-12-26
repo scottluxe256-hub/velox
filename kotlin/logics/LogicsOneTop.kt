@@ -1,410 +1,122 @@
 package com.scott.aeroshi.logics
 
-import android.content.Context
-import android.net.Uri
 import android.app.Activity
-import android.content.ContextWrapper
-import androidx.compose.runtime.DisposableEffect
-import kotlinx.coroutines.NonCancellable
+import android.content.*
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.pager.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.*
 import com.scott.aeroshi.R
-import com.scott.aeroshi.ui.AEROSHI_VIDEO_PRESETS
-import com.scott.aeroshi.ui.AeroshiMediaHelper
-import com.scott.aeroshi.ui.PickedVideo
-import com.scott.aeroshi.ui.VideoPresetTemplate
-import com.scott.aeroshi.ui.formatCodecLabel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.scott.aeroshi.ui.*
+import kotlinx.coroutines.*
 import java.io.File
 
 const val AEROSHI_SNAP_DURATION_MS = 250
 val AEROSHI_SNAP_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Stable
-class OneTopState(
-    private val context: Context,
-    private val haptic: HapticFeedback,
-    private val scope: CoroutineScope,
-    val presets: List<VideoPresetTemplate>,
-    val pagerState: PagerState,
-) {
-    val presetCount: Int
-        get() = presets.size
+class OneTopState(private val context: Context, private val haptic: HapticFeedback, private val scope: CoroutineScope, val presets: List<VideoPresetTemplate>, val pagerState: PagerState) {
+    val presetCount: Int get() = presets.size
+    val activePresetIndex: Int get() = wrapCarouselIndex(pagerState.currentPage, presetCount)
+    val activePreset: VideoPresetTemplate get() = presets[activePresetIndex]
+    var pickedVideo by mutableStateOf<PickedVideo?>(null); private set
+    var isProbing by mutableStateOf(false); private set
+    var presetsEnabled by mutableStateOf(false); private set
+    var isCompressing by mutableStateOf(false); private set
+    var progressEvent by mutableStateOf<ProgressEvent?>(null); private set
+    var previewResult by mutableStateOf<PreviewResult?>(null); private set
+    fun dismissPreview() { previewResult = null }
 
-    val activePresetIndex: Int
-        get() = wrapCarouselIndex(pagerState.currentPage, presetCount)
+    private var activeJob: Job? = null; private var launchVideoPicker: (() -> Unit)? = null; private var clearInputJob: Job? = null
+    private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null; private var audioSourcePathProvider: (() -> String?)? = null
+    private var audioAttachedNameProvider: (() -> String?)? = null; private var compressSublabelProvider: (() -> String)? = null; private var validateProvider: (() -> String?)? = null
 
-    val activePreset: VideoPresetTemplate
-        get() = presets[activePresetIndex]
+    val attachedAudioName: String? get() = audioAttachedNameProvider?.invoke()
+    val liveCompressSublabel: String get() = compressSublabelProvider?.invoke() ?: "— · —"
 
-    var pickedVideo by mutableStateOf<PickedVideo?>(null)
-        private set
-
-    var isProbing by mutableStateOf(false)
-        private set
-
-    var presetsEnabled by mutableStateOf(false)
-        private set
-
-    var isCompressing by mutableStateOf(false)
-        private set
-
-    var progressEvent by mutableStateOf<ProgressEvent?>(null)
-        private set
-
-    var previewResult by mutableStateOf<PreviewResult?>(null)
-        private set
-
-    fun dismissPreview() {
-        previewResult = null
+    internal fun attachGeneralProviders(cfg: () -> Pair<PresetConfig, String>, audioPath: () -> String?, audioName: () -> String?, sublabel: () -> String, validate: () -> String?) {
+        presetConfigProvider = cfg; audioSourcePathProvider = audioPath; audioAttachedNameProvider = audioName; compressSublabelProvider = sublabel; validateProvider = validate
     }
-  
-    private var activeJob: Job? = null
-    private var launchVideoPicker: (() -> Unit)? = null
-    private var clearInputJob: Job? = null
-    private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null
-    private var audioSourcePathProvider: (() -> String?)? = null
-    private var audioAttachedNameProvider: (() -> String?)? = null
-    private var compressSublabelProvider: (() -> String)? = null
-    private var validateProvider: (() -> String?)? = null
-
-    val attachedAudioName: String?
-        get() = audioAttachedNameProvider?.invoke()
-
-    val liveCompressSublabel: String
-        get() = compressSublabelProvider?.invoke() ?: "— · —"
-  
-    internal fun attachGeneralProviders(
-        presetConfigProvider: () -> Pair<PresetConfig, String>,
-        audioSourcePathProvider: () -> String?,
-        audioAttachedNameProvider: () -> String?,
-        compressSublabelProvider: () -> String,
-        validateProvider: () -> String?,
-    ) {
-        this.presetConfigProvider = presetConfigProvider
-        this.audioSourcePathProvider = audioSourcePathProvider
-        this.audioAttachedNameProvider = audioAttachedNameProvider
-        this.compressSublabelProvider = compressSublabelProvider
-        this.validateProvider = validateProvider
-    }
-
-    internal fun attachVideoPicker(launcher: () -> Unit) {
-        launchVideoPicker = launcher
-    }
-
-    fun openVideoPicker() {
-        launchVideoPicker?.invoke()
-    }
+    internal fun attachVideoPicker(launcher: () -> Unit) { launchVideoPicker = launcher }
+    fun openVideoPicker() { launchVideoPicker?.invoke() }
 
     fun clearPickedVideo(silent: Boolean = false) {
-        if (isCompressing || isProbing) return
-        val hadVideo = pickedVideo != null
-        pickedVideo = null
-        if (hadVideo && !silent) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        clearInputJob?.cancel()
-        val appContext = context.applicationContext
-        clearInputJob = scope.launch(Dispatchers.IO) {
-            AeroshiMediaHelper.clearInputVideoCache(appContext)
-        }
+        if (isCompressing || isProbing) return; val had = pickedVideo != null; pickedVideo = null
+        if (had && !silent) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        clearInputJob?.cancel(); val app = context.applicationContext; clearInputJob = scope.launch(Dispatchers.IO) { AeroshiMediaHelper.clearInputVideoCache(app) }
     }
 
-    internal fun handleVideoPicked(uri: Uri?) {
-        if (uri == null) return
-        isProbing = true
-        scope.launch {
-            clearInputJob?.join()
-            val result = withContext(Dispatchers.IO) {
-                AeroshiMediaHelper.importAndProbeVideo(context, uri)
-            }
-            isProbing = false
-            result.onSuccess { video ->
-                pickedVideo = video
-            }.onFailure { err ->
-                Toast.makeText(
-                    context,
-                    err.message ?: context.getString(R.string.toast_video_read_failed),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
+    internal fun handleVideoPicked(uri: android.net.Uri?) {
+        if (uri == null) return; isProbing = true
+        scope.launch { clearInputJob?.join(); val res = withContext(Dispatchers.IO) { AeroshiMediaHelper.importAndProbeVideo(context, uri) }; isProbing = false; res.onSuccess { pickedVideo = it }.onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.toast_video_read_failed), Toast.LENGTH_SHORT).show() } }
     }
 
-    fun onPresetsToggle(enabled: Boolean) {
-        presetsEnabled = enabled
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-    }
-
-    fun onSelectPage(targetPage: Int) {
-        if (!presetsEnabled) {
-            presetsEnabled = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-        if (targetPage != pagerState.currentPage) {
-            scope.launch {
-                pagerState.animateScrollToPage(
-                    page = targetPage,
-                    animationSpec = tween(
-                        durationMillis = AEROSHI_SNAP_DURATION_MS,
-                        easing = AEROSHI_SNAP_EASING,
-                    ),
-                )
-            }
-        }
-    }
-
-    fun onDotClick(dotIndex: Int) {
-        val curMod = wrapCarouselIndex(pagerState.currentPage, presetCount)
-        var delta = dotIndex - curMod
-        if (delta > presetCount / 2) delta -= presetCount
-        if (delta < -presetCount / 2) delta += presetCount
-        scope.launch {
-            pagerState.animateScrollToPage(
-                page = pagerState.currentPage + delta,
-                animationSpec = tween(
-                    durationMillis = AEROSHI_SNAP_DURATION_MS,
-                    easing = AEROSHI_SNAP_EASING,
-                ),
-            )
-        }
-    }
+    fun onPresetsToggle(enabled: Boolean) { presetsEnabled = enabled; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    fun onSelectPage(targetPage: Int) { if (!presetsEnabled) { presetsEnabled = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }; if (targetPage != pagerState.currentPage) animatePage(targetPage) }
+    fun onDotClick(dotIndex: Int) { val cur = wrapCarouselIndex(pagerState.currentPage, presetCount); var d = dotIndex - cur; if (d > presetCount / 2) d -= presetCount; if (d < -presetCount / 2) d += presetCount; animatePage(pagerState.currentPage + d) }
+    private fun animatePage(page: Int) { scope.launch { pagerState.animateScrollToPage(page, animationSpec = tween(AEROSHI_SNAP_DURATION_MS, easing = AEROSHI_SNAP_EASING)) } }
 
     fun onCompressClick() {
-        val currentVideo = pickedVideo
-        if (currentVideo == null) {
-            openVideoPicker()
-        } else if (isCompressing) {
-            AeroshiRunner.cancel()
-            activeJob?.cancel()
-            isCompressing = false
-            progressEvent = null
-            Toast.makeText(context, context.getString(R.string.toast_compress_canceled), Toast.LENGTH_SHORT).show()
-        } else if (!AeroshiMediaHelper.isFfmpegBundled(context)) {
-            val validationError = validateProvider?.invoke()
-            if (validationError != null) {
-                Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
-                return
-            }
-            val (cfg, outExt) = presetConfigProvider?.invoke() ?: return
-            val audioPath = audioSourcePathProvider?.invoke()
-
-            val detailSummary = buildString {
-                append(formatCodecLabel(cfg.videoCodec))
-                append(" · ")
-                append(cfg.rateControl.uppercase())
-                if (cfg.rateControl == "crf") append(" ${cfg.crf}") else append(" ${cfg.videoBitrateKbps}k")
-                if (cfg.twoPass) append(" · 2P")
-                if (cfg.audioMode == "mute") append(" · Mute")
-                else if (cfg.audioMode == "replace") append(" · Replace")
-                append(" · .").append(outExt)
-            }
-            Toast.makeText(
-                context,
-                "FFmpeg off · Ready: $detailSummary",
-                Toast.LENGTH_LONG,
-            ).show()
-        } else {
-            val validationError = validateProvider?.invoke()
-            if (validationError != null) {
-                Toast.makeText(context, validationError, Toast.LENGTH_LONG).show()
-                return
-            }
-            val (cfg, outExt) = presetConfigProvider?.invoke() ?: return
-            val audioPath = audioSourcePathProvider?.invoke()
-
-            val (request, outputFile) = AeroshiMediaHelper.buildJobRequest(
-                context = context,
-                video = currentVideo,
-                presetConfig = cfg,
-                outputExt = outExt,
-                audioSourcePath = audioPath,
-            )
-            isCompressing = true
-            progressEvent = null
-            activeJob = scope.launch {
-                val appContext = context.applicationContext
-                var completedOk = false
-                try {
-                    val (result, usedCodec) = withContext(Dispatchers.IO) {
-                        val ffmpegPath = appContext.applicationInfo.nativeLibraryDir
-                            ?.let { File(it, "libffmpeg.so").absolutePath }
-                            .orEmpty()
-
-                        fun runPass(req: JobRequest): AeroshiResult<String> = try {
-                            AeroshiRunner.execute(ffmpegPath, req) { ev ->
-                                scope.launch(Dispatchers.Main.immediate) {
-                                    if (isCompressing) progressEvent = ev
-                                }
-                            }
-                        } catch (e: Throwable) {
-                            AeroshiResult.Err(AeroshiError("ERR_FFMPEG_FAILED", e.message))
-                        }
-
-                        var activeReq = request
-                        var finalCodec = activeReq.preset.videoCodec
-                        var res = runPass(activeReq)
-
-                        if (
-                            res is AeroshiResult.Err &&
-                            res.error.code != "STATUS_CANCELLED" &&
-                            activeReq.hwDecoderCodec != null &&
-                            isCompressing
-                        ) {
-                            activeReq = activeReq.copy(hwDecoderCodec = null)
-                            res = runPass(activeReq)
-                        }
-
-                        if (
-                            res is AeroshiResult.Err &&
-                            res.error.code != "STATUS_CANCELLED" &&
-                            MediaCodecEvaluator.isMediaCodecEncoder(activeReq.preset.videoCodec) &&
-                            isCompressing
-                        ) {
-                            val swCodec = MediaCodecEvaluator.softwareFallbackFor(activeReq.preset.videoCodec)
-                            finalCodec = swCodec
-                            val swPreset = activeReq.preset.copy(
-                                videoCodec = swCodec,
-                                pixFmt = "yuv420p",
-                                encoderPreset = if (swCodec == "av1") "5" else if (swCodec == "vp9") "4" else "slow",
-                                twoPass = false,
-                            )
-                            activeReq = activeReq.copy(preset = swPreset)
-                            res = runPass(activeReq)
-                        }
-
-                        res to finalCodec
-                    }
-                    completedOk = result is AeroshiResult.Ok
-                    isCompressing = false
-                    progressEvent = null
-                    when (result) {
-                        is AeroshiResult.Ok -> {
-                            previewResult = PreviewResult(
-                                tempFile = outputFile, outputExt = outExt,
-                                mimeType = AeroshiMediaHelper.resolveVideoMimeType(outExt),
-                                sourceSizeBytes = currentVideo.probe.sizeBytes,
-                                outputSizeBytes = outputFile.length(),
-                                codecLabel = formatCodecLabel(usedCodec),
-                                durationMs = currentVideo.probe.durationMs,
-                            )
-                        }
-                        is AeroshiResult.Err -> {
-                            if (result.error.code != "STATUS_CANCELLED") {
-                                Toast.makeText(
-                                    context,
-                                    result.error.detail ?: result.error.code.ifBlank {
-                                        context.getString(R.string.toast_compress_failed)
-                                    },
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                    }
-                } finally {
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        AeroshiMediaHelper.clearTempCache(appContext)
-                        if (!completedOk) try { if (outputFile.exists()) outputFile.delete() } catch (_: Throwable) { }
-                    }
-                }
-            }
+        val video = pickedVideo ?: run { openVideoPicker(); return }
+        if (isCompressing) { AeroshiRunner.cancel(); activeJob?.cancel(); isCompressing = false; progressEvent = null; Toast.makeText(context, context.getString(R.string.toast_compress_canceled), Toast.LENGTH_SHORT).show(); return }
+        validateProvider?.invoke()?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
+        val (cfg, outExt) = presetConfigProvider?.invoke() ?: return; val audioPath = audioSourcePathProvider?.invoke()
+        if (!AeroshiMediaHelper.isFfmpegBundled(context)) {
+            val rate = if (cfg.rateControl == "crf") " ${cfg.crf}" else " ${cfg.videoBitrateKbps}k"
+            val extra = "${if (cfg.twoPass) " · 2P" else ""}${when (cfg.audioMode) { "mute" -> " · Mute"; "replace" -> " · Replace"; else -> "" }} · .$outExt"
+            Toast.makeText(context, "FFmpeg off · Ready: ${formatCodecLabel(cfg.videoCodec)} · ${cfg.rateControl.uppercase()}$rate$extra", Toast.LENGTH_LONG).show(); return
         }
+        val (req, outFile) = AeroshiMediaHelper.buildJobRequest(context, video, cfg, outExt, audioPath)
+        isCompressing = true; progressEvent = null
+        activeJob = scope.launch {
+            val app = context.applicationContext; var ok = false
+            try {
+                val (res, usedCodec) = withContext(Dispatchers.IO) { executeWithFallback(app, req) }
+                ok = res is AeroshiResult.Ok; isCompressing = false; progressEvent = null
+                when (res) {
+                    is AeroshiResult.Ok -> previewResult = PreviewResult(outFile, outExt, AeroshiMediaHelper.resolveVideoMimeType(outExt), video.probe.sizeBytes, outFile.length(), formatCodecLabel(usedCodec), video.probe.durationMs)
+                    is AeroshiResult.Err -> if (res.error.code != "STATUS_CANCELLED") Toast.makeText(context, res.error.detail ?: res.error.code.ifBlank { context.getString(R.string.toast_compress_failed) }, Toast.LENGTH_LONG).show()
+                }
+            } finally { withContext(NonCancellable + Dispatchers.IO) { AeroshiMediaHelper.clearTempCache(app); if (!ok) runCatching { if (outFile.exists()) outFile.delete() } } }
+        }
+    }
+
+    private fun executeWithFallback(appContext: Context, initial: JobRequest): Pair<AeroshiResult<String>, String> {
+        val ffmpegPath = appContext.applicationInfo.nativeLibraryDir?.let { File(it, "libffmpeg.so").absolutePath }.orEmpty()
+        fun runPass(r: JobRequest) = try { AeroshiRunner.execute(ffmpegPath, r) { ev -> scope.launch(Dispatchers.Main.immediate) { if (isCompressing) progressEvent = ev } } } catch (e: Throwable) { AeroshiResult.Err(AeroshiError("ERR_FFMPEG_FAILED", e.message)) }
+        var req = initial; var codec = req.preset.videoCodec; var res = runPass(req)
+        if (res is AeroshiResult.Err && res.error.code != "STATUS_CANCELLED" && req.hwDecoderCodec != null && isCompressing) { req = req.copy(hwDecoderCodec = null); res = runPass(req) }
+        if (res is AeroshiResult.Err && res.error.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(req.preset.videoCodec) && isCompressing) {
+            val sw = MediaCodecEvaluator.softwareFallbackFor(req.preset.videoCodec); codec = sw
+            req = req.copy(preset = req.preset.copy(videoCodec = sw, pixFmt = "yuv420p", encoderPreset = when (sw) { "av1" -> "5"; "vp9" -> "4"; else -> "slow" }, twoPass = false))
+            res = runPass(req)
+        }
+        return res to codec
     }
 }
-  
+
 @Composable
 fun rememberOneTopState(): OneTopState {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val presets = AEROSHI_VIDEO_PRESETS
-    val presetCount = presets.size
-
-    // Halaman virtual besar agar looping kiri/kanan mulus & Signature (index 0) selalu diapit 2 kartu
-    val virtualCount = presetCount * 1000
-    val initialVirtualPage = presetCount * 500
-    val pagerState = rememberPagerState(
-        initialPage = initialVirtualPage,
-        pageCount = { virtualCount },
-    )
-
-    val state = remember(context, haptic, scope, presets, pagerState) {
-        OneTopState(
-            context = context,
-            haptic = haptic,
-            scope = scope,
-            presets = presets,
-            pagerState = pagerState,
-        )
+    val ctx = LocalContext.current; val hap = LocalHapticFeedback.current; val scope = rememberCoroutineScope(); val presets = AEROSHI_VIDEO_PRESETS
+    val pagerState = rememberPagerState(initialPage = presets.size * 500, pageCount = { presets.size * 1000 })
+    val state = remember(ctx, hap, scope, presets, pagerState) { OneTopState(ctx, hap, scope, presets, pagerState) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { state.handleVideoPicked(it) }
+    SideEffect { state.attachVideoPicker { picker.launch(arrayOf("video/*")) } }
+    LaunchedEffect(Unit) { if (state.pickedVideo == null && !state.isProbing && !state.isCompressing) withContext(Dispatchers.IO) { AeroshiMediaHelper.cleanStaleCachesOnceOnStartup(ctx.applicationContext) } }
+    DisposableEffect(ctx) {
+        val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+        onDispose { if (act?.isFinishing == true && !act.isChangingConfigurations) CoroutineScope(Dispatchers.IO).launch { AeroshiMediaHelper.clearAllWorkingCaches(ctx.applicationContext) } }
     }
-
-    val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        state.handleVideoPicked(uri)
-    }
-
-    SideEffect {
-        state.attachVideoPicker { videoPicker.launch(arrayOf("video/*")) }
-    }
-
-    LaunchedEffect(Unit) {
-        if (state.pickedVideo == null && !state.isProbing && !state.isCompressing) {
-            withContext(Dispatchers.IO) {
-                AeroshiMediaHelper.cleanStaleCachesOnceOnStartup(context.applicationContext)
-            }
-        }
-    }
-
-    DisposableEffect(context) {
-        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
-            .filterIsInstance<Activity>().firstOrNull()
-        onDispose {
-            if (activity?.isFinishing == true && !activity.isChangingConfigurations) {
-                val appContext = context.applicationContext
-                CoroutineScope(Dispatchers.IO).launch {
-                    AeroshiMediaHelper.clearAllWorkingCaches(appContext)
-                }
-            }
-        }
-    }
-
-    val activePresetIndex = state.activePresetIndex
-    var isFirstSettle by remember { mutableStateOf(true) }
-    LaunchedEffect(activePresetIndex) {
-        if (isFirstSettle) {
-            isFirstSettle = false
-            return@LaunchedEffect
-        }
-        if (state.presetsEnabled) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
+    var first = true; val idx = state.activePresetIndex
+    LaunchedEffect(idx) { if (first) first = false else if (state.presetsEnabled) hap.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     return state
 }
 
-fun wrapCarouselIndex(page: Int, count: Int): Int = ((page % count) + count) % count
-
-fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction
+fun wrapCarouselIndex(page: Int, count: Int) = ((page % count) + count) % count
+fun lerpFloat(start: Float, stop: Float, fraction: Float) = start + (stop - start) * fraction

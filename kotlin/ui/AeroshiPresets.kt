@@ -449,6 +449,9 @@ object AeroshiMediaHelper {
         put("strip_metadata", p.stripMetadata)
         put("output_ext", p.outputExt ?: JSONObject.NULL)
         put("source_preset", p.sourcePreset ?: JSONObject.NULL)
+        put("video_scale_algo", p.videoScaleAlgo)
+        put("video_profile", p.videoProfile)
+        put("audio_bit_depth", p.audioBitDepth ?: JSONObject.NULL)
     }
 
     private fun presetFromJson(obj: JSONObject): PresetConfig = PresetConfig(
@@ -499,6 +502,9 @@ object AeroshiMediaHelper {
         stripMetadata = obj.optBoolean("strip_metadata", true),
         outputExt = obj.optNullableStr("output_ext"),
         sourcePreset = obj.optNullableStr("source_preset"),
+        videoScaleAlgo = obj.optNullableStr("video_scale_algo") ?: "spline",
+        videoProfile = obj.optNullableStr("video_profile") ?: "auto",
+        audioBitDepth = obj.optNullableIntVal("audio_bit_depth"),
     )
 
     private fun JSONObject.optNullableStr(key: String): String? =

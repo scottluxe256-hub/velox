@@ -5,7 +5,6 @@ import com.scott.aeroshi.presets.HeicMuxer
 import com.scott.aeroshi.presets.ImageCodec
 import java.io.BufferedReader
 import java.io.File
-import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,155 +15,78 @@ object AeroshiRunner {
     private val ALPHA_PIX_FMTS = setOf("ya8", "ya16be", "ya16le", "pal8", "graya")
     private val ALPHA_PIX_PREFIXES = listOf("yuva", "rgba", "bgra", "argb", "abgr", "gbrap")
 
-    private val processLock = Any()
-    @Volatile
-    private var activeProcess: Process? = null
+    private val lock = Any()
+    @Volatile private var activeProcess: Process? = null
     private val cancelled = AtomicBoolean(false)
 
     fun cancel(): Boolean {
         cancelled.set(true)
-        val proc = synchronized(processLock) { activeProcess } ?: return false
-        proc.destroyForcibly()
-        return true
+        return synchronized(lock) { activeProcess }?.also { it.destroyForcibly() } != null
     }
 
-    /** Pengganti alur penuh RustBridge.startCompression: cek file, auto-probe alpha foto, rakit pass, jalankan. */
-    fun execute(
-        ffmpegPath: String,
-        request: JobRequest,
-        onProgress: (ProgressEvent) -> Unit = {},
-    ): AeroshiResult<String> {
-        if (!File(ffmpegPath).isFile) {
-            return AeroshiResult.Err(AeroshiError("ERR_FFMPEG_MISSING", ffmpegPath))
-        }
-        if (!File(request.inputPath).isFile) {
-            return AeroshiResult.Err(AeroshiError("ERR_INPUT_MISSING", request.inputPath))
-        }
+    fun execute(ffmpegPath: String, request: JobRequest, onProgress: (ProgressEvent) -> Unit = {}): AeroshiResult<String> {
+        if (!File(ffmpegPath).isFile) return err("ERR_FFMPEG_MISSING", ffmpegPath)
+        if (!File(request.inputPath).isFile) return err("ERR_INPUT_MISSING", request.inputPath)
 
-        val resolvedRequest = if (
-            AeroshiCommand.isImageMode(request.preset.jobMode) && request.inputHasAlpha == null
-        ) {
-            when (val probe = probeVideo(ffmpegPath, request.inputPath)) {
-                is AeroshiResult.Ok -> request.copy(inputHasAlpha = probe.value.hasAlpha)
-                is AeroshiResult.Err -> request
-            }
-        } else {
-            request
-        }
+        val resolved = if (AeroshiCommand.isImageMode(request.preset.jobMode) && request.inputHasAlpha == null) {
+            (probeVideo(ffmpegPath, request.inputPath) as? AeroshiResult.Ok)?.let {
+                request.copy(inputHasAlpha = it.value.hasAlpha)
+            } ?: request
+        } else request
 
-        val passes = when (val built = AeroshiCommand.buildPasses(resolvedRequest)) {
+        val passes = when (val built = AeroshiCommand.buildPasses(resolved)) {
             is AeroshiResult.Ok -> built.value
             is AeroshiResult.Err -> {
                 Log.e(RUNNER_TAG, "buildPasses gagal: ${built.error.code} (${built.error.detail})")
                 return built
             }
         }
-
-        return runCompression(ffmpegPath, passes, resolvedRequest, onProgress)
+        return runCompression(ffmpegPath, passes, resolved, onProgress)
     }
 
     fun probeVideo(ffmpegPath: String, inputPath: String): AeroshiResult<MediaProbe> {
-        if (!File(ffmpegPath).isFile) {
-            return AeroshiResult.Err(AeroshiError("ERR_FFMPEG_MISSING", ffmpegPath))
-        }
-        if (!File(inputPath).isFile) {
-            return AeroshiResult.Err(AeroshiError("ERR_INPUT_MISSING", inputPath))
-        }
+        if (!File(ffmpegPath).isFile) return err("ERR_FFMPEG_MISSING", ffmpegPath)
+        if (!File(inputPath).isFile) return err("ERR_INPUT_MISSING", inputPath)
 
-        val process = try {
-            ProcessBuilder(ffmpegPath, "-nostdin", "-hide_banner", "-i", inputPath).start()
-        } catch (e: Exception) {
-            return AeroshiResult.Err(AeroshiError("ERR_FFMPEG_SPAWN", e.message))
-        }
-
-        runCatching { process.outputStream.close() }
-        val stdoutThread = Thread { drainStream(process.inputStream) }.apply { start() }
-        val stderrText = try {
-            BufferedReader(InputStreamReader(process.errorStream, Charsets.UTF_8)).use { it.readText() }
-        } catch (_: Exception) {
-            ""
-        }
+        val proc = runCatching { ProcessBuilder(ffmpegPath, "-nostdin", "-hide_banner", "-i", inputPath).start() }
+            .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
+        runCatching { proc.outputStream.close() }
+        val stdoutThread = Thread { runCatching { proc.inputStream.use { it.readBytes() } } }.apply { start() }
+        val stderr = runCatching { proc.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrDefault("")
         stdoutThread.join()
-        runCatching { process.waitFor() } // FFmpeg selalu exit != 0 jika tanpa output
+        runCatching { proc.waitFor() }
 
-        val sizeBytes = File(inputPath).let { if (it.isFile) it.length() else 0L }
-        var durationMs = 0L
-        var width = 0
-        var height = 0
-        var fps = 0.0
-        var videoCodec = "unknown"
-        var audioCodec: String? = null
-        var colorRange: String? = null
-        var hasAlpha = false
+        var durationMs = 0L; var width = 0; var height = 0; var fps = 0.0; var tbr = 0.0
+        var videoCodec = "unknown"; var audioCodec: String? = null; var colorRange: String? = null; var hasAlpha = false
 
-        for (line in stderrText.lineSequence()) {
-            val trimmed = line.trim()
+        for (raw in stderr.lineSequence()) {
+            val line = raw.trim()
             when {
-                trimmed.startsWith("Duration:") -> {
-                    val timeStr = trimmed.removePrefix("Duration:").substringBefore(',').trim()
-                    durationMs = parseDurationMs(timeStr)
+                line.startsWith("Duration:") -> durationMs = parseDurationMs(line.removePrefix("Duration:").substringBefore(',').trim())
+                line.contains("Video:") && width == 0 && !line.contains("(attached pic)") -> {
+                    val parts = line.substringAfter("Video:").split(',').map { it.trim() }
+                    parts.firstOrNull()?.split(Regex("\\s+"))?.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { videoCodec = it }
+                    for (p in parts) {
+                        if (width == 0) parseResolution(p)?.let { (w, h) -> width = w; height = h }
+                        if (fps == 0.0) when {
+                            p.endsWith(" fps") -> p.removeSuffix(" fps").trim().toDoubleOrNull()?.let { fps = it }
+                            p.endsWith(" tbr") -> p.removeSuffix(" tbr").trim().toDoubleOrNull()?.let { tbr = it }
+                        }
+                        if (colorRange == null) when {
+                            p.contains("(tv") || p == "tv" -> colorRange = "tv"
+                            p.contains("(pc") || p == "pc" -> colorRange = "pc"
+                        }
+                        if (!hasAlpha && pixFmtHasAlpha(p)) hasAlpha = true
+                    }
+                    if (fps == 0.0 && tbr > 0.0) fps = tbr
                 }
-
-                trimmed.contains("Video:") && width == 0 && !trimmed.contains("(attached pic)") -> {
-                    val afterVideo = trimmed.substringAfter("Video:")
-                    val parts = afterVideo.split(',').map { it.trim() }
-                    parts.firstOrNull()?.let { first ->
-                        videoCodec = first.split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotEmpty() } ?: "unknown"
-                    }
-                    var tbrFallback = 0.0
-                    for (part in parts) {
-                        if (width == 0) {
-                            parseResolution(part)?.let { (w, h) ->
-                                width = w
-                                height = h
-                            }
-                        }
-                        if (fps == 0.0) {
-                            when {
-                                part.endsWith(" fps") -> part.removeSuffix(" fps").trim().toDoubleOrNull()?.let { fps = it }
-                                part.endsWith(" tbr") -> part.removeSuffix(" tbr").trim().toDoubleOrNull()?.let { tbrFallback = it }
-                            }
-                        }
-                        if (colorRange == null) {
-                            when {
-                                part.contains("(tv") || part == "tv" -> colorRange = "tv"
-                                part.contains("(pc") || part == "pc" -> colorRange = "pc"
-                            }
-                        }
-                        if (!hasAlpha && pixFmtHasAlpha(part)) {
-                            hasAlpha = true
-                        }
-                    }
-                    if (fps == 0.0 && tbrFallback > 0.0) {
-                        fps = tbrFallback
-                    }
-                }
-
-                trimmed.contains("Audio:") && audioCodec == null -> {
-                    val afterAudio = trimmed.substringAfter("Audio:")
-                    audioCodec = afterAudio
-                        .substringBefore(',')
-                        .trim()
-                        .split(Regex("\\s+"))
-                        .firstOrNull()
-                        ?.takeIf { it.isNotEmpty() }
+                line.contains("Audio:") && audioCodec == null -> {
+                    audioCodec = line.substringAfter("Audio:").substringBefore(',').trim().split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotEmpty() }
                 }
             }
         }
-
-        return AeroshiResult.Ok(
-            MediaProbe(
-                durationMs = durationMs,
-                width = width,
-                height = height,
-                fps = fps,
-                videoCodec = videoCodec,
-                audioCodec = audioCodec,
-                colorRange = colorRange,
-                sizeBytes = sizeBytes,
-                hasAlpha = hasAlpha,
-            ),
-        )
+        val sizeBytes = File(inputPath).let { if (it.isFile) it.length() else 0L }
+        return AeroshiResult.Ok(MediaProbe(durationMs, width, height, fps, videoCodec, audioCodec, colorRange, sizeBytes, hasAlpha))
     }
 
     fun runCompression(
@@ -176,225 +98,121 @@ object AeroshiRunner {
         cancelled.set(false)
         val totalMs = request.durationMs ?: 0L
         val isMultiPass = passes.size > 1
-        val isHeicJob = AeroshiCommand.isImageMode(request.preset.jobMode) &&
+        val isHeic = AeroshiCommand.isImageMode(request.preset.jobMode) &&
             ImageCodec.parse(request.preset.imageCodec).getOrNull() == ImageCodec.HEIC
 
-        if (isHeicJob) {
-            if (request.tempDir.isBlank()) {
-                return AeroshiResult.Err(
-                    AeroshiError("ERR_INVALID_CONFIG", "temp_dir kosong untuk encoding HEIC."),
-                )
-            }
+        if (isHeic) {
+            if (request.tempDir.isBlank()) return err("ERR_INVALID_CONFIG", "temp_dir kosong untuk HEIC.")
             val dir = File(request.tempDir)
-            if (!dir.exists() && !dir.mkdirs()) {
-                return AeroshiResult.Err(
-                    AeroshiError("ERR_INVALID_CONFIG", "Gagal membuat temp_dir: ${request.tempDir}"),
-                )
-            }
+            if (!dir.exists() && !dir.mkdirs()) return err("ERR_INVALID_CONFIG", "Gagal membuat temp_dir: ${request.tempDir}")
             cleanupHeicTemps(request.tempDir)
         } else if (isMultiPass && request.tempDir.isNotBlank()) {
             runCatching { File(request.tempDir).mkdirs() }
         }
 
         try {
-            for ((passIdx, pass) in passes.withIndex()) {
-                val isLastPass = passIdx + 1 == passes.size
-                if (cancelled.get()) {
-                    return AeroshiResult.Err(AeroshiError("STATUS_CANCELLED"))
-                }
+            for ((idx, pass) in passes.withIndex()) {
+                val isLast = idx + 1 == passes.size
+                if (cancelled.get()) return err("STATUS_CANCELLED")
 
-                val cmd = ArrayList<String>(pass.args.size + 1).apply {
-                    add(ffmpegPath)
-                    addAll(pass.args)
-                }
+                val proc = runCatching { ProcessBuilder(listOf(ffmpegPath) + pass.args).start() }
+                    .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
+                runCatching { proc.outputStream.close() }
 
-                val process = try {
-                    ProcessBuilder(cmd).start()
-                } catch (e: Exception) {
-                    return AeroshiResult.Err(AeroshiError("ERR_FFMPEG_SPAWN", e.message))
-                }
-
-                runCatching { process.outputStream.close() }
-
-                val stderrTailLines = ArrayDeque<String>(25)
+                val tail = ArrayDeque<String>(25)
                 val stderrThread = Thread {
-                    try {
-                        BufferedReader(InputStreamReader(process.errorStream, Charsets.UTF_8)).useLines { seq ->
-                            for (line in seq) {
-                                if (stderrTailLines.size >= 25) stderrTailLines.removeFirst()
-                                stderrTailLines.addLast(line)
-                            }
+                    runCatching {
+                        BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { lines ->
+                            lines.forEach { if (tail.size >= 25) tail.removeFirst(); tail.addLast(it) }
                         }
-                    } catch (_: Exception) {
                     }
                 }.apply { start() }
 
-                val abortedEarly = synchronized(processLock) {
-                    if (cancelled.get()) {
-                        process.destroyForcibly()
-                        true
-                    } else {
-                        activeProcess = process
-                        false
-                    }
+                val aborted = synchronized(lock) {
+                    if (cancelled.get()) { proc.destroyForcibly(); true } else { activeProcess = proc; false }
                 }
-                if (abortedEarly) {
-                    runCatching { process.waitFor() }
-                    stderrThread.join()
+                if (aborted) {
+                    runCatching { proc.waitFor() }; stderrThread.join()
                     deleteQuietly(request.outputPath)
-                    return AeroshiResult.Err(AeroshiError("STATUS_CANCELLED"))
+                    return err("STATUS_CANCELLED")
                 }
 
-                var current = ProgressEvent(stage = pass.stage)
+                var cur = ProgressEvent(stage = pass.stage)
                 var sentEnd = false
-
-                try {
-                    BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).useLines { seq ->
-                        for (line in seq) {
-                            val eq = line.indexOf('=')
-                            if (eq < 0) continue
-                            val key = line.substring(0, eq).trim()
-                            val value = line.substring(eq + 1).trim()
-                            when (key) {
-                                "frame" -> value.toLongOrNull()?.let { current = current.copy(frame = it) }
-                                "fps" -> value.toDoubleOrNull()?.let { current = current.copy(fps = it) }
-                                "total_size" -> value.toLongOrNull()?.let { current = current.copy(sizeBytes = it) }
-                                "out_time_us", "out_time_ms" -> {
-                                    value.toLongOrNull()?.takeIf { it >= 0L }?.let { us ->
-                                        val timeMs = us / 1_000L
-                                        val pct = if (totalMs > 0L) {
-                                            ((timeMs.toDouble() / totalMs.toDouble()) * 100.0).coerceIn(0.0, 99.9)
-                                        } else {
-                                            current.percent
-                                        }
-                                        current = current.copy(timeMs = timeMs, percent = pct)
-                                    }
+                runCatching {
+                    BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { lines ->
+                        for (line in lines) {
+                            val eq = line.indexOf('='); if (eq < 0) continue
+                            val k = line.substring(0, eq).trim(); val v = line.substring(eq + 1).trim()
+                            when (k) {
+                                "frame" -> v.toLongOrNull()?.let { cur = cur.copy(frame = it) }
+                                "fps" -> v.toDoubleOrNull()?.let { cur = cur.copy(fps = it) }
+                                "total_size" -> v.toLongOrNull()?.let { cur = cur.copy(sizeBytes = it) }
+                                "out_time_us", "out_time_ms" -> v.toLongOrNull()?.takeIf { it >= 0L }?.let { us ->
+                                    val ms = us / 1_000L
+                                    val pct = if (totalMs > 0L) ((ms.toDouble() / totalMs) * 100.0).coerceIn(0.0, 99.9) else cur.percent
+                                    cur = cur.copy(timeMs = ms, percent = pct)
                                 }
-                                "speed" -> current = current.copy(speed = value)
+                                "speed" -> cur = cur.copy(speed = v)
                                 "progress" -> {
-                                    if (value == "end") {
-                                        if (isHeicJob && isLastPass) {
-                                            // Tahan di 99% sampai muxing .heic selesai
-                                            current = current.copy(stage = "finalizing", percent = 99.0)
-                                        } else {
-                                            current = current.copy(
-                                                stage = if (isLastPass) "finalizing" else current.stage,
-                                                percent = 100.0,
-                                            )
-                                            sentEnd = true
-                                        }
+                                    if (v == "end") {
+                                        if (isHeic && isLast) cur = cur.copy(stage = "finalizing", percent = 99.0)
+                                        else { cur = cur.copy(stage = if (isLast) "finalizing" else cur.stage, percent = 100.0); sentEnd = true }
                                     }
-                                    onProgress(current)
+                                    onProgress(cur)
                                 }
                             }
                         }
                     }
-                } catch (_: Exception) {
                 }
 
                 val exitCode = try {
-                    process.waitFor()
+                    proc.waitFor()
                 } catch (_: InterruptedException) {
-                    process.destroyForcibly()
-                    Thread.currentThread().interrupt()
-                    null
+                    proc.destroyForcibly(); Thread.currentThread().interrupt(); null
                 } finally {
-                    synchronized(processLock) {
-                        if (activeProcess === process) activeProcess = null
-                    }
+                    synchronized(lock) { if (activeProcess === proc) activeProcess = null }
                 }
-
                 stderrThread.join()
-                val stderrTail = stderrTailLines.joinToString("\n")
 
-                if (cancelled.get()) {
+                if (cancelled.get()) { deleteQuietly(request.outputPath); return err("STATUS_CANCELLED") }
+                if (exitCode != 0) {
                     deleteQuietly(request.outputPath)
-                    return AeroshiResult.Err(AeroshiError("STATUS_CANCELLED"))
+                    val msg = if (exitCode == null) "Proses FFmpeg berhenti tanpa status."
+                    else if (tail.isEmpty()) "FFmpeg exit code: $exitCode"
+                    else "FFmpeg exit code: $exitCode\n${tail.joinToString("\n")}"
+                    return err("ERR_FFMPEG_FAILED", msg)
                 }
 
-                when {
-                    exitCode == 0 -> {
-                        if (isHeicJob && isLastPass) {
-                            val dir = File(request.tempDir)
-                            val colorPath = File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME)
-                            val alphaPath = File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME)
-                            val effectiveKeepAlpha = request.preset.photoAdvanced
-                                ?.effectiveKeepAlpha(request.preset.imageKeepAlpha)
-                                ?: request.preset.imageKeepAlpha
-                            val expectAlpha = effectiveKeepAlpha && (request.inputHasAlpha == true)
-                            val alphaOpt = if (expectAlpha) alphaPath else null
+                if (isHeic && isLast) {
+                    val dir = File(request.tempDir)
+                    val keepAlpha = request.preset.photoAdvanced?.effectiveKeepAlpha(request.preset.imageKeepAlpha)
+                        ?: request.preset.imageKeepAlpha
+                    val alphaFile = if (keepAlpha && request.inputHasAlpha == true) File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME) else null
+                    HeicMuxer.muxHeicFiles(File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME), alphaFile, File(request.outputPath))
+                        .getOrElse { deleteQuietly(request.outputPath); return err("ERR_FFMPEG_FAILED", it.message) }
+                    if (cancelled.get()) { deleteQuietly(request.outputPath); return err("STATUS_CANCELLED") }
+                }
 
-                            HeicMuxer.muxHeicFiles(colorPath, alphaOpt, File(request.outputPath))
-                                .getOrElse { err ->
-                                    deleteQuietly(request.outputPath)
-                                    return AeroshiResult.Err(
-                                        AeroshiError("ERR_FFMPEG_FAILED", err.message),
-                                    )
-                                }
-
-                            if (cancelled.get()) {
-                                deleteQuietly(request.outputPath)
-                                return AeroshiResult.Err(AeroshiError("STATUS_CANCELLED"))
-                            }
-
-                            val finalSize = File(request.outputPath).let { if (it.isFile) it.length() else 0L }
-                            current = current.copy(
-                                stage = "finalizing",
-                                percent = 100.0,
-                                sizeBytes = finalSize,
-                            )
-                            onProgress(current)
-                            sentEnd = true
-                        }
-
-                        if (!sentEnd) {
-                            val finalSize = if (isLastPass) {
-                                File(request.outputPath).let { if (it.isFile) it.length() else current.sizeBytes }
-                            } else {
-                                current.sizeBytes
-                            }
-                            current = current.copy(
-                                stage = if (isLastPass) "finalizing" else current.stage,
-                                percent = 100.0,
-                                sizeBytes = finalSize,
-                            )
-                            onProgress(current)
-                        }
-                    }
-
-                    exitCode != null -> {
-                        deleteQuietly(request.outputPath)
-                        val detail = if (stderrTail.isEmpty()) {
-                            "FFmpeg exit code: $exitCode"
-                        } else {
-                            "FFmpeg exit code: $exitCode\n$stderrTail"
-                        }
-                        return AeroshiResult.Err(AeroshiError("ERR_FFMPEG_FAILED", detail))
-                    }
-
-                    else -> {
-                        deleteQuietly(request.outputPath)
-                        return AeroshiResult.Err(
-                            AeroshiError("ERR_FFMPEG_FAILED", "Proses FFmpeg berhenti tanpa status."),
-                        )
-                    }
+                if (!sentEnd) {
+                    val finalSize = if (isLast) File(request.outputPath).let { if (it.isFile) it.length() else cur.sizeBytes } else cur.sizeBytes
+                    cur = cur.copy(stage = if (isLast) "finalizing" else cur.stage, percent = 100.0, sizeBytes = finalSize)
+                    onProgress(cur)
                 }
             }
-
             return AeroshiResult.Ok(request.outputPath)
         } finally {
             if (isMultiPass) cleanupTwoPassLogs(request.tempDir)
-            if (isHeicJob) cleanupHeicTemps(request.tempDir)
+            if (isHeic) cleanupHeicTemps(request.tempDir)
         }
     }
 
+    private fun err(code: String, detail: String? = null) = AeroshiResult.Err(AeroshiError(code, detail))
+    private fun deleteQuietly(path: String) { runCatching { File(path).delete() } }
+
     private fun cleanupTwoPassLogs(tempDir: String) {
         if (tempDir.isBlank()) return
-        File(tempDir).listFiles()?.forEach { file ->
-            if (file.name.startsWith("aeroshi_2pass")) {
-                runCatching { file.delete() }
-            }
-        }
+        File(tempDir).listFiles()?.forEach { if (it.name.startsWith("aeroshi_2pass")) runCatching { it.delete() } }
     }
 
     private fun cleanupHeicTemps(tempDir: String) {
@@ -404,37 +222,17 @@ object AeroshiRunner {
         runCatching { File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME).delete() }
     }
 
-    private fun deleteQuietly(path: String) {
-        runCatching { File(path).delete() }
-    }
-
-    private fun drainStream(stream: InputStream) {
-        try {
-            val buf = ByteArray(4096)
-            while (stream.read(buf) != -1) {
-                // discard
-            }
-        } catch (_: Exception) {
-        } finally {
-            runCatching { stream.close() }
-        }
-    }
-
     private fun parseDurationMs(raw: String): Long {
-        val parts = raw.split(':')
-        if (parts.size != 3) return 0L
-        val h = parts[0].trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        val m = parts[1].trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        val sec = parts[2].trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        return ((h * 3600.0 + m * 60.0 + sec) * 1000.0).toLong()
+        val p = raw.split(':'); if (p.size != 3) return 0L
+        fun num(s: String) = s.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        return ((num(p[0]) * 3600.0 + num(p[1]) * 60.0 + num(p[2])) * 1000.0).toLong()
     }
 
     private fun parseResolution(token: String): Pair<Int, Int>? {
         val clean = token.trim().substringBefore(' ').substringBefore('\t')
-        val xIdx = clean.indexOf('x')
-        if (xIdx <= 0 || xIdx == clean.lastIndex) return null
-        val w = clean.substring(0, xIdx).toIntOrNull() ?: return null
-        val h = clean.substring(xIdx + 1).toIntOrNull() ?: return null
+        val x = clean.indexOf('x'); if (x <= 0 || x == clean.lastIndex) return null
+        val w = clean.substring(0, x).toIntOrNull() ?: return null
+        val h = clean.substring(x + 1).toIntOrNull() ?: return null
         return if (w > 0 && h > 0) w to h else null
     }
 

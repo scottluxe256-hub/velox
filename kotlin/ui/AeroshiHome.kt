@@ -40,6 +40,7 @@ fun AeroshiHomeScreen(
     draftState: DraftTabState = rememberDraftTabState(),
     oneTopState: OneTopState = rememberOneTopState(),
     generalState: OneGeneralState = rememberOneGeneralState(oneTopState),
+    advancedState: OneAdvancedState = rememberOneAdvancedState(generalState),
 ) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
@@ -96,7 +97,8 @@ fun AeroshiHomeScreen(
             Spacer(Modifier.height(12.dp))
             when (activeTab) {
                 VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
-                VideoConfigTab.ADVANCED, VideoConfigTab.OUTPUT -> Box(
+                VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(advancedState, hPad)
+                VideoConfigTab.OUTPUT -> Box(
                     Modifier.fillMaxWidth().padding(horizontal = hPad).height(120.dp).clip(RoundedCornerShape(16.dp))
                         .background(AeroshiColors.Surface).border(1.dp, AeroshiColors.Divider, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
