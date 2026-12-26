@@ -204,9 +204,21 @@ private fun buildPreviewPlayer(
     file: File,
     useSpeakerProfile: Boolean,
 ): ExoPlayer {
-    val renderersFactory = DefaultRenderersFactory(context)
+    val renderersFactory = object : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(
+            context: Context,
+            enableFloatOutput: Boolean,
+            enableAudioTrackPlaybackParams: Boolean,
+        ): androidx.media3.exoplayer.audio.AudioSink =
+            androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                // Matikan float output supaya PCM 32-bit float / 24-bit aman diputar di semua driver Android & tidak bentrok dengan AudioBooster
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+    }
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
+
     return ExoPlayer.Builder(context, renderersFactory)
         .setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
         .build()
