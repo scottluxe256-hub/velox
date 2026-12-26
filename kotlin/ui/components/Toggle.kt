@@ -32,7 +32,7 @@ fun AeroshiGlassToggle(
 
     Box(
         modifier = modifier.clip(CircleShape)
-            .clickable(enabled, src, null, role = Role.Switch) { onCheckedChange(!checked) }
+            .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Switch) { onCheckedChange(!checked) }
             .padding(vertical = 4.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {

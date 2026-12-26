@@ -41,7 +41,7 @@ fun AeroshiIconButton(
     } else {
         base.clip(shape).background(Color.White.copy(if (pressed && enabled) 0.11f else 0.055f)).border(1.dp, border, shape)
     }
-    Box(styled.clickable(enabled, src, null, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(styled.clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(iconSize))
     }
 }
@@ -75,7 +75,7 @@ fun AeroshiGlassButton(
     Row(
         modifier = modifier.height(height).graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape).background(AeroshiColors.BtnBase).background(fill).border(1.dp, border, shape)
-            .clickable(enabled, src, null, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (loading) CircularProgressIndicator(Modifier.size(iconSize - 1.dp), strokeWidth = 2.dp, color = tint)

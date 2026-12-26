@@ -142,7 +142,7 @@ private fun SliderStepButton(icon: ImageVector, contentDescription: String, enab
         Modifier.size(30.dp).graphicsLayer {
             val s = if (pressed && enabled) 0.84f else 1f; scaleX = s; scaleY = s
             alpha = when { !enabled -> 0.28f; pressed -> 0.62f; else -> 0.90f }
-        }.clickable(enabled, src, null, role = Role.Button, onClick = onClick),
+        }.clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp)) }
 }

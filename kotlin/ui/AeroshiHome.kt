@@ -156,7 +156,7 @@ private fun AeroshiPresetStatusBar(state: OneGeneralState, modifier: Modifier = 
         Text(
             stringResource(R.string.general_reset_preset), color = resetTxt, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, resetBdr, RoundedCornerShape(8.dp))
-                .clickable(canReset, remember { MutableInteractionSource() }, null, role = Role.Button, onClick = state::resetToSourcePreset)
+                .clickable(enabled = canReset, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = state::resetToSourcePreset)
                 .padding(9.dp, 4.dp),
         )
     }

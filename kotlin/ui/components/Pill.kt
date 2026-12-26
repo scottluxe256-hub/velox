@@ -39,7 +39,7 @@ fun <T> AeroshiPillSelector(
             val text by animateColorAsState(if (active) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(140), label = "pillText")
             Box(
                 Modifier.clip(shape).background(bg).border(1.dp, border, shape)
-                    .clickable(enabled, remember { MutableInteractionSource() }, null, role = Role.Tab) { onSelect(item) }
+                    .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { onSelect(item) }
                     .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = text, fontSize = if (compact) 11.sp else 11.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false) }

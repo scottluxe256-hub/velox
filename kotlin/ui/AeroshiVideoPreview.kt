@@ -64,7 +64,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
                 val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
                 val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
-                AndroidView(videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
+                AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
             }
         }
         Column(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).navigationBarsPadding().padding(16.dp, 14.dp)) {

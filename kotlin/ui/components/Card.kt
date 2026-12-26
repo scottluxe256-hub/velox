@@ -57,7 +57,7 @@ fun AeroshiGridDropdownCard(
     Column(
         modifier = modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .fauxGlassSurface(shape, AeroshiGradients.GlassCardStrong, border, 0.18f, 0.08f)
-            .clip(shape).clickable(enabled, src, null, role = Role.Button, onClick = onClick)
+            .clip(shape).clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -99,7 +99,7 @@ fun AeroshiMediaPickerCard(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.65f }
             .fauxGlassSurface(shape, AeroshiGradients.GlassCardStrong, border, 0.18f, 0.08f)
-            .clip(shape).clickable(enabled, src, null, role = Role.Button, onClick = onClick)
+            .clip(shape).clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

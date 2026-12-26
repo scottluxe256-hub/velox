@@ -85,7 +85,7 @@ fun AeroshiOneGeneralSection(state: OneGeneralState, horizontalPad: Dp, modifier
 
     if (showRes) {
         val hw = state.activeHwCapability
-        val opts = buildList {
+        val opts = buildList<SheetOption<Int?>> {
             val origOk = state.isResolutionSupported(null)
             add(SheetOption<Int?>(null, stringResource(R.string.general_original), if (origOk) stringResource(R.string.general_original_res_sub) else stringResource(R.string.general_hw_limit_fmt, hw?.maxShortSide ?: 0), enabled = origOk))
             MediaCodecEvaluator.ALLOWED_SHORT_SIDES.forEach { res ->
@@ -98,7 +98,7 @@ fun AeroshiOneGeneralSection(state: OneGeneralState, horizontalPad: Dp, modifier
 
     if (showFps) {
         val maxFps = state.maxFpsForCurrentHwResolution()
-        val opts = buildList {
+        val opts = buildList<SheetOption<Int?>> {
             val origOk = state.isFpsSupported(null)
             add(SheetOption<Int?>(null, stringResource(R.string.general_original), if (origOk) stringResource(R.string.general_original_fps_sub) else "Exceeds HW limit (max ${maxFps ?: 0} fps)", enabled = origOk))
             MediaCodecEvaluator.ALLOWED_FPS.forEach { fps -> val ok = state.isFpsSupported(fps); add(SheetOption(fps, "$fps fps", if (maxFps != null && !ok) "Exceeds HW limit" else null, enabled = ok)) }

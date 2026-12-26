@@ -51,7 +51,7 @@ fun AeroshiSettingRow(
     Row(
         modifier = modifier.fillMaxWidth().graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .clip(RoundedCornerShape(12.dp)).background(AeroshiColors.Slate3.copy(if (pressed && enabled) 0.14f else 0f))
-            .clickable(enabled, src, null, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
     ) {
