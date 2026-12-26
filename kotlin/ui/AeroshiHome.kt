@@ -1,22 +1,15 @@
 package com.scott.aeroshi.ui
 
 import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,29 +17,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
-import com.scott.aeroshi.logics.DraftTabState
-import com.scott.aeroshi.logics.rememberDraftTabState
-import com.scott.aeroshi.logics.OneGeneralState
-import com.scott.aeroshi.logics.OneTopState
-import com.scott.aeroshi.logics.rememberOneGeneralState
-import com.scott.aeroshi.logics.rememberOneTopState
-import androidx.compose.ui.text.style.TextOverflow
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.scott.aeroshi.logics.*
+import kotlinx.coroutines.*
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.*
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced), OUTPUT(R.string.tab_output),
@@ -59,314 +41,123 @@ fun AeroshiHomeScreen(
     oneTopState: OneTopState = rememberOneTopState(),
     generalState: OneGeneralState = rememberOneGeneralState(oneTopState),
 ) {
-    val context = LocalContext.current
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var activeTab by rememberSaveable { mutableStateOf(VideoConfigTab.GENERAL) }
-    val scope = rememberCoroutineScope()
     var showJsonMenu by remember { mutableStateOf(false) }
 
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val (cfg, outExt) = generalState.buildExportSnapshot()
-        val rawJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = outExt, sourcePreset = cfg.sourcePreset)
+        val (cfg, ext) = generalState.buildExportSnapshot()
+        val json = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val out = context.contentResolver.openOutputStream(uri)
-                        ?: error("Unable to open destination file.")
-                    out.bufferedWriter(Charsets.UTF_8).use { it.write(rawJson) }
-                }
-            }
-            result.onSuccess {
-                Toast.makeText(context, "Preset exported", Toast.LENGTH_SHORT).show()
-            }.onFailure { err ->
-                Toast.makeText(context, err.message ?: "Failed to export JSON", Toast.LENGTH_LONG).show()
-            }
+            val res = withContext(Dispatchers.IO) { runCatching { (ctx.contentResolver.openOutputStream(uri) ?: error("Unable to open destination file.")).bufferedWriter(Charsets.UTF_8).use { it.write(json) } } }
+            Toast.makeText(ctx, res.exceptionOrNull()?.message ?: "Preset exported", if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
         }
     }
 
-    val importJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val parsed = withContext(Dispatchers.IO) {
-                runCatching {
-                    val input = context.contentResolver.openInputStream(uri)
-                        ?: error("Unable to open selected file.")
-                    val rawText = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    AeroshiMediaHelper.importPresetJson(rawText).getOrThrow()
-                }
-            }
-            parsed.onSuccess { cfg ->
-                val hwWarning = generalState.applyFullSnapshot(cfg)
-                Toast.makeText(
-                    context,
-                    hwWarning ?: "Preset imported",
-                    if (hwWarning != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
-                ).show()
-            }.onFailure { err ->
-                Toast.makeText(context, err.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show()
-            }
+            val res = withContext(Dispatchers.IO) { runCatching { AeroshiMediaHelper.importPresetJson((ctx.contentResolver.openInputStream(uri) ?: error("Unable to open selected file.")).bufferedReader(Charsets.UTF_8).use { it.readText() }).getOrThrow() } }
+            res.onSuccess { val warn = generalState.applyFullSnapshot(it); Toast.makeText(ctx, warn ?: "Preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(ctx, it.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show() }
         }
     }
 
-    val showCodecPlaceholder = !generalState.hasVideo && !oneTopState.presetsEnabled && !generalState.hasImportedSnapshot
-    val compressSublabel = if (showCodecPlaceholder) "— · —" else generalState.buildCompressSublabel()
+    val showPlaceholder = !generalState.hasVideo && !oneTopState.presetsEnabled && !generalState.hasImportedSnapshot
+    val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        val containerWidth = maxWidth
-        val horizontalPad = when { containerWidth >= 430.dp -> 16.dp; containerWidth >= 380.dp -> 14.dp; else -> 12.dp }
-
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 104.dp)) {
-            AeroshiOneTopSection(
-                state = oneTopState, containerWidth = containerWidth, horizontalPad = horizontalPad,
-                activeVideoCodec = if (showCodecPlaceholder) null else generalState.videoCodec,
-                compressSublabelOverride = compressSublabel,
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
+    BoxWithConstraints(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val w = maxWidth; val hPad = horizontalPadFor(w)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 104.dp)) {
+            AeroshiOneTopSection(oneTopState, w, hPad, activeVideoCodec = if (showPlaceholder) null else generalState.videoCodec, compressSublabelOverride = compressSub)
+            Spacer(Modifier.height(22.dp))
             VideoConfigTabRow(
-                activeTab = activeTab, onTabSelect = { activeTab = it },
+                activeTab, { activeTab = it },
                 onSaveClick = {
-                    val (cfg, outExt) = generalState.buildExportSnapshot()
+                    val (cfg, ext) = generalState.buildExportSnapshot()
                     scope.launch {
-                        val saved = withContext(Dispatchers.IO) {
-                            runCatching {
-                                AeroshiMediaHelper.saveLastVideoPreset(
-                                    context = context.applicationContext,
-                                    preset = cfg,
-                                    outputExt = outExt,
-                                    sourcePreset = cfg.sourcePreset,
-                                )
-                            }
-                        }
-                        Toast.makeText(
-                            context,
-                            if (saved.isSuccess) "Preset saved" else "Failed to save preset",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        val ok = withContext(Dispatchers.IO) { runCatching { AeroshiMediaHelper.saveLastVideoPreset(ctx.applicationContext, cfg, ext, cfg.sourcePreset) }.isSuccess }
+                        Toast.makeText(ctx, if (ok) "Preset saved" else "Failed to save preset", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onLastClick = {
                     scope.launch {
-                        val loaded = withContext(Dispatchers.IO) {
-                            AeroshiMediaHelper.loadLastVideoPreset(context.applicationContext)
-                        }
-                        if (loaded == null) {
-                            Toast.makeText(context, "No saved preset yet", Toast.LENGTH_SHORT).show()
-                        } else {
-                            val hwWarning = generalState.applyFullSnapshot(loaded)
-                            Toast.makeText(
-                                context,
-                                hwWarning ?: "Loaded last saved preset",
-                                if (hwWarning != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+                        val loaded = withContext(Dispatchers.IO) { AeroshiMediaHelper.loadLastVideoPreset(ctx.applicationContext) }
+                        if (loaded == null) Toast.makeText(ctx, "No saved preset yet", Toast.LENGTH_SHORT).show()
+                        else { val warn = generalState.applyFullSnapshot(loaded); Toast.makeText(ctx, warn ?: "Loaded last saved preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() }
                     }
                 },
                 onMoreClick = { showJsonMenu = true },
-                modifier = Modifier.padding(horizontal = horizontalPad),
+                modifier = Modifier.padding(horizontal = hPad),
             )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            AeroshiPresetStatusBar(
-                state = generalState,
-                modifier = Modifier.padding(horizontal = horizontalPad),
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
+            Spacer(Modifier.height(10.dp))
+            AeroshiPresetStatusBar(generalState, Modifier.padding(horizontal = hPad))
+            Spacer(Modifier.height(12.dp))
             when (activeTab) {
-                VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(state = generalState, horizontalPad = horizontalPad)
-                VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(state = generalState, horizontalPad = horizontalPad)
-                VideoConfigTab.OUTPUT -> Box(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPad).height(120.dp)
-                        .clip(RoundedCornerShape(16.dp)).background(AeroshiColors.Surface)
-                        .border(1.dp, AeroshiColors.SlateBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
+                VideoConfigTab.ADVANCED, VideoConfigTab.OUTPUT -> Box(
+                    Modifier.fillMaxWidth().padding(horizontal = hPad).height(120.dp).clip(RoundedCornerShape(16.dp))
+                        .background(AeroshiColors.Surface).border(1.dp, AeroshiColors.Divider, RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)),
-                        color = AeroshiColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                    )
-                }
+                ) { Text(stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)), color = AeroshiColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
 
-    oneTopState.previewResult?.let { preview ->
-        AeroshiVideoPreviewDialog(
-            result = preview, isFromDraft = false,
-            onClearInput = { oneTopState.clearPickedVideo(silent = true) },
-            onDraftSaved = { draftState.refresh() },
-            enableAudioBooster = !oneTopState.isCompressing,
-            onClose = { oneTopState.dismissPreview() },
-        )
+    oneTopState.previewResult?.let {
+        AeroshiVideoPreviewDialog(it, isFromDraft = false, onClearInput = { oneTopState.clearPickedVideo(silent = true) }, onDraftSaved = { draftState.refresh() }, enableAudioBooster = !oneTopState.isCompressing, onClose = oneTopState::dismissPreview)
     }
     if (showJsonMenu) {
         AeroshiOptionPopup(
             title = "Preset JSON",
-            options = listOf(
-                SheetOption(
-                    value = "export",
-                    label = "Export JSON",
-                    subtitle = "Save current settings to a .json file",
-                ),
-                SheetOption(
-                    value = "import",
-                    label = "Import JSON",
-                    subtitle = "Load settings from a .json file",
-                ),
-            ),
+            options = listOf(SheetOption("export", "Export JSON", "Save current settings to a .json file"), SheetOption("import", "Import JSON", "Load settings from a .json file")),
             selected = "",
-            onSelect = { action ->
-                when (action) {
-                    "export" -> {
-                        val stamp = SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())
-                        exportJsonLauncher.launch("aeroshi_preset_$stamp.json")
-                    }
-                    "import" -> importJsonLauncher.launch(arrayOf("*/*"))
-                }
-            },
+            onSelect = { if (it == "export") exportLauncher.launch("aeroshi_preset_${SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())}.json") else importLauncher.launch(arrayOf("*/*")) },
             onDismiss = { showJsonMenu = false },
         )
     }
 }
 
 @Composable
-private fun VideoConfigTabRow(
-    activeTab: VideoConfigTab, onTabSelect: (VideoConfigTab) -> Unit,
-    onSaveClick: () -> Unit, onLastClick: () -> Unit, onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                VideoConfigTab.entries.forEach { tab ->
-                    val selected = tab == activeTab
-                    val textColor by animateColorAsState(if (selected) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(160), label = "configTabText")
-                    val lineColor by animateColorAsState(if (selected) AeroshiColors.TextActiveTab else Color.Transparent, tween(160), label = "configTabLine")
-
-                    Column(
-                        modifier = Modifier
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = { onTabSelect(tab) })
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(tab.labelRes), color = textColor, fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Box(modifier = Modifier.size(width = if (selected) 24.dp else 0.dp, height = 2.dp).clip(CircleShape).background(lineColor))
-                    }
+private fun VideoConfigTabRow(activeTab: VideoConfigTab, onTabSelect: (VideoConfigTab) -> Unit, onSaveClick: () -> Unit, onLastClick: () -> Unit, onMoreClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            VideoConfigTab.entries.forEach { tab ->
+                val sel = tab == activeTab
+                val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(160), label = "tabTxt")
+                val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(160), label = "tabLine")
+                Column(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onTabSelect(tab) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.size(if (sel) 24.dp else 0.dp, 2.dp).clip(CircleShape).background(lineColor))
                 }
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ConfigActionIconButton(icon = Lucide.Save, contentDescription = stringResource(R.string.cd_save_preset), onClick = onSaveClick)
-                ConfigActionIconButton(icon = Lucide.History, contentDescription = stringResource(R.string.cd_last_preset), onClick = onLastClick)
-                ConfigActionIconButton(icon = Lucide.Ellipsis, contentDescription = stringResource(R.string.cd_more_options), onClick = onMoreClick)
-            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            AeroshiIconButton(Lucide.Save, stringResource(R.string.cd_save_preset), onSaveClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
+            AeroshiIconButton(Lucide.History, stringResource(R.string.cd_last_preset), onLastClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
+            AeroshiIconButton(Lucide.Ellipsis, stringResource(R.string.cd_more_options), onMoreClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
         }
     }
 }
 
 @Composable
-private fun ConfigActionIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale = graphicsLayerScale(pressed)
-    val borderColor by animateColorAsState(
-        if (pressed) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(alpha = 0.65f),
-        tween(120), label = "configBtnBorder",
-    )
-
-    Box(
-        modifier = Modifier.size(30.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(9.dp)).background(AeroshiColors.SurfaceCtrl)
-            .border(1.dp, borderColor, RoundedCornerShape(9.dp))
-            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(imageVector = icon, contentDescription = contentDescription, tint = if (pressed) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, modifier = Modifier.size(14.5.dp))
-    }
-}
-
-@Composable
-private fun AeroshiPresetStatusBar(
-    state: OneGeneralState,
-    modifier: Modifier = Modifier,
-) {
-    val sourceName = state.sourcePresetName
-    val label = when {
-        state.isCustom && sourceName != null ->
-            stringResource(R.string.general_modified_from_fmt, sourceName)
-        state.isCustom ->
-            stringResource(R.string.general_custom_badge)
-        sourceName != null ->
-            stringResource(R.string.general_preset_active_fmt, sourceName)
-        else ->
-            state.activeConfigName
-    }
-
+private fun AeroshiPresetStatusBar(state: OneGeneralState, modifier: Modifier = Modifier) {
+    val srcName = state.sourcePresetName
+    val label = when { state.isCustom && srcName != null -> stringResource(R.string.general_modified_from_fmt, srcName); state.isCustom -> stringResource(R.string.general_custom_badge); srcName != null -> stringResource(R.string.general_preset_active_fmt, srcName); else -> state.activeConfigName }
     val canReset = state.controlsEnabled && state.canResetToSource
-    val labelColor by animateColorAsState(
-        targetValue = if (state.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted,
-        animationSpec = tween(140),
-        label = "presetStatusText",
-    )
-    val resetTextColor by animateColorAsState(
-        targetValue = if (canReset) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted.copy(alpha = 0.40f),
-        animationSpec = tween(140),
-        label = "resetBtnText",
-    )
-    val resetBorderColor by animateColorAsState(
-        targetValue = if (canReset) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(alpha = 0.40f),
-        animationSpec = tween(140),
-        label = "resetBtnBorder",
-    )
+    val labelColor by animateColorAsState(if (state.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(140), label = "statusTxt")
+    val resetTxt by animateColorAsState(if (canReset) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted.copy(0.40f), tween(140), label = "resetTxt")
+    val resetBdr by animateColorAsState(if (canReset) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(0.40f), tween(140), label = "resetBdr")
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 28.dp)
-            .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(modifier.fillMaxWidth().heightIn(min = 28.dp).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = labelColor, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
         Text(
-            text = label,
-            color = labelColor,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-        )
-        Text(
-            text = stringResource(R.string.general_reset_preset),
-            color = resetTextColor,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, resetBorderColor, RoundedCornerShape(8.dp))
-                .clickable(
-                    enabled = canReset,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Button,
-                    onClick = state::resetToSourcePreset,
-                )
-                .padding(horizontal = 9.dp, vertical = 4.dp),
+            stringResource(R.string.general_reset_preset), color = resetTxt, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, resetBdr, RoundedCornerShape(8.dp))
+                .clickable(canReset, remember { MutableInteractionSource() }, null, role = Role.Button, onClick = state::resetToSourcePreset)
+                .padding(9.dp, 4.dp),
         )
     }
 }
-
-private fun graphicsLayerScale(pressed: Boolean): Float = if (pressed) 0.92f else 1f

@@ -7,7 +7,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.scott.aeroshi.R
-import com.scott.aeroshi.presets.VideoAdvancedConfig
 import com.scott.aeroshi.ui.VideoPresetTemplate
 import com.scott.aeroshi.ui.formatBitrateKbps
 import java.util.Locale
@@ -32,7 +31,7 @@ enum class VideoCodecSpec(
     val defaultExt: String = "mp4", val supportsTwoPassVbr: Boolean = false,
 ) {
     COPY("copy", "Copy", "Copy", "Keep original video stream without re-encoding", isCopy = true),
-    H265("h265", "H.265", "H.265", "x265 software · High efficiency", crfMax = 51, defaultCrf = 26, defaultBitrateKbps = 4000, defaultSpeed = "slow", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),
+    H265("h265", "H.265", "H.265", "x265 software · High efficiency", crfMax = 51, defaultCrf = 26, defaultBitrateKbps = 4000, defaultSpeed = "slow", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),  
     H264("h264", "H.264", "H.264", "x264 software · Fastest & widest compatibility", crfMax = 51, defaultCrf = 23, defaultBitrateKbps = 6000, defaultSpeed = "veryfast", speedOptions = X26X_SPEEDS, supportsTwoPassVbr = true),
     AV1("av1", "AV1", "AV1", "SVT-AV1 software · Best compression ratio", crfMax = 63, defaultCrf = 32, defaultBitrateKbps = 3000, defaultSpeed = "5", speedOptions = (0..13).map { "$it" }),
     VP9("vp9", "VP9", "VP9", "libvpx-vp9 software · High-motion & MKV", crfMax = 63, defaultCrf = 31, defaultBitrateKbps = 3800, defaultSpeed = "4", speedOptions = (0..8).map { "$it" }, defaultExt = "mkv", supportsTwoPassVbr = true),
@@ -75,16 +74,14 @@ enum class VideoCodecSpec(
 }
 
 private data class VideoPresetSnapshot(
-    val shortSide: Int?,
+    val shortSide: Int?, val customWidth: Int?, val customHeight: Int?,
     val rateControl: VideoRateControlMode, val crf: Int, val videoBitrateKbps: Int, val precisionPass: Boolean,
-    val targetFps: Int?, val encoderPreset: String, val videoLevel: String?, val pixFmt: String,
+    val targetFps: Int?, val encoderPreset: String, val pixFmt: String,
     val gopSize: Int?, val keyintMin: Int?,
     val useMinterpolate: Boolean, val fixCfrSetpts: Boolean,
     val colorBt709: Boolean, val colorRange: String,
     val customParams: String?, val mp4MovflagsMode: String,
     val stripMetadata: Boolean, val title: String?,
-    val x264Mbtree: Boolean = true,
-    val videoAdvanced: VideoAdvancedConfig = VideoAdvancedConfig(),
 )
 
 @Stable
@@ -95,16 +92,17 @@ class OneGeneralState(
     val audio: AudioTrackState,
     val codecReport: DeviceCodecReport,
 ) {
-    // Disamakan dengan VideoCodecSpec.H265 (CRF 26, slow)
+    // Disamakan dengan VideoCodecSpec.H265 (CRF 26, medium)
     var videoCodec by mutableStateOf(VideoCodecSpec.H265); private set
     var shortSide by mutableStateOf<Int?>(null); private set
+    var customWidth by mutableStateOf<Int?>(null); private set
+    var customHeight by mutableStateOf<Int?>(null); private set
     var rateControl by mutableStateOf(VideoRateControlMode.CRF); private set
     var crf by mutableIntStateOf(VideoCodecSpec.H265.defaultCrf); private set
     var videoBitrateKbps by mutableIntStateOf(VideoCodecSpec.H265.defaultBitrateKbps); private set
     var precisionPass by mutableStateOf(false); private set
     var targetFps by mutableStateOf<Int?>(null); private set
     var encoderPreset by mutableStateOf(VideoCodecSpec.H265.defaultSpeed); private set
-    var videoLevel by mutableStateOf<String?>(null); private set
     var pixFmt by mutableStateOf(VideoCodecSpec.H265.defaultPixFmt); private set
     var gopSize by mutableStateOf<Int?>(null); private set
     var keyintMin by mutableStateOf<Int?>(null); private set
@@ -114,12 +112,10 @@ class OneGeneralState(
     var colorRange by mutableStateOf("tv"); private set
     var tuneProfile by mutableStateOf("signature"); private set
     var customParams by mutableStateOf<String?>(null); private set
-    var videoAdvanced by mutableStateOf(VideoAdvancedConfig()); private set
     var outputExt by mutableStateOf("mp4"); private set
-    var mp4MovflagsMode by mutableStateOf("faststart"); private set
+    var mp4MovflagsMode by mutableStateOf("faststart"); private set // TODO wiring saat PresetConfig diperbarui
     var stripMetadata by mutableStateOf(true); private set
     var title by mutableStateOf<String?>(null); private set
-    var x264Mbtree by mutableStateOf(true); private set
 
     // Status Git-snapshot preset Video
     var activeConfigName by mutableStateOf("Signature"); private set
@@ -130,7 +126,7 @@ class OneGeneralState(
     private var baselineSnapshot: VideoPresetSnapshot? = null
     private var importedParamsEnabled: Boolean? = null
     internal var lastPresetEffectKey: Pair<Int, Boolean>? = null
-
+  
     val hasVideo: Boolean get() = oneTopState.pickedVideo != null
     val controlsEnabled: Boolean get() = hasVideo && !oneTopState.isCompressing
     val isVideoCopy: Boolean get() = videoCodec.isCopy
@@ -177,11 +173,10 @@ class OneGeneralState(
     private fun tick() = haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
     private fun currentSnapshot() = VideoPresetSnapshot(
-        shortSide, rateControl, crf, videoBitrateKbps, precisionPass,
-        targetFps, encoderPreset, videoLevel, pixFmt, gopSize, keyintMin, useMinterpolate, fixCfrSetpts,
+        shortSide, customWidth, customHeight, rateControl, crf, videoBitrateKbps, precisionPass,
+        targetFps, encoderPreset, pixFmt, gopSize, keyintMin, useMinterpolate, fixCfrSetpts,
         colorBt709, colorRange, customParams?.trim()?.takeIf { it.isNotEmpty() },
         mp4MovflagsMode, stripMetadata, title?.trim()?.takeIf { it.isNotEmpty() },
-        x264Mbtree, videoAdvanced,
     )
 
     private fun syncDirtyState() {
@@ -203,8 +198,7 @@ class OneGeneralState(
                 val tuning = preset.tuningFor(spec)
                 encoderPreset = if (spec.isHw) "auto" else if (spec.speedOptions.contains(tuning.encoderPreset)) tuning.encoderPreset else spec.defaultSpeed
                 crf = tuning.crf.coerceIn(spec.crfMin, spec.crfMax)
-                pixFmt = tuning.pixFmt; videoLevel = null; videoAdvanced = VideoAdvancedConfig()
-                tuneProfile = preset.tuneProfile; activeConfigName = preset.title
+                pixFmt = tuning.pixFmt; tuneProfile = preset.tuneProfile; activeConfigName = preset.title
                 sourcePresetId = preset.tuneProfile; sourcePresetName = preset.title
                 importedParamsEnabled = null
                 baselineSnapshot = currentSnapshot()
@@ -212,7 +206,6 @@ class OneGeneralState(
                 // Jangan timpa balik status Custom ke "signature"
                 encoderPreset = spec.defaultSpeed; crf = spec.defaultCrf.coerceIn(spec.crfMin, spec.crfMax)
                 pixFmt = spec.defaultPixFmt
-                if (spec !in setOf(VideoCodecSpec.H264, VideoCodecSpec.H265)) videoLevel = null
                 if (isCustom) activeConfigName = "Custom"
             }
             when {
@@ -229,16 +222,16 @@ class OneGeneralState(
 
     fun onSelectResolution(value: Int?) {
         if (!isResolutionSupported(value)) return
-        shortSide = value
+        shortSide = value; if (value != null) { customWidth = null; customHeight = null }
         enforceHwFpsOnly(); syncDirtyState(); tick()
     }
+    fun onCustomDimensionsChange(w: Int?, h: Int?) { customWidth = w; customHeight = h; if (w != null && h != null) shortSide = null; syncDirtyState() }
     fun onSelectRateControl(mode: VideoRateControlMode) { rateControl = mode; if (mode != VideoRateControlMode.VBR) precisionPass = false; syncDirtyState(); tick() }
     fun onCrfChange(newCrf: Int) { crf = newCrf.coerceIn(videoCodec.crfMin, videoCodec.crfMax); syncDirtyState() }
     fun onVideoBitrateChange(newKbps: Int) { videoBitrateKbps = newKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last); syncDirtyState() }
     fun onPrecisionPassToggle(enabled: Boolean) { precisionPass = enabled; syncDirtyState(); tick() }
     fun onSelectFps(fps: Int?) { if (!isFpsSupported(fps)) return; targetFps = fps; syncDirtyState(); tick() }
     fun onSelectSpeed(speed: String) { encoderPreset = speed; syncDirtyState(); tick() }
-    fun onSelectVideoLevel(level: String?) { videoLevel = level?.trim()?.takeIf { it.isNotEmpty() }; syncDirtyState(); tick() }
     fun onSelectPixFmt(fmt: String) { pixFmt = if (videoCodec.isHw) if (fmt.contains("10") && activeHwCapability?.supports10Bit == true) "p010le" else "nv12" else fmt; syncDirtyState(); tick() }
     fun onGopSizeChange(gop: Int?) {
         val clamped = gop?.coerceIn(1, MAX_MANUAL_GOP)
@@ -247,44 +240,15 @@ class OneGeneralState(
         syncDirtyState()
     }
     fun onKeyintMinChange(minKey: Int?) { keyintMin = gopSize?.let { maxG -> minKey?.coerceIn(1, maxG) }; syncDirtyState() }
-    fun onMinterpolateToggle(enabled: Boolean) {
-        useMinterpolate = enabled
-        if (enabled) fixCfrSetpts = false
-        syncDirtyState(); tick()
-    }
-    fun onFixCfrSetptsToggle(enabled: Boolean) {
-        fixCfrSetpts = enabled
-        if (enabled) useMinterpolate = false
-        syncDirtyState(); tick()
-    }
+    fun onMinterpolateToggle(enabled: Boolean) { useMinterpolate = enabled; syncDirtyState(); tick() }
+    fun onFixCfrSetptsToggle(enabled: Boolean) { fixCfrSetpts = enabled; syncDirtyState(); tick() }
     fun onColorBt709Toggle(enabled: Boolean) { colorBt709 = enabled; syncDirtyState(); tick() }
-    fun onSelectColorRange(range: String) {
-        if (range !in setOf("keep", "tv", "pc")) return
-        colorRange = range
-        if (videoAdvanced.filter.colorRange != null) {
-            videoAdvanced = videoAdvanced.copy(filter = videoAdvanced.filter.copy(colorRange = null))
-        }
-        syncDirtyState(); tick()
-    }
+    fun onSelectColorRange(range: String) { if (range !in setOf("keep", "tv", "pc")) return; colorRange = range; syncDirtyState(); tick() }
     fun onCustomParamsChange(params: String?) { customParams = params; syncDirtyState() }
-    fun onUpdateVideoAdvanced(transform: (VideoAdvancedConfig) -> VideoAdvancedConfig) {
-        videoAdvanced = transform(videoAdvanced)
-        syncDirtyState()
-    }
-    fun resetVideoAdvanced() {
-        videoAdvanced = VideoAdvancedConfig()
-        videoLevel = null
-        syncDirtyState(); tick()
-    }
     fun onSelectOutputExt(ext: String) { val norm = ext.trim().trimStart('.').lowercase(Locale.ROOT); if (norm !in MODERN_VIDEO_CONTAINERS) return; outputExt = norm; tick() }
     fun onSelectMp4MovflagsMode(mode: String) { if (mode !in MP4_MOVFLAGS_MODES) return; mp4MovflagsMode = mode; syncDirtyState(); tick() }
     fun onStripMetadataToggle(enabled: Boolean) { stripMetadata = enabled; syncDirtyState(); tick() }
     fun onTitleChange(newTitle: String?) { title = newTitle; syncDirtyState() }
-    fun onX264MbtreeToggle(enabled: Boolean) {
-        x264Mbtree = enabled
-        syncDirtyState()
-        tick()
-    }
     fun onSwitchContainerTo(ext: String) = onSelectOutputExt(ext)
     fun onSwitchContainerToMkv() = onSwitchContainerTo("mkv")
 
@@ -297,14 +261,13 @@ class OneGeneralState(
             tick(); return
         }
         val base = baselineSnapshot ?: return
-        shortSide = base.shortSide
+        shortSide = base.shortSide; customWidth = base.customWidth; customHeight = base.customHeight
         rateControl = base.rateControl; crf = base.crf; videoBitrateKbps = base.videoBitrateKbps
         precisionPass = base.precisionPass; targetFps = base.targetFps; encoderPreset = base.encoderPreset
-        videoLevel = base.videoLevel; pixFmt = base.pixFmt; gopSize = base.gopSize; keyintMin = base.keyintMin
+        pixFmt = base.pixFmt; gopSize = base.gopSize; keyintMin = base.keyintMin
         useMinterpolate = base.useMinterpolate; fixCfrSetpts = base.fixCfrSetpts
         colorBt709 = base.colorBt709; colorRange = base.colorRange; customParams = base.customParams
         mp4MovflagsMode = base.mp4MovflagsMode; stripMetadata = base.stripMetadata; title = base.title
-        x264Mbtree = base.x264Mbtree; videoAdvanced = base.videoAdvanced
         tuneProfile = srcId ?: "signature"; activeConfigName = sourcePresetName ?: "Signature"
         tick()
     }
@@ -326,12 +289,10 @@ class OneGeneralState(
         val rawBr = preset.videoBitrateKbps?.takeIf { it > 0 } ?: videoCodec.defaultBitrateKbps
         videoBitrateKbps = rawBr.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
         encoderPreset = if (videoCodec.isHw) "auto" else if (videoCodec.speedOptions.contains(tuning.encoderPreset)) tuning.encoderPreset else videoCodec.defaultSpeed
-        videoLevel = null
         pixFmt = tuning.pixFmt; gopSize = preset.gopSize; keyintMin = preset.keyintMin
         useMinterpolate = false; fixCfrSetpts = false; colorBt709 = true; colorRange = preset.colorRange
-        customParams = null; videoAdvanced = VideoAdvancedConfig(); precisionPass = false
+        customParams = null; customWidth = null; customHeight = null; precisionPass = false
         mp4MovflagsMode = "faststart"; stripMetadata = true; title = null
-        x264Mbtree = true
         importedParamsEnabled = null
         enforceHwLimits()
         baselineSnapshot = currentSnapshot()
@@ -362,41 +323,23 @@ class OneGeneralState(
             config.encoderPreset != null && videoCodec.speedOptions.contains(config.encoderPreset) -> config.encoderPreset
             else -> videoCodec.defaultSpeed
         }
-        videoLevel = if (videoCodec.isCopy) null else config.videoLevel?.trim()?.takeIf { it.isNotEmpty() }
         pixFmt = config.pixFmt?.takeIf { it.isNotBlank() } ?: videoCodec.defaultPixFmt
-        shortSide = config.shortSide
+        shortSide = config.shortSide; customWidth = config.width; customHeight = config.height
         targetFps = config.targetFps; gopSize = config.gopSize?.coerceIn(1, MAX_MANUAL_GOP)
         keyintMin = gopSize?.let { g -> config.keyintMin?.coerceIn(1, g) }
-        useMinterpolate = config.useMinterpolate; fixCfrSetpts = config.fixCfrSetpts && !config.useMinterpolate
+        useMinterpolate = config.useMinterpolate; fixCfrSetpts = config.fixCfrSetpts
         colorBt709 = config.colorBt709; colorRange = config.colorRange.ifBlank { "tv" }
         customParams = config.customParams?.trim()?.takeIf { it.isNotEmpty() }
-        videoAdvanced = if (videoCodec.isCopy) VideoAdvancedConfig() else (config.videoAdvanced ?: VideoAdvancedConfig())
         precisionPass = config.twoPass && videoCodec.supportsTwoPassVbr && rateControl == VideoRateControlMode.VBR
         stripMetadata = config.stripMetadata; title = config.title?.trim()?.takeIf { it.isNotEmpty() }
         (snapshotOutputExt ?: config.outputExt)?.trim()?.trimStart('.')?.lowercase(Locale.ROOT)?.takeIf { it in MODERN_VIDEO_CONTAINERS }?.let { outputExt = it }
-        (snapshotMp4Movflags ?: config.mp4MovflagsMode)
-            .takeIf { it in MP4_MOVFLAGS_MODES }
-            ?.let { mp4MovflagsMode = it }
-        x264Mbtree = config.x264Mbtree
+        snapshotMp4Movflags?.takeIf { it in MP4_MOVFLAGS_MODES }?.let { mp4MovflagsMode = it }
         importedParamsEnabled = config.paramsEnabled
         audio.applyFullSnapshot(
             audioMode = config.audioMode, rawCodec = config.audioCodec, rawBitrateKbps = config.audioBitrateKbps,
             rawVbrMode = config.audioVbrMode, rawSampleRate = config.sampleRate ?: 0, rawUseSoxr = config.useSoxr,
             rawEnableEq = config.enableEq, rawAudioTuneProfile = config.audioTuneProfile ?: "custom",
             rawAudioCustomParams = config.audioCustomParams, rawPadAudioToVideo = config.padAudioToVideo,
-            rawChannels = config.audioChannels,
-            rawSoxrPrecision = config.soxrPrecision,
-            rawSoxrDither = config.soxrDither,
-            rawSoxrPhase = config.soxrPhase,
-            rawSoxrCutoff = config.soxrCutoff,
-            rawSoxrCheby = config.soxrCheby,
-            rawOutputSampleFmt = config.audioOutputSampleFmt ?: "fltp",
-            rawFdkAfterburner = config.fdkAfterburner,
-            rawOpusApplication = config.opusApplication,
-            rawOpusCompressionLevel = config.opusCompressionLevel,
-            rawOpusFrameDurationMs = config.opusFrameDurationMs,
-            rawFlacCompressionLevel = config.flacCompressionLevel,
-            rawDspConfig = config.audioDsp,
         )
 
         val src = (snapshotSourcePreset ?: config.sourcePreset)?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
@@ -434,11 +377,10 @@ class OneGeneralState(
         videoCodec = spec; rateControl = VideoRateControlMode.CRF
         crf = spec.defaultCrf.coerceIn(spec.crfMin, spec.crfMax)
         videoBitrateKbps = spec.defaultBitrateKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
-        encoderPreset = spec.defaultSpeed; videoLevel = null; pixFmt = spec.defaultPixFmt; precisionPass = false
-        shortSide = null; targetFps = null
+        encoderPreset = spec.defaultSpeed; pixFmt = spec.defaultPixFmt; precisionPass = false
+        shortSide = null; customWidth = null; customHeight = null; targetFps = null
         gopSize = null; keyintMin = null; useMinterpolate = false; fixCfrSetpts = false
         colorBt709 = true; colorRange = "tv"; tuneProfile = "signature"; customParams = null
-        videoAdvanced = VideoAdvancedConfig()
         outputExt = spec.defaultExt; activeConfigName = "Input Match"
         sourcePresetId = null; sourcePresetName = null; baselineSnapshot = null
         audio.applyFromInputCodec(probe.audioCodec, preserveCustom = audio.isAudioCustom)
@@ -498,29 +440,21 @@ class OneGeneralState(
     fun buildPresetConfig(): PresetConfig {
         val videoDuration = oneTopState.pickedVideo?.probe?.durationMs ?: 0L
         val safeGop = if (videoCodec.isCopy) null else gopSize
-        val effectiveAudioChannels =
-            if (audio.selectedCodec.isCopyOrMute || audio.isHeV2ChannelsLocked) null else audio.channels
-        val effectiveSampleFmt = if (audio.canEditAudioEngine) audio.outputSampleFmt else null
-        val effectiveAudioDsp =
-            if (audio.canEditAudioDsp && hasNonDefaultDsp(audio.dspConfig)) audio.dspConfig else null
-        val effectiveVideoAdvanced =
-            if (!videoCodec.isCopy && hasNonDefaultVideoAdvanced(videoAdvanced)) videoAdvanced else null
         return PresetConfig(
             name = activeConfigName, jobMode = "video", videoCodec = videoCodec.id, rateControl = rateControl.id,
             crf = crf.coerceIn(videoCodec.crfMin, videoCodec.crfMax),
             videoBitrateKbps = if (rateControl == VideoRateControlMode.CRF) null else videoBitrateKbps,
             encoderPreset = if (videoCodec.isHw || videoCodec.isCopy) null else encoderPreset,
-            videoLevel = if (videoCodec.isCopy) null else videoLevel,
             pixFmt = pixFmt, gopSize = safeGop, keyintMin = safeGop?.let { g -> keyintMin?.coerceIn(1, g) },
             shortSide = if (videoCodec.isCopy) null else shortSide,
+            width = if (videoCodec.isCopy) null else customWidth, height = if (videoCodec.isCopy) null else customHeight,
             targetFps = if (videoCodec.isCopy) null else targetFps,
             useMinterpolate = useMinterpolate && !videoCodec.isCopy && targetFps != null,
-            fixCfrSetpts = fixCfrSetpts && !videoCodec.isCopy && !useMinterpolate,
+            fixCfrSetpts = fixCfrSetpts && !videoCodec.isCopy,
             colorBt709 = colorBt709, colorRange = colorRange,
             // Lepas ikatan paramsEnabled dari toggle preset atas saat mode Custom
             paramsEnabled = !videoCodec.isCopy && !videoCodec.isHw && (importedParamsEnabled ?: (oneTopState.presetsEnabled || isCustom)),
             tuneProfile = tuneProfile, customParams = customParams?.trim()?.takeIf { it.isNotEmpty() },
-            videoAdvanced = effectiveVideoAdvanced,
             audioMode = audio.resolvedAudioMode, audioCodec = audio.resolvedFfmpegCodec,
             audioBitrateKbps = if (audio.showBitrateRow) audio.bitrateKbps else null,
             sampleRate = audio.resolvedSampleRateForConfig(), useSoxr = audio.useSoxr,
@@ -531,21 +465,6 @@ class OneGeneralState(
             stripMetadata = stripMetadata, title = title?.trim()?.takeIf { it.isNotEmpty() },
             outputExt = outputExt,
             sourcePreset = sourcePresetId?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() },
-            mp4MovflagsMode = mp4MovflagsMode,
-            x264Mbtree = x264Mbtree,
-            audioChannels = effectiveAudioChannels,
-            soxrPrecision = audio.soxrPrecision,
-            soxrDither = audio.soxrDither,
-            soxrPhase = audio.soxrPhase,
-            soxrCutoff = audio.soxrCutoff,
-            soxrCheby = audio.soxrCheby,
-            audioOutputSampleFmt = effectiveSampleFmt,
-            fdkAfterburner = audio.fdkAfterburner,
-            opusApplication = audio.opusApplication,
-            opusCompressionLevel = audio.opusCompressionLevel,
-            opusFrameDurationMs = audio.opusFrameDurationMs,
-            flacCompressionLevel = audio.flacCompressionLevel,
-            audioDsp = effectiveAudioDsp,
         )
     }
 

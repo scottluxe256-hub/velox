@@ -411,17 +411,6 @@ data class AudioOptions(
     val padAudioToVideo: Boolean = false,
     val durationMs: Long? = null,
     val containerExt: String,
-    val channels: Int? = null,            // null = Original, 1 = Mono, 2 = Stereo (HE-AACv2 tetap dikunci 2)
-    val soxrPrecision: Int = 28,
-    val soxrDither: String = "default",
-    val soxrCutoff: Float = 0.95f,
-    val soxrCheby: Boolean = false,
-    val outputSampleFmt: String? = null,  // null = biarkan encoder memilih default
-    val fdkAfterburner: Boolean = true,
-    val opusApplication: String = "audio",
-    val opusCompressionLevel: Int = 10,
-    val opusFrameDurationMs: Float? = null,
-    val flacCompressionLevel: Int = 5,
 )
 
 data class AudioPlan(
@@ -444,60 +433,10 @@ private val SR_AC3_HEV2 = intArrayOf(32_000, 44_100, 48_000)
 private val SR_FDK_HE = intArrayOf(16_000, 22_050, 24_000, 32_000, 44_100, 48_000)
 private val SR_FDK_XHE = intArrayOf(8_000, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000)
 private val SR_AAC = intArrayOf(8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 64_000, 88_200, 96_000)
-private val VALID_OPUS_FRAME_MS = floatArrayOf(2.5f, 5f, 10f, 20f, 40f, 60f)
-
-private fun buildSoxrAresample(
-    effectiveSr: Int,
-    precision: Int = 28,
-    dither: String = "default",
-    cutoff: Float = 0.95f,
-    cheby: Boolean = false,
-): String = buildList {
-    add("aresample=$effectiveSr")
-    add("resampler=soxr")
-    add("precision=${precision.coerceIn(15, 33)}")
-    val normDither = dither.trim().lowercase(Locale.ROOT)
-    if (normDither.isNotEmpty() && normDither != "default") {
-        add("dither_method=$normDither")
-    }
-    val safeCutoff = clampFloat(cutoff, 0.80f, 0.99f, 0.95f)
-    if (abs(safeCutoff - 0.95f) > 0.001f) {
-        add("cutoff=${safeCutoff.fmt2()}")
-    }
-    if (cheby) {
-        add("cheby=1")
-    }
-}.joinToString(":")
-
-private fun resolveSafeAudioSampleFmt(codec: AudioCodec, requested: String?): String? {
-    val fmt = requested?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
-    return when (codec) {
-        AudioCodec.PCM_S16LE, AudioCodec.PCM_S24LE, AudioCodec.PCM_F32LE -> null
-        AudioCodec.FDK_AAC, AudioCodec.FDK_AAC_HE, AudioCodec.FDK_AAC_HE_V2, AudioCodec.FDK_XHE_AAC -> "s16"
-        AudioCodec.OPUS -> when (fmt) {
-            "s16" -> "s16"
-            "fltp", "flt" -> "flt"
-            else -> null
-        }
-        AudioCodec.FLAC -> when (fmt) {
-            "s16" -> "s16"
-            "s24", "s32" -> "s32"
-            else -> null
-        }
-        AudioCodec.ALAC -> when (fmt) {
-            "s16", "s16p" -> "s16p"
-            "s24", "s32", "s32p" -> "s32p"
-            else -> null
-        }
-        AudioCodec.AAC, AudioCodec.AC3, AudioCodec.EAC3 -> "fltp"
-    }
-}
 
 private fun checkAudioContainer(codec: AudioCodec, rawExt: String): Result<Unit> {
     val ext = rawExt.trim().trimStart('.').lowercase(Locale.ROOT)
     return when {
-        ext == "mp4" && codec == AudioCodec.OPUS ->
-            audioErr("Audio libopus tidak didukung di container .mp4. Gunakan .mkv atau .webm.")
         ext == "webm" && codec != AudioCodec.OPUS ->
             audioErr("Container .webm hanya mendukung audio libopus. Gunakan .mkv untuk codec audio lain.")
         ext in setOf("mp4", "m4v", "m4a") && codec.isPcm ->
@@ -645,10 +584,6 @@ fun buildAudioAdvancedFilters(
     params: AudioAdvancedParams,
     effectiveSr: Int,
     useSoxr: Boolean,
-    soxrPrecision: Int = 28,
-    soxrDither: String = "default",
-    soxrCutoff: Float = 0.95f,
-    soxrCheby: Boolean = false,
 ): String? {
     val p = params.sanitized()
     val safeSr = if (effectiveSr > 0) effectiveSr else 48_000
@@ -660,7 +595,7 @@ fun buildAudioAdvancedFilters(
         val scaledSr = (safeSr.toDouble() * p.speedRatio.toDouble()).roundToInt().coerceAtLeast(1_000)
         stages += "asetrate=$scaledSr"
         stages += if (useSoxr) {
-            buildSoxrAresample(safeSr, soxrPrecision, soxrDither, soxrCutoff, soxrCheby)
+            "aresample=$safeSr:resampler=soxr:precision=28"
         } else {
             "aresample=$safeSr"
         }
@@ -705,17 +640,10 @@ fun buildAudioAdvancedFilters(
     return stages.takeIf { it.isNotEmpty() }?.joinToString(",")
 }
 
-private fun buildSlowedFilter(
-    effectiveSr: Int,
-    useSoxr: Boolean,
-    soxrPrecision: Int = 28,
-    soxrDither: String = "default",
-    soxrCutoff: Float = 0.95f,
-    soxrCheby: Boolean = false,
-): String {
+private fun buildSlowedFilter(effectiveSr: Int, useSoxr: Boolean): String {
     val slowedSr = (effectiveSr.toDouble() * 0.90).roundToInt().coerceAtLeast(1)
     val resampler = if (useSoxr) {
-        buildSoxrAresample(effectiveSr, soxrPrecision, soxrDither, soxrCutoff, soxrCheby)
+        "aresample=$effectiveSr:resampler=soxr:precision=28"
     } else {
         "aresample=$effectiveSr"
     }
@@ -738,19 +666,14 @@ private fun buildAudioFilters(
     profile: AudioTuneProfile,
     effectiveSr: Int,
     useSoxr: Boolean,
-    resolvedCustom: AudioAdvancedParams?,
-    soxrPrecision: Int,
-    soxrDither: String,
-    soxrCutoff: Float,
-    soxrCheby: Boolean,
+    customParams: String?,
+    advanced: AudioAdvancedParams?,
 ): String? {
     if (!paramsEnabled) return null
     return when (profile) {
         AudioTuneProfile.SIGNATURE -> SIGNATURE_FILTERS
         AudioTuneProfile.ENHANCED -> ENHANCED_FILTERS
-        AudioTuneProfile.SLOWED -> buildSlowedFilter(
-            effectiveSr, useSoxr, soxrPrecision, soxrDither, soxrCutoff, soxrCheby,
-        )
+        AudioTuneProfile.SLOWED -> buildSlowedFilter(effectiveSr, useSoxr)
         AudioTuneProfile.FLOW -> FLOW_FILTERS
         AudioTuneProfile.CLEAR -> CLEAR_FILTERS
         AudioTuneProfile.DJ -> DJ_FILTERS
@@ -759,10 +682,9 @@ private fun buildAudioFilters(
         AudioTuneProfile.VOCAL -> VOCAL_FILTERS
         AudioTuneProfile.BRIGHT -> BRIGHT_FILTERS
         AudioTuneProfile.NORMALIZE -> NORMALIZE_FILTERS
-        AudioTuneProfile.CUSTOM -> resolvedCustom?.let {
-            buildAudioAdvancedFilters(
-                it, effectiveSr, useSoxr, soxrPrecision, soxrDither, soxrCutoff, soxrCheby,
-            )
+        AudioTuneProfile.CUSTOM -> {
+            val resolved = advanced ?: AudioAdvancedParams.fromJson(customParams)
+            resolved?.let { buildAudioAdvancedFilters(it, effectiveSr, useSoxr) }
         }
     }
 }
@@ -786,11 +708,10 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
 
     val profile = AudioTuneProfile.from(opts.tuneProfile)
     val args = mutableListOf("-c:a", codec.ffmpegEncoder)
-    val afterburnerStr = if (opts.fdkAfterburner) "1" else "0"
 
     when (codec) {
         AudioCodec.FDK_AAC -> {
-            args += listOf("-profile:a", "aac_low", "-afterburner", afterburnerStr)
+            args += listOf("-profile:a", "aac_low", "-afterburner", "1")
             val vbr = parseFdkVbr(opts.vbrMode)
             if (vbr != null) {
                 args += listOf("-vbr", vbr.toString())
@@ -800,7 +721,7 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
             }
         }
         AudioCodec.FDK_AAC_HE -> {
-            args += listOf("-profile:a", "aac_he", "-afterburner", afterburnerStr)
+            args += listOf("-profile:a", "aac_he", "-afterburner", "1")
             val vbr = parseFdkVbr(opts.vbrMode)
             if (vbr != null) {
                 args += listOf("-vbr", vbr.toString())
@@ -811,7 +732,7 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
         }
         AudioCodec.FDK_AAC_HE_V2 -> {
             // HE-AACv2 wajib stereo (-ac 2) biar nggak crash kalau input mono
-            args += listOf("-profile:a", "aac_he_v2", "-ac", "2", "-afterburner", afterburnerStr)
+            args += listOf("-profile:a", "aac_he_v2", "-ac", "2", "-afterburner", "1")
             val vbr = parseFdkVbr(opts.vbrMode)
             if (vbr != null) {
                 args += listOf("-vbr", vbr.toString())
@@ -831,57 +752,26 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
         AudioCodec.OPUS -> {
             val br = (opts.bitrateKbps ?: 96).coerceIn(12, 510)
             val vbr = parseOpusVbr(opts.vbrMode)
-            val opusApp = when (opts.opusApplication.trim().lowercase(Locale.ROOT)) {
-                "voip", "lowdelay" -> opts.opusApplication.trim().lowercase(Locale.ROOT)
-                else -> "audio"
-            }
             args += listOf(
-                "-application", opusApp,
+                "-application", "audio",
                 "-b:a", "${br}k",
                 "-vbr", vbr,
-                "-compression_level", opts.opusCompressionLevel.coerceIn(0, 10).toString(),
+                "-compression_level", "10",
             )
-            opts.opusFrameDurationMs?.let { rawFd ->
-                VALID_OPUS_FRAME_MS.firstOrNull { abs(it - rawFd) < 0.01f }?.let { validFd ->
-                    val fdStr = if (validFd % 1f == 0f) validFd.toInt().toString() else validFd.fmt1()
-                    args += listOf("-frame_duration", fdStr)
-                }
-            }
         }
         AudioCodec.AC3, AudioCodec.EAC3 -> {
             val br = (opts.bitrateKbps ?: 192).coerceIn(64, 640)
             args += listOf("-b:a", "${br}k")
         }
         AudioCodec.FLAC -> {
-            args += listOf("-compression_level", opts.flacCompressionLevel.coerceIn(0, 12).toString())
+            args += listOf("-compression_level", "5")
         }
         AudioCodec.ALAC, AudioCodec.PCM_S16LE, AudioCodec.PCM_S24LE, AudioCodec.PCM_F32LE -> Unit
     }
 
-    // Channels (HE-AACv2 sudah dipaksa -ac 2 di atas)
-    if (codec != AudioCodec.FDK_AAC_HE_V2 && opts.channels != null) {
-        args += listOf("-ac", opts.channels.coerceIn(1, 8).toString())
-    }
-
-    // Sample format aman per codec (hanya dikirim jika diminta eksplisit)
-    resolveSafeAudioSampleFmt(codec, opts.outputSampleFmt)?.let { safeFmt ->
-        args += listOf("-sample_fmt", safeFmt)
-    }
-
-    val keepOriginalSr = opts.sampleRate == null
     val requestedSr = opts.sampleRate?.takeIf { it > 0 } ?: 48_000
     val effectiveSr = resolveSampleRate(codec, requestedSr)
-    val resolvedCustom = if (opts.paramsEnabled && profile == AudioTuneProfile.CUSTOM) {
-        opts.advanced ?: AudioAdvancedParams.fromJson(opts.customParams)
-    } else {
-        null
-    }
-    val needsExplicitRate = !keepOriginalSr ||
-        (opts.paramsEnabled && (profile == AudioTuneProfile.SLOWED || resolvedCustom?.speedEnabled == true))
-
-    if (needsExplicitRate) {
-        args += listOf("-ar", effectiveSr.toString())
-    }
+    args += listOf("-ar", effectiveSr.toString())
 
     // Universal 32-bit float (fltp) DSP chain
     val afChain = mutableListOf<String>()
@@ -890,28 +780,17 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
         profile = profile,
         effectiveSr = effectiveSr,
         useSoxr = opts.useSoxr,
-        resolvedCustom = resolvedCustom,
-        soxrPrecision = opts.soxrPrecision,
-        soxrDither = opts.soxrDither,
-        soxrCutoff = opts.soxrCutoff,
-        soxrCheby = opts.soxrCheby,
+        customParams = opts.customParams,
+        advanced = opts.advanced,
     )
 
-    if (presetFilter != null || (needsExplicitRate && opts.useSoxr)) {
+    if (presetFilter != null || opts.useSoxr) {
         afChain += "aformat=sample_fmts=fltp"
     }
-    if (needsExplicitRate) {
-        if (opts.useSoxr) {
-            afChain += buildSoxrAresample(
-                effectiveSr = effectiveSr,
-                precision = opts.soxrPrecision,
-                dither = opts.soxrDither,
-                cutoff = opts.soxrCutoff,
-                cheby = opts.soxrCheby,
-            )
-        } else if (presetFilter != null) {
-            afChain += "aresample=$effectiveSr"
-        }
+    if (opts.useSoxr) {
+        afChain += "aresample=$effectiveSr:resampler=soxr:precision=28"
+    } else if (presetFilter != null) {
+        afChain += "aresample=$effectiveSr"
     }
     if (presetFilter != null) {
         afChain += presetFilter

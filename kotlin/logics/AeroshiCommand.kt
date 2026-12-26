@@ -41,11 +41,12 @@ data class PresetConfig(
     val rateControl: String = "crf",
     val videoBitrateKbps: Int? = null,
     val encoderPreset: String? = "slow",
-    val videoLevel: String? = null,
     val pixFmt: String? = "yuv420p",
     val gopSize: Int? = null,
     val keyintMin: Int? = null,
     val shortSide: Int? = null,
+    val width: Int? = null,
+    val height: Int? = null,
     val targetFps: Int? = null,
     val useMinterpolate: Boolean = false,
     val fixCfrSetpts: Boolean = false,
@@ -84,21 +85,6 @@ data class PresetConfig(
     val title: String? = null,
     val outputExt: String? = null,
     val sourcePreset: String? = null,
-    val mp4MovflagsMode: String = "faststart",
-    val x264Mbtree: Boolean = true,
-    val audioChannels: Int? = null,
-    val soxrPrecision: Int = 28,
-    val soxrDither: String = "default",
-    val soxrPhase: Int = 50,
-    val soxrCutoff: Float = 0.95f,
-    val soxrCheby: Boolean = false,
-    val audioOutputSampleFmt: String? = null,
-    val fdkAfterburner: Boolean = true,
-    val opusApplication: String = "audio",
-    val opusCompressionLevel: Int = 10,
-    val opusFrameDurationMs: Float = 20f,
-    val flacCompressionLevel: Int = 5,
-    val audioDsp: AudioDspConfig? = null,
 )
 
 data class MediaProbe(
@@ -258,12 +244,10 @@ object AeroshiCommand {
                     ),
                 ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
-                val audioArgs = audioPlan.args.toMutableList()
-                applyAdvancedAudioWiring(audioArgs, cfg)
-                args += audioArgs
+                args += audioPlan.args
                 appendMetadataAndTitle(args, cfg)
                 if (ext == "m4a") {
-                    appendMp4Movflags(args, cfg.mp4MovflagsMode)
+                    args += listOf("-movflags", "+faststart")
                 }
                 args += request.outputPath
 
@@ -322,6 +306,8 @@ object AeroshiCommand {
             val filterPlan = buildVideoFilter(
                 FilterOptions(
                     shortSide = cfg.shortSide,
+                    width = cfg.width,
+                    height = cfg.height,
                     targetFps = cfg.targetFps,
                     sourceFps = request.sourceFps,
                     useMinterpolate = cfg.useMinterpolate,
@@ -369,7 +355,6 @@ object AeroshiCommand {
                             customParams = cfg.customParams,
                             tagHvc1 = false,
                             advanced = cfg.videoAdvanced,
-                            level = cfg.videoLevel,
                         ),
                     ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
@@ -393,7 +378,6 @@ object AeroshiCommand {
                             customParams = cfg.customParams,
                             tagHvc1 = isMp4Family,
                             advanced = cfg.videoAdvanced,
-                            level = cfg.videoLevel,
                         ),
                     ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
@@ -466,13 +450,9 @@ object AeroshiCommand {
                 }
                 target += codecArgs
 
-                if (videoCodec in setOf("h264", "libx264", "avc")) {
-                    applyX264MbtreeWiring(target, cfg.x264Mbtree)
-                }
-
-                val effColorSpace = cfg.videoAdvanced?.filter?.colorSpace
-                    ?: if (cfg.colorBt709) ColorSpace.BT709 else ColorSpace.KEEP
-                effColorSpace.setparamsTags?.let { (cp, trc, cs) ->
+                val containerColor = cfg.videoAdvanced?.filter?.colorSpace?.setparamsTags
+                    ?: if (cfg.colorBt709) Triple("bt709", "bt709", "bt709") else null
+                containerColor?.let { (cp, trc, cs) ->
                     target += listOf(
                         "-color_primaries", cp,
                         "-color_trc", trc,
@@ -525,9 +505,7 @@ object AeroshiCommand {
             ),
         ).getOrElse { return invalidConfig(it.message.orEmpty()) }
 
-        val audioArgs = audioPlan.args.toMutableList()
-        applyAdvancedAudioWiring(audioArgs, cfg)
-        args += audioArgs
+        args += audioPlan.args
         if (
             audioPlan.needShortest ||
             (audioMode == "replace" && cfg.padAudioToVideo && !audioCodec.equals("copy", ignoreCase = true))
@@ -538,7 +516,7 @@ object AeroshiCommand {
         // 4. Metadata bersih & faststart
         appendMetadataAndTitle(args, cfg)
         if (isMp4Family) {
-            appendMp4Movflags(args, cfg.mp4MovflagsMode)
+            args += listOf("-movflags", "+faststart")
         }
 
         args += request.outputPath
