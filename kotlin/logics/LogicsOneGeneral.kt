@@ -465,7 +465,7 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         tuneProfile = id ?: "signature"; activeConfigName = sourcePresetName ?: "Signature"; tick()
     }
 
-        fun applyPreset(preset: VideoPresetTemplate) {
+    fun applyPreset(preset: VideoPresetTemplate) {
         hasImportedSnapshot = false; activeConfigName = preset.title; sourcePresetId = preset.tuneProfile; sourcePresetName = preset.title; tuneProfile = preset.tuneProfile
         if (videoCodec.isCopy) { baselineSnapshot = currentSnapshot(); advancedState?.applyPresetDefaults(preset.tuneProfile, preset.gopSize); return }
         val t = preset.tuningFor(videoCodec)
@@ -477,26 +477,6 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         enforceHwLimits(); baselineSnapshot = currentSnapshot()
         audio.onSelectAudioPresetProfile(preset.tuneProfile)
         advancedState?.applyPresetDefaults(preset.tuneProfile, preset.gopSize)
-    }
-
-    internal fun onVideoPickedChanged() {
-        val p = oneTopState.pickedVideo?.probe ?: return
-        if (isCustom || hasImportedSnapshot) {
-            audio.applyFromInputCodec(p.audioCodec, preserveCustom = true)
-            enforceHwLimits()
-            return
-        }
-        applyFromInputProbe(p)
-        enforceHwLimits()
-    }
-
-    private fun applyFromInputProbe(p: MediaProbe) {
-        val s = VideoCodecSpec.fromInputCodec(p.videoCodec); videoCodec = s; rateControl = VideoRateControlMode.CRF; crf = s.defaultCrf.coerceIn(s.crfMin, s.crfMax)
-        videoBitrateKbps = s.defaultBitrateKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last); encoderPreset = s.defaultSpeed; pixFmt = s.defaultPixFmt; precisionPass = false
-        shortSide = null; customWidth = null; customHeight = null; targetFps = null; gopSize = null; keyintMin = null; useMinterpolate = false; fixCfrSetpts = false
-        colorBt709 = true; colorRange = "tv"; tuneProfile = "signature"; customParams = null; outputExt = s.defaultExt; activeConfigName = "Input Match"; sourcePresetId = null; sourcePresetName = null; baselineSnapshot = null
-        audio.applyFromInputCodec(p.audioCodec, preserveCustom = false)
-        advancedState?.applyPresetDefaults("signature", null)
     }
 
     fun applyFullSnapshot(config: PresetConfig, snapshotOutputExt: String? = null, snapshotSourcePreset: String? = null, snapshotMp4Movflags: String? = null): String? {
@@ -523,7 +503,8 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     fun onPresetsDisabled() { if (!isCustom && !hasImportedSnapshot) { activeConfigName = "Manual"; sourcePresetId = null; sourcePresetName = null; baselineSnapshot = null; gopSize = null; keyintMin = null } }
 
     internal fun onVideoPickedChanged() {
-        val p = oneTopState.pickedVideo?.probe ?: return; val keep = isCustom || hasImportedSnapshot
+        val p = oneTopState.pickedVideo?.probe ?: return
+        val keep = isCustom || hasImportedSnapshot
         if (!oneTopState.presetsEnabled && !keep) applyFromInputProbe(p) else if (keep) audio.applyFromInputCodec(p.audioCodec, preserveCustom = true)
         enforceHwLimits()
     }
@@ -534,6 +515,7 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         shortSide = null; customWidth = null; customHeight = null; targetFps = null; gopSize = null; keyintMin = null; useMinterpolate = false; fixCfrSetpts = false
         colorBt709 = true; colorRange = "tv"; tuneProfile = "signature"; customParams = null; outputExt = s.defaultExt; activeConfigName = "Input Match"; sourcePresetId = null; sourcePresetName = null; baselineSnapshot = null
         audio.applyFromInputCodec(p.audioCodec, preserveCustom = audio.isAudioCustom)
+        advancedState?.applyPresetDefaults("signature", null)
     }
 
     private fun enforceHwLimits() {
