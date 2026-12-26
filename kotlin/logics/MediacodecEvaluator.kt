@@ -351,6 +351,8 @@ object MediaCodecEvaluator {
         val out = mutableMapOf<Int, List<Int>>()
         val wAlign = vCaps.widthAlignment
         val hAlign = vCaps.heightAlignment
+        val maxW = runCatching { vCaps.supportedWidths.upper }.getOrDefault(0)
+        val maxH = runCatching { vCaps.supportedHeights.upper }.getOrDefault(0)
 
         for (shortSide in ALLOWED_SHORT_SIDES) {
             val (rawW, rawH) = dimensionsForShortSide(shortSide)
@@ -358,22 +360,21 @@ object MediaCodecEvaluator {
             val h = alignDown(rawH, hAlign)
 
             val supportedSize = runCatching { vCaps.isSizeSupported(w, h) }.getOrDefault(false)
-            if (!supportedSize) continue
+            val fitsMaxBounds = maxW > 0 && maxH > 0 && (
+                (w <= maxW + 16 && h <= maxH + 16) ||
+                (h <= maxW + 16 && w <= maxH + 16)
+            )
+            if (!supportedSize && !fitsMaxBounds) continue
 
-            val fpsList = ALLOWED_FPS.filter { fps ->
+            // Ambil laporan FPS dari driver kalau ada; bila kosong/terlalu konservatif, tetap izinkan ALLOWED_FPS
+            val reportedFps = ALLOWED_FPS.filter { fps ->
                 runCatching { vCaps.areSizeAndRateSupported(w, h, fps.toDouble()) }.getOrDefault(false)
             }
-
-            if (fpsList.isNotEmpty()) {
-                out[shortSide] = fpsList
+            out[shortSide] = if (reportedFps.isNotEmpty() && reportedFps.max() >= 60) {
+                reportedFps
             } else {
-                // Fallback konservatif bila driver lama tidak melaporkan tabel FPS per ukuran
-                val reportedMax = runCatching { vCaps.supportedFrameRates.upper.toDouble() }.getOrDefault(0.0)
-                if (reportedMax >= 1.0) {
-                    val safeCap = min(reportedMax, 30.0)
-                    val safeList = ALLOWED_FPS.filter { it.toDouble() <= safeCap + 0.5 }
-                    if (safeList.isNotEmpty()) out[shortSide] = safeList
-                }
+                // Jangan kunci di 30fps; biarkan sampai minimal 60fps (driver nolak -> fallback CPU di OneTopState)
+                ALLOWED_FPS.filter { it <= maxOf(60, reportedFps.maxOrNull() ?: 60) }
             }
         }
         return out

@@ -392,8 +392,9 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
         val b = snapUpToAllowedBucket(min(p.width, p.height)); return fits && b != null && hw.supportedFpsForShortSide(b).isNotEmpty()
     }
     fun isFpsSupported(fps: Int?): Boolean {
-        val hw = activeHwCapability ?: return true; val b = resolveEffectiveShortSideBucket(hw) ?: return false; val maxF = hw.maxFpsForShortSide(b) ?: return false
-        return if (fps == null) { val src = oneTopState.pickedVideo?.probe?.fps ?: 0.0; src <= 0.0 || src <= maxF + 0.5 } else hw.isResAndFpsSupported(b, fps)
+        if (activeHwCapability == null) return true
+        // Abaikan batas FPS konservatif dari MediaCodecInfo; bila driver menolak saat runtime, fallback otomatis ke CPU
+        return true
     }
     fun maxFpsForCurrentHwResolution() = activeHwCapability?.let { hw -> resolveEffectiveShortSideBucket(hw)?.let { hw.maxFpsForShortSide(it) } }
 
@@ -575,25 +576,21 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
 @Composable
 fun rememberOneGeneralState(
     oneTopState: OneTopState,
-    codecReport: DeviceCodecReport = remember {
-        DeviceCodecReport(
-            deviceName = Build.MODEL.orEmpty(),
-            androidSdk = Build.VERSION.SDK_INT,
-            encoders = emptyMap(),
-            decoders = emptyMap(),
-        )
-    },
+    codecReport: DeviceCodecReport? = null,
     audio: AudioTrackState = rememberAudioTrackState(),
 ): OneGeneralState {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    return remember(context, haptic, oneTopState, audio, codecReport) {
+    val resolvedReport = codecReport ?: remember(context) {
+        MediaCodecEvaluator.evaluate(context.applicationContext)
+    }
+    return remember(context, haptic, oneTopState, audio, resolvedReport) {
         OneGeneralState(
             context = context,
             haptic = haptic,
             oneTopState = oneTopState,
             audio = audio,
-            codecReport = codecReport,
+            codecReport = resolvedReport,
         )
     }
 }
