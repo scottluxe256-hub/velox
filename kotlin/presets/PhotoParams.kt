@@ -339,11 +339,16 @@ data class PhotoCommonAdvanced(
         val rgb = bgRgb
         if (rgb != null) {
             rgb.validate().getOrElse { return Result.failure(it) }
-        } else {
-            val raw = bgColor?.trim()?.takeIf { it.isNotEmpty() }
-            if (raw != null) parseBgColorToRgb(raw).getOrElse { return Result.failure(it) }
-        }
-        return Result.success(Unit)
+} else {
+    val raw = bgColor?.trim()?.takeIf { it.isNotEmpty() }
+    if (raw != null) {
+        parseBgColorToRgb(raw).fold(
+            onSuccess = {},
+            onFailure = { return Result.failure(it) }
+        )
+    }
+}
+return Result.success(Unit)
     }
 
     fun effectiveBgHex(): Result<String?> {

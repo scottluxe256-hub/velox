@@ -234,6 +234,30 @@
     <string name="toast_preset_invalid_json">Invalid preset JSON</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_apply">Apply</string>
+
+    <!-- Output Tab -->
+    <string name="out_container">Container</string>
+    <string name="out_bit_depth">Bit depth</string>
+    <string name="out_color_space">Color space</string>
+    <string name="out_color_range">Color range</string>
+    <string name="out_scale_algo">Scaling algorithm</string>
+    <string name="out_profile">Profile</string>
+    <string name="out_hdr10">HDR10 metadata</string>
+    <string name="out_hdr10_sub">Add HDR10 signaling for x265 10-bit</string>
+    <string name="out_fix_cfr">Fix CFR (setpts)</string>
+    <string name="out_fix_cfr_sub">Lock constant frame rate timestamps</string>
+    <string name="out_minterpolate">Motion interpolation</string>
+    <string name="out_minterpolate_sub">Generate smooth intermediate frames</string>
+    <string name="out_tag_hvc1">hvc1 tag</string>
+    <string name="out_tag_hvc1_sub">Better HEVC playback on Apple and MP4 players</string>
+    <string name="out_strip_meta">Strip metadata</string>
+    <string name="out_strip_meta_sub">Remove tags, device info, and chapters</string>
+    <string name="out_title">Custom title</string>
+    <string name="out_title_hint">Optional metadata title</string>
+    <string name="out_sample_rate">Sample rate</string>
+    <string name="out_audio_bit_depth">Audio bit depth</string>
+    <string name="out_pad_audio">Pad audio to video</string>
+    <string name="out_pad_audio_sub">Extend silent tail if audio is shorter</string>
 </resources>
 
 

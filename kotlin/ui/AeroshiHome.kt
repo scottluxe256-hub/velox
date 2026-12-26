@@ -37,6 +37,7 @@ enum class VideoConfigTab(@StringRes val labelRes: Int) {
 
 private const val AEROSHI_PREFS = "aeroshi_home_prefs"
 private const val KEY_LAST_ADV_JSON = "last_advanced_json"
+private const val KEY_LAST_OUT_JSON = "last_output_json"
 private const val KEY_LAST_MOVFLAGS = "last_mp4_movflags"
 
 @Composable
@@ -46,6 +47,7 @@ fun AeroshiHomeScreen(
     oneTopState: OneTopState = rememberOneTopState(),
     generalState: OneGeneralState = rememberOneGeneralState(oneTopState),
     advancedState: OneAdvancedState = rememberOneAdvancedState(generalState),
+    outputState: OneOutputState = rememberOneOutputState(generalState),
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -60,6 +62,7 @@ fun AeroshiHomeScreen(
             JSONObject(baseJson).apply {
                 put("mp4_movflags_mode", generalState.mp4MovflagsMode)
                 put("advanced_raw", advancedState.exportJson())
+                put("output_raw", outputState.exportJson())
             }.toString(2)
         }.getOrDefault(baseJson)
         scope.launch {
@@ -84,12 +87,15 @@ fun AeroshiHomeScreen(
                     val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
                     val movflags = root?.optString("mp4_movflags_mode", "")?.takeIf { it.isNotBlank() }
                     val advRaw = root?.optString("advanced_raw", "")?.takeIf { it.isNotBlank() }
-                    Triple(cfg, movflags, advRaw)
+                    val outRaw = root?.optString("output_raw", "")?.takeIf { it.isNotBlank() }
+                    Pair(Triple(cfg, movflags, advRaw), outRaw)
                 }
             }
-            res.onSuccess { (cfg, movflags, advRaw) ->
+            res.onSuccess { (triple, outRaw) ->
+                val (cfg, movflags, advRaw) = triple
                 val warn = generalState.applyFullSnapshot(cfg, snapshotMp4Movflags = movflags)
                 advRaw?.let { advancedState.importJson(it) }
+                outRaw?.let { outputState.importJson(it) }
                 Toast.makeText(ctx, warn ?: "Preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
             }.onFailure { Toast.makeText(ctx, it.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show() }
         }
@@ -118,6 +124,7 @@ fun AeroshiHomeScreen(
         generalState.lastPresetEffectKey = key
         if (oneTopState.presetsEnabled) {
             generalState.applyPreset(oneTopState.activePreset)
+            outputState.applyPreset(com.scott.aeroshi.presets.PresetName.parse(oneTopState.activePreset.name))
         } else {
             generalState.onPresetsDisabled()
         }
@@ -135,6 +142,7 @@ fun AeroshiHomeScreen(
                 onSaveClick = {
                     val (cfg, ext) = generalState.buildExportSnapshot()
                     val advJson = advancedState.exportJson()
+                    val outJson = outputState.exportJson()
                     val movflags = generalState.mp4MovflagsMode
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
@@ -143,6 +151,7 @@ fun AeroshiHomeScreen(
                                 ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
                                     .edit()
                                     .putString(KEY_LAST_ADV_JSON, advJson)
+                                    .putString(KEY_LAST_OUT_JSON, outJson)
                                     .putString(KEY_LAST_MOVFLAGS, movflags)
                                     .apply()
                             }.isSuccess
@@ -152,16 +161,21 @@ fun AeroshiHomeScreen(
                 },
                 onLastClick = {
                     scope.launch {
-                        val (loaded, advJson, movflags) = withContext(Dispatchers.IO) {
+                        val (pair, outJson) = withContext(Dispatchers.IO) {
                             val cfg = AeroshiMediaHelper.loadLastVideoPreset(ctx.applicationContext)
                             val prefs = ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
-                            Triple(cfg, prefs.getString(KEY_LAST_ADV_JSON, null), prefs.getString(KEY_LAST_MOVFLAGS, null))
+                            Pair(
+                                Triple(cfg, prefs.getString(KEY_LAST_ADV_JSON, null), prefs.getString(KEY_LAST_MOVFLAGS, null)),
+                                prefs.getString(KEY_LAST_OUT_JSON, null),
+                            )
                         }
+                        val (loaded, advJson, movflags) = pair
                         if (loaded == null) {
                             Toast.makeText(ctx, "No saved preset yet", Toast.LENGTH_SHORT).show()
                         } else {
                             val warn = generalState.applyFullSnapshot(loaded, snapshotMp4Movflags = movflags)
                             advJson?.let { advancedState.importJson(it) }
+                            outJson?.let { outputState.importJson(it) }
                             Toast.makeText(ctx, warn ?: "Loaded last saved preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -175,18 +189,13 @@ fun AeroshiHomeScreen(
             when (activeTab) {
                 VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
                 VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(advancedState, hPad)
-                VideoConfigTab.OUTPUT -> Box(
-                    Modifier.fillMaxWidth().padding(horizontal = hPad).height(120.dp).clip(RoundedCornerShape(16.dp))
-                        .background(AeroshiColors.Surface).border(1.dp, AeroshiColors.Divider, RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(R.string.tab_controls_soon_fmt, stringResource(activeTab.labelRes)),
-                        color = AeroshiColors.TextMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
+                VideoConfigTab.OUTPUT -> AeroshiOneOutput(
+                    state = outputState.data,
+                    codec = outputState.activeCodec,
+                    enabled = generalState.controlsEnabled,
+                    onStateChange = outputState::update,
+                    modifier = Modifier.padding(horizontal = hPad),
+                )
             }
         }
     }

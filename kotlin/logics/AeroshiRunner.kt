@@ -48,14 +48,31 @@ object AeroshiRunner {
         if (!File(ffmpegPath).isFile) return err("ERR_FFMPEG_MISSING", ffmpegPath)
         if (!File(inputPath).isFile) return err("ERR_INPUT_MISSING", inputPath)
 
-        val proc = runCatching { ProcessBuilder(ffmpegPath, "-nostdin", "-hide_banner", "-i", inputPath).start() }
-            .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
-        runCatching { proc.outputStream.close() }
-        val stdoutThread = Thread { runCatching { proc.inputStream.use { it.readBytes() } } }.apply { start() }
-        val stderr = runCatching { proc.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrDefault("")
-        stdoutThread.join()
-        runCatching { proc.waitFor() }
+val proc = runCatching { ProcessBuilder(ffmpegPath, "-nostdin", "-hide_banner", "-i", inputPath).start() }
+    .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
 
+try {
+    proc.outputStream.close()
+} catch (_: Exception) {}
+
+val stdoutThread = Thread {
+    try {
+        proc.inputStream.use { it.readBytes() }
+    } catch (_: Exception) {}
+}.apply { start() }
+
+val stderr = runCatching {
+    proc.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+}.getOrDefault("")
+
+stdoutThread.join()
+
+try {
+    proc.waitFor()
+} catch (_: InterruptedException) {
+    Thread.currentThread().interrupt()
+}
+            
         var durationMs = 0L; var width = 0; var height = 0; var fps = 0.0; var tbr = 0.0
         var videoCodec = "unknown"; var audioCodec: String? = null; var colorRange: String? = null; var hasAlpha = false
 
@@ -106,41 +123,55 @@ object AeroshiRunner {
             val dir = File(request.tempDir)
             if (!dir.exists() && !dir.mkdirs()) return err("ERR_INVALID_CONFIG", "Gagal membuat temp_dir: ${request.tempDir}")
             cleanupHeicTemps(request.tempDir)
-        } else if (isMultiPass && request.tempDir.isNotBlank()) {
-            runCatching { File(request.tempDir).mkdirs() }
-        }
+} else if (isMultiPass && request.tempDir.isNotBlank()) {
+    try {
+        File(request.tempDir).mkdirs()
+    } catch (_: Exception) {}
+}
 
-        try {
-            for ((idx, pass) in passes.withIndex()) {
+try {
+    for ((idx, pass) in passes.withIndex()) {
                 val isLast = idx + 1 == passes.size
                 if (cancelled.get()) return err("STATUS_CANCELLED")
 
-                val proc = runCatching { ProcessBuilder(listOf(ffmpegPath) + pass.args).start() }
-                    .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
-                runCatching { proc.outputStream.close() }
+val proc = runCatching { ProcessBuilder(listOf(ffmpegPath) + pass.args).start() }
+    .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
 
-                val tail = ArrayDeque<String>(25)
-                val stderrThread = Thread {
-                    runCatching {
-                        BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { lines ->
-                            lines.forEach { if (tail.size >= 25) tail.removeFirst(); tail.addLast(it) }
-                        }
-                    }
-                }.apply { start() }
+try {
+    proc.outputStream.close()
+} catch (_: Exception) {}
 
+val tail = ArrayDeque<String>(25)
+val stderrThread = Thread {
+    try {
+        BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { lines ->
+            lines.forEach {
+                if (tail.size >= 25) tail.removeFirst()
+                tail.addLast(it)
+            }
+        }
+    } catch (_: Exception) {}
+}.apply { start() }
+      
                 val aborted = synchronized(lock) {
                     if (cancelled.get()) { proc.destroyForcibly(); true } else { activeProcess = proc; false }
                 }
-                if (aborted) {
-                    runCatching { proc.waitFor() }; stderrThread.join()
-                    deleteQuietly(request.outputPath)
+if (aborted) {
+    try {
+        proc.waitFor()
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+    }
+    stderrThread.join()
+    deleteQuietly(request.outputPath)
                     return err("STATUS_CANCELLED")
                 }
 
-                var cur = ProgressEvent(stage = pass.stage)
-                var sentEnd = false
-                runCatching {
-                    BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { lines ->
+var cur = ProgressEvent(stage = pass.stage)
+var sentEnd = false
+
+try {
+    BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8)).useLines { lines ->
                         for (line in lines) {
                             val eq = line.indexOf('='); if (eq < 0) continue
                             val k = line.substring(0, eq).trim(); val v = line.substring(eq + 1).trim()
@@ -164,9 +195,11 @@ object AeroshiRunner {
                             }
                         }
                     }
-                }
+                }         }
+    }
+} catch (_: Exception) {}
 
-                val exitCode = try {
+val exitCode = try {
                     proc.waitFor()
                 } catch (_: InterruptedException) {
                     proc.destroyForcibly(); Thread.currentThread().interrupt(); null
@@ -207,20 +240,38 @@ object AeroshiRunner {
         }
     }
 
-    private fun err(code: String, detail: String? = null) = AeroshiResult.Err(AeroshiError(code, detail))
-    private fun deleteQuietly(path: String) { runCatching { File(path).delete() } }
+private fun err(code: String, detail: String? = null) = AeroshiResult.Err(AeroshiError(code, detail))
+
+private fun deleteQuietly(path: String) {
+    try {
+        File(path).delete()
+    } catch (_: Exception) {}
+}
+
+private fun deleteQuietly(file: File) {
+    try {
+        file.delete()
+    } catch (_: Exception) {}
+}
+
+private fun cleanupTwoPassLogs(tempDir: String) {
+    if (tempDir.isBlank()) return
+    File(tempDir).listFiles()?.forEach {
+        if (it.name.startsWith("aeroshi_2pass")) deleteQuietly(it)
+    }
+}
 
     private fun cleanupTwoPassLogs(tempDir: String) {
         if (tempDir.isBlank()) return
         File(tempDir).listFiles()?.forEach { if (it.name.startsWith("aeroshi_2pass")) runCatching { it.delete() } }
     }
 
-    private fun cleanupHeicTemps(tempDir: String) {
-        if (tempDir.isBlank()) return
-        val dir = File(tempDir)
-        runCatching { File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME).delete() }
-        runCatching { File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME).delete() }
-    }
+private fun cleanupHeicTemps(tempDir: String) {
+    if (tempDir.isBlank()) return
+    val dir = File(tempDir)
+    deleteQuietly(File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME))
+    deleteQuietly(File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME))
+}
 
     private fun parseDurationMs(raw: String): Long {
         val p = raw.split(':'); if (p.size != 3) return 0L

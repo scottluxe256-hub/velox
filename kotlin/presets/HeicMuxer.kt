@@ -169,10 +169,14 @@ object HeicMuxer {
     private fun parseSps(nal: ByteArray): Result<SpsInfo> {
         if (nal.size <= 2) return muxErr("NALU SPS HEVC terlalu pendek.")
         val rbsp = stripEmulationPrevention(nal.copyOfRange(2, nal.size))
-        val br = BitReader(rbsp)
+val br = BitReader(rbsp)
 
-        br.readBits(4).getOrElse { return Result.failure(it) } // vps_id
-        val maxSubLayersMinus1 = br.readBits(3).getOrElse { return Result.failure(it) }.toInt()
+br.readBits(4).fold(
+    onSuccess = {},
+    onFailure = { return Result.failure(it) }
+) // vps_id
+
+val maxSubLayersMinus1 = br.readBits(3).getOrElse { return Result.failure(it) }.toInt()
         val temporalIdNestingFlag = br.readBits(1).getOrElse { return Result.failure(it) }.toInt()
 
         val generalProfileSpace = br.readBits(2).getOrElse { return Result.failure(it) }.toInt()
@@ -194,13 +198,17 @@ object HeicMuxer {
                 br.skipBits(2).getOrElse { return Result.failure(it) }
             }
         }
-        for (i in 0 until subCount) {
-            if (subProfilePresent[i]) br.skipBits(88).getOrElse { return Result.failure(it) }
-            if (subLevelPresent[i]) br.skipBits(8).getOrElse { return Result.failure(it) }
-        }
+for (i in 0 until subCount) {
+    if (subProfilePresent[i]) br.skipBits(88).getOrElse { return Result.failure(it) }
+    if (subLevelPresent[i]) br.skipBits(8).getOrElse { return Result.failure(it) }
+}
 
-        br.readUe().getOrElse { return Result.failure(it) } // sps_id
-        val chromaFormatIdc = br.readUe().getOrElse { return Result.failure(it) }
+br.readUe().fold(
+    onSuccess = {},
+    onFailure = { return Result.failure(it) }
+) // sps_id
+
+val chromaFormatIdc = br.readUe().getOrElse { return Result.failure(it) }
         val separateColourPlaneFlag = if (chromaFormatIdc == 3L) {
             br.readBits(1).getOrElse { return Result.failure(it) }
         } else {
@@ -547,13 +555,18 @@ object HeicMuxer {
             val colorBytes = colorPath.readBytes()
             val alphaBytes = alphaPath?.readBytes()
             muxHeic(colorBytes, alphaBytes)
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException("Gagal membaca temp HEVC: ${e.message}", e))
-        } finally {
-            runCatching { colorPath.delete() }
-            runCatching { alphaPath?.delete() }
-        }
+} catch (e: Exception) {
+    Result.failure(IllegalStateException("Gagal membaca temp HEVC: ${e.message}", e))
+} finally {
+    try {
+        colorPath.delete()
+    } catch (_: Exception) {}
 
+    try {
+        alphaPath?.delete()
+    } catch (_: Exception) {}
+}
+      
         val bytes = heicBytesResult.getOrElse { return Result.failure(it) }
         return try {
             outputPath.writeBytes(bytes)

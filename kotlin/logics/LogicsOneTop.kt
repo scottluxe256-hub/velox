@@ -83,7 +83,16 @@ class OneTopState(private val context: Context, private val haptic: HapticFeedba
                     is AeroshiResult.Ok -> previewResult = PreviewResult(outFile, outExt, AeroshiMediaHelper.resolveVideoMimeType(outExt), video.probe.sizeBytes, outFile.length(), formatCodecLabel(usedCodec), video.probe.durationMs)
                     is AeroshiResult.Err -> if (res.error.code != "STATUS_CANCELLED") Toast.makeText(context, res.error.detail ?: res.error.code.ifBlank { context.getString(R.string.toast_compress_failed) }, Toast.LENGTH_LONG).show()
                 }
-            } finally { withContext(NonCancellable + Dispatchers.IO) { AeroshiMediaHelper.clearTempCache(app); if (!ok) runCatching { if (outFile.exists()) outFile.delete() } } }
+} finally {
+    withContext(NonCancellable + Dispatchers.IO) {
+        AeroshiMediaHelper.clearTempCache(app)
+        if (!ok) {
+            try {
+                if (outFile.exists()) outFile.delete()
+            } catch (_: Exception) {}
+        }
+    }
+}
         }
     }
 
