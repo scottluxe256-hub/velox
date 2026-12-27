@@ -56,7 +56,8 @@ fun AeroshiHomeScreen(
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val (cfg, ext) = generalState.buildExportSnapshot()
+        val (baseCfg, ext) = generalState.buildExportSnapshot()
+        val cfg = outputState.applyEncoderOverrides(baseCfg)
         val baseJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
         val bundleJson = runCatching {
             JSONObject(baseJson).apply {
@@ -106,7 +107,10 @@ fun AeroshiHomeScreen(
 
     SideEffect {
         oneTopState.attachGeneralProviders(
-            cfg = generalState::buildExportSnapshot,
+            cfg = {
+                val (baseCfg, ext) = generalState.buildExportSnapshot()
+                outputState.applyEncoderOverrides(baseCfg) to ext
+            },
             audioPath = generalState.audio::resolvedAudioSourcePath,
             audioName = { generalState.audio.attachedBadgeName },
             sublabel = generalState::buildCompressSublabel,
@@ -140,7 +144,8 @@ fun AeroshiHomeScreen(
                 activeTab = activeTab,
                 onTabSelect = { activeTab = it },
                 onSaveClick = {
-                    val (cfg, ext) = generalState.buildExportSnapshot()
+                    val (baseCfg, ext) = generalState.buildExportSnapshot()
+                    val cfg = outputState.applyEncoderOverrides(baseCfg)
                     val advJson = advancedState.exportJson()
                     val outJson = outputState.exportJson()
                     val movflags = generalState.mp4MovflagsMode
@@ -195,6 +200,7 @@ fun AeroshiHomeScreen(
                     audioCodec = outputState.activeAudioCodec,
                     enabled = generalState.controlsEnabled,
                     onStateChange = outputState::update,
+                    isVideoCopy = generalState.isVideoCopy,
                     modifier = Modifier.padding(horizontal = hPad),
                 )
             }

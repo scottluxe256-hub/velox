@@ -367,7 +367,10 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     var activeConfigName by mutableStateOf("Signature"); private set; var sourcePresetId by mutableStateOf<String?>("signature"); private set
     var sourcePresetName by mutableStateOf<String?>("Signature"); private set; var hasImportedSnapshot by mutableStateOf(false); private set
 
-    private var baselineSnapshot: VideoPresetSnapshot? = null; private var importedParamsEnabled: Boolean? = null; internal var lastPresetEffectKey: Pair<Int, Boolean>? = null
+    private var baselineSnapshot: VideoPresetSnapshot? = null
+    private var importedParamsEnabled: Boolean? = null
+    internal var lastPresetEffectKey: Pair<Int, Boolean>? = null
+    private var outputConfigMatchesSourcePreset by mutableStateOf(true)
     internal var advancedState: OneAdvancedState? = null
 
     internal fun attachAdvancedState(adv: OneAdvancedState) {
@@ -402,10 +405,30 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     private fun currentSnapshot() = VideoPresetSnapshot(shortSide, customWidth, customHeight, rateControl, crf, videoBitrateKbps, precisionPass, targetFps, encoderPreset, pixFmt, gopSize, keyintMin, useMinterpolate, fixCfrSetpts, colorBt709, colorRange, customParams?.trim()?.takeIf { it.isNotEmpty() }, mp4MovflagsMode, stripMetadata, title?.trim()?.takeIf { it.isNotEmpty() })
     private fun mutateDirty(block: () -> Unit) { block(); syncDirtyState(); tick() }
 
-    private fun syncDirtyState() {
-        val base = baselineSnapshot ?: run { tuneProfile = "custom"; activeConfigName = "Custom"; return }
-        if (currentSnapshot() == base) { val id = sourcePresetId; val name = sourcePresetName; if (id != null && name != null) { tuneProfile = id; activeConfigName = name } }
-        else { tuneProfile = "custom"; activeConfigName = "Custom" }
+    internal fun syncDirtyState() {
+        val base = baselineSnapshot ?: run {
+            tuneProfile = "custom"
+            activeConfigName = "Custom"
+            return
+        }
+
+        if (currentSnapshot() == base && outputConfigMatchesSourcePreset) {
+            val id = sourcePresetId
+            val name = sourcePresetName
+
+            if (id != null && name != null) {
+                tuneProfile = id
+                activeConfigName = name
+            }
+        } else {
+            tuneProfile = "custom"
+            activeConfigName = "Custom"
+        }
+    }
+
+    internal fun setOutputConfigMatchesSourcePreset(matches: Boolean) {
+        outputConfigMatchesSourcePreset = matches
+        syncDirtyState()
     }
 
     internal fun markCustomIfNeeded() {

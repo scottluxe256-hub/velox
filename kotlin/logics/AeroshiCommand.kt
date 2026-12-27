@@ -83,6 +83,8 @@ data class PresetConfig(
     val videoScaleAlgo: String = "spline",
     val videoProfile: String = "auto",
     val audioBitDepth: Int? = null,
+    val subme: Int? = null,
+    val merange: Int? = null,
 )
 
 data class MediaProbe(
@@ -184,6 +186,12 @@ object AeroshiCommand {
                 keyintMin = cfg.keyintMin
                 if (!cfg.customParams.isNullOrBlank()) customParams = cfg.customParams
             }
+
+            if (codec == VideoCodec.H264 || codec == VideoCodec.H265) {
+                cfg.subme?.let { subme = it }
+                cfg.merange?.let { merange = it }
+            }
+
             if (rc == RateControl.CBR) bitrateMode = BitrateMode.CBR
             if (codec.isHevcFamily) tagHvc1 = isMp4
         }

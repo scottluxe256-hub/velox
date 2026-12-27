@@ -30,6 +30,9 @@ data class VideoOutputState(
     val extraStereoEnabled: Boolean = false,
     val extraStereoWidth: Float = 1.25f,
     val padAudioToVideo: Boolean = false,
+    val videoPreset: PresetName = PresetName.NONE,
+    val subme: Int = 2,
+    val merange: Int = 16,
 )
 
 fun allowedContainersFor(codec: VideoCodec): List<String> = when (codec) {
@@ -93,7 +96,19 @@ fun VideoOutputState.applyNormalized(codec: VideoCodec, audioCodec: AudioCodec =
     val validProfiles = allowedProfilesFor(codec)
     val validSampleRates = allowedSampleRates(audioCodec)
     val normalizedTuneProfile = if (audioTuneProfile == AudioTuneProfile.CUSTOM) AudioTuneProfile.SIGNATURE else audioTuneProfile
+    val normalizedSubme = when (codec) {
+        VideoCodec.H264 -> subme.coerceIn(0, 11)
+        VideoCodec.H265 -> subme.coerceIn(0, 7)
+        else -> subme
+    }
+    val normalizedMerange = when (codec) {
+        VideoCodec.H264 -> merange.coerceIn(4, 64)
+        VideoCodec.H265 -> merange.coerceIn(0, 92)
+        else -> merange
+    }
     return copy(
+        subme = normalizedSubme,
+        merange = normalizedMerange,
         outputExt = if (outputExt in validContainers) outputExt else validContainers.first(),
         pixFmt = if (pixFmt in validPixFmts) pixFmt else validPixFmts.first(),
         profile = if (profile in validProfiles) profile else Profile.AUTO,
@@ -133,12 +148,29 @@ class OneOutputState(private val generalState: OneGeneralState) {
             .getOrDefault(AudioCodec.FDK_AAC)
 
     fun update(next: VideoOutputState) {
-        data = next.applyNormalized(activeCodec, activeAudioCodec)
+        val normalized = next.applyNormalized(activeCodec, activeAudioCodec)
+        val matchingPreset = findMatchingPreset(normalized)
+        data = normalized.copy(videoPreset = matchingPreset ?: PresetName.CUSTOM)
+
+        val sourcePreset = generalState.sourcePresetId?.trim()?.uppercase()
+            ?: generalState.tuneProfile.trim().uppercase()
+        generalState.setOutputConfigMatchesSourcePreset(matchingPreset?.name == sourcePreset)
     }
 
     fun applyPreset(presetName: PresetName) {
+        data = presetState(presetName).applyNormalized(activeCodec, activeAudioCodec)
+        val sourcePreset = generalState.sourcePresetId?.trim()?.uppercase()
+            ?: generalState.tuneProfile.trim().uppercase()
+        generalState.setOutputConfigMatchesSourcePreset(presetName.name == sourcePreset)
+    }
+
+    private fun presetState(presetName: PresetName): VideoOutputState {
         val base = when (presetName) {
             PresetName.SIGNATURE -> VideoOutputState(
+                outputExt = "mp4", colorSpace = ColorSpace.BT709, colorRange = ColorRange.LIMITED,
+                pixFmt = "yuv420p", scaleAlgo = ScaleAlgo.SPLINE, tagHvc1 = true, stripMetadata = true,
+            )
+            PresetName.BALANCED -> VideoOutputState(
                 outputExt = "mp4", colorSpace = ColorSpace.BT709, colorRange = ColorRange.LIMITED,
                 pixFmt = "yuv420p", scaleAlgo = ScaleAlgo.SPLINE, tagHvc1 = true, stripMetadata = true,
             )
@@ -166,12 +198,49 @@ class OneOutputState(private val generalState: OneGeneralState) {
                 outputExt = "mp4", colorSpace = ColorSpace.KEEP, colorRange = ColorRange.LIMITED,
                 pixFmt = "yuv420p", scaleAlgo = ScaleAlgo.BILINEAR, stripMetadata = true,
             )
-            else -> VideoOutputState()
+            PresetName.NONE, PresetName.CUSTOM -> VideoOutputState()
         }
-        data = base.applyNormalized(activeCodec)
+
+        val spec = ALL_PRESETS.firstOrNull { it.id == presetName }
+        val encoderTuning = when (activeCodec) {
+            VideoCodec.H264, VideoCodec.H264_MC -> spec?.let { it.subme.first to it.merange.first }
+            VideoCodec.H265, VideoCodec.HEVC_MC -> spec?.let { it.subme.second to it.merange.second }
+            else -> null
+        }
+
+        return base.copy(
+            videoPreset = presetName,
+            subme = encoderTuning?.first ?: base.subme,
+            merange = encoderTuning?.second ?: base.merange,
+        )
+    }
+
+    private fun findMatchingPreset(state: VideoOutputState): PresetName? {
+        val comparable = state.copy(videoPreset = PresetName.NONE)
+        val preferredPreset = state.videoPreset.takeUnless { it == PresetName.CUSTOM } ?: PresetName.NONE
+        val candidates = listOf(preferredPreset, PresetName.NONE) + ALL_PRESETS.map { it.id }
+        return candidates.firstOrNull { candidate ->
+            presetState(candidate)
+                .applyNormalized(activeCodec, activeAudioCodec)
+                .copy(videoPreset = PresetName.NONE) == comparable
+        }
+    }
+
+    fun applyEncoderOverrides(config: PresetConfig): PresetConfig {
+        if (generalState.isVideoCopy) return config
+        if (activeCodec != VideoCodec.H264 && activeCodec != VideoCodec.H265) return config
+        if (data.videoPreset == PresetName.NONE) return config
+
+        return config.copy(
+            subme = data.subme,
+            merange = data.merange,
+        )
     }
 
     fun exportJson(): String = JSONObject().apply {
+        put("video_preset", data.videoPreset.name)
+        put("subme", data.subme)
+        put("merange", data.merange)
         put("output_ext", data.outputExt)
         put("strip_metadata", data.stripMetadata)
         put("title", data.title)
@@ -196,7 +265,12 @@ class OneOutputState(private val generalState: OneGeneralState) {
 
     fun importJson(raw: String) {
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return
-        data = VideoOutputState(
+        val imported = VideoOutputState(
+            videoPreset = runCatching {
+                PresetName.valueOf(o.optString("video_preset", data.videoPreset.name))
+            }.getOrDefault(data.videoPreset),
+            subme = o.optInt("subme", data.subme),
+            merange = o.optInt("merange", data.merange),
             outputExt = o.optString("output_ext", data.outputExt),
             stripMetadata = o.optBoolean("strip_metadata", data.stripMetadata),
             title = o.optString("title", data.title),
@@ -217,7 +291,8 @@ class OneOutputState(private val generalState: OneGeneralState) {
             extraStereoEnabled = o.optBoolean("extra_stereo_enabled", data.extraStereoEnabled),
             extraStereoWidth = o.optDouble("extra_stereo_width", data.extraStereoWidth.toDouble()).toFloat(),
             padAudioToVideo = o.optBoolean("pad_audio_to_video", data.padAudioToVideo),
-        ).applyNormalized(activeCodec, activeAudioCodec)
+        )
+        update(imported)
     }
 }
 

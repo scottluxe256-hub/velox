@@ -47,17 +47,21 @@ fun AeroshiOneOutput(
     audioCodec: AudioCodec,
     enabled: Boolean,
     onStateChange: (VideoOutputState) -> Unit,
+    isVideoCopy: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val norm = remember(state, codec, audioCodec) { state.applyNormalized(codec, audioCodec) }
     var activeSheet by remember { mutableStateOf<OutputSheet?>(null) }
     val showChannelsPill = audioCodec != AudioCodec.FDK_AAC_HE && audioCodec != AudioCodec.FDK_AAC_HE_V2
+    val supportsX26xParams = codec == VideoCodec.H264 || codec == VideoCodec.H265
+    val submeRange = if (codec == VideoCodec.H264) 0..11 else 0..7
+    val merangeRange = if (codec == VideoCodec.H264) 4..64 else 0..92
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Row atas: Container & Pixel Format / Bit Depth
+        // Container remains available for stream copy.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -70,18 +74,20 @@ fun AeroshiOneOutput(
                 onClick = { activeSheet = OutputSheet.CONTAINER },
                 modifier = Modifier.weight(1f),
             )
-            AeroshiGridDropdownCard(
-                icon = Lucide.Layers,
-                label = stringResource(R.string.out_bit_depth),
-                value = if (norm.pixFmt.contains("10")) "10-bit" else "8-bit",
-                enabled = enabled,
-                onClick = { activeSheet = OutputSheet.PIX_FMT },
-                modifier = Modifier.weight(1f),
-            )
+
+            if (!isVideoCopy) {
+                AeroshiGridDropdownCard(
+                    icon = Lucide.Layers,
+                    label = stringResource(R.string.out_bit_depth),
+                    value = if (norm.pixFmt.contains("10")) "10-bit" else "8-bit",
+                    enabled = enabled,
+                    onClick = { activeSheet = OutputSheet.PIX_FMT },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
-        // Card Color & Scaling
-        AeroshiGlassCard(enabled = enabled) {
+        if (!isVideoCopy) { AeroshiGlassCard(enabled = enabled) {
             AeroshiSettingRow(
                 icon = Lucide.Palette,
                 label = stringResource(R.string.out_color_space),
@@ -128,8 +134,53 @@ fun AeroshiOneOutput(
             }
         }
 
+        // Card Encoder Refinement (software x264 / x265 only)
+        if (!isVideoCopy && supportsX26xParams) {
+            AeroshiGlassCard(enabled = enabled) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.out_encoder_refinement),
+                            color = AeroshiColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            stringResource(R.string.out_encoder_refinement_sub),
+                            color = AeroshiColors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    AeroshiDivider(horizontalPadding = 14.dp)
+                    OutputIntSliderRow(
+                        title = stringResource(R.string.out_subme),
+                        subtitle = stringResource(R.string.out_subme_sub),
+                        value = norm.subme,
+                        valueRange = submeRange,
+                        enabled = enabled,
+                        onValueChange = { onStateChange(norm.copy(subme = it)) },
+                    )
+                    AeroshiDivider(horizontalPadding = 14.dp)
+                    OutputIntSliderRow(
+                        title = stringResource(R.string.out_merange),
+                        subtitle = stringResource(R.string.out_merange_sub),
+                        value = norm.merange,
+                        valueRange = merangeRange,
+                        enabled = enabled,
+                        onValueChange = { onStateChange(norm.copy(merange = it)) },
+                    )
+                }
+            }
+        }
+
         // Card Timing & Compatibility
-        AeroshiGlassCard(enabled = enabled) {
+        if (!isVideoCopy) AeroshiGlassCard(enabled = enabled) {
             OutputToggleRow(
                 icon = Lucide.Gauge,
                 title = stringResource(R.string.out_fix_cfr),
@@ -161,6 +212,7 @@ fun AeroshiOneOutput(
                 )
             }
         }
+    }
 
         // Card Metadata & Title
         AeroshiGlassCard(enabled = enabled) {
@@ -299,35 +351,35 @@ fun AeroshiOneOutput(
             onSelect = { onStateChange(norm.copy(outputExt = it).applyNormalized(codec, audioCodec)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.PIX_FMT -> AeroshiOptionBottomSheet(
+        OutputSheet.PIX_FMT -> if (!isVideoCopy) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_bit_depth),
             options = allowedPixFmtsFor(codec).map { SheetOption(it, pixFmtLabel(it)) },
             selected = norm.pixFmt,
             onSelect = { onStateChange(norm.copy(pixFmt = it).applyNormalized(codec, audioCodec)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.COLOR_SPACE -> AeroshiOptionBottomSheet(
+        OutputSheet.COLOR_SPACE -> if (!isVideoCopy) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_color_space),
             options = ColorSpace.entries.map { SheetOption(it, colorSpaceLabel(it)) },
             selected = norm.colorSpace,
             onSelect = { onStateChange(norm.copy(colorSpace = it)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.COLOR_RANGE -> AeroshiOptionBottomSheet(
+        OutputSheet.COLOR_RANGE -> if (!isVideoCopy) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_color_range),
             options = ColorRange.entries.map { SheetOption(it, colorRangeLabel(it)) },
             selected = norm.colorRange,
             onSelect = { onStateChange(norm.copy(colorRange = it)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.SCALE_ALGO -> AeroshiOptionBottomSheet(
+        OutputSheet.SCALE_ALGO -> if (!isVideoCopy) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_scale_algo),
             options = ScaleAlgo.entries.map { SheetOption(it, scaleAlgoLabel(it)) },
             selected = norm.scaleAlgo,
             onSelect = { onStateChange(norm.copy(scaleAlgo = it)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.PROFILE -> AeroshiOptionBottomSheet(
+        OutputSheet.PROFILE -> if (!isVideoCopy) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_profile),
             options = allowedProfilesFor(codec).map { SheetOption(it, profileLabel(it)) },
             selected = norm.profile,
@@ -351,6 +403,60 @@ fun AeroshiOneOutput(
             onDismiss = { activeSheet = null },
         )
         null -> Unit
+    }
+}
+
+@Composable
+private fun OutputIntSliderRow(
+    title: String,
+    subtitle: String,
+    value: Int,
+    valueRange: IntRange,
+    enabled: Boolean,
+    onValueChange: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    title,
+                    color = AeroshiColors.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    subtitle,
+                    color = AeroshiColors.TextMuted,
+                    fontSize = 10.5.sp,
+                )
+            }
+            Text(
+                value.toString(),
+                color = AeroshiColors.TextActiveTab,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        AeroshiGlassSlider(
+            value = value,
+            valueRange = valueRange,
+            enabled = enabled,
+            onValueChange = onValueChange,
+            minusContentDescription = stringResource(R.string.cd_slider_decrease),
+            plusContentDescription = stringResource(R.string.cd_slider_increase),
+        )
     }
 }
 
