@@ -31,6 +31,7 @@ data class VideoOutputState(
     val extraStereoWidth: Float = 1.25f,
     val padAudioToVideo: Boolean = false,
     val videoPreset: PresetName = PresetName.NONE,
+    val encoderRefinementEnabled: Boolean = false,
     val subme: Int = 2,
     val merange: Int = 16,
 )
@@ -210,6 +211,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
 
         return base.copy(
             videoPreset = presetName,
+            encoderRefinementEnabled = encoderTuning != null,
             subme = encoderTuning?.first ?: base.subme,
             merange = encoderTuning?.second ?: base.merange,
         )
@@ -229,7 +231,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
     fun applyEncoderOverrides(config: PresetConfig): PresetConfig {
         if (generalState.isVideoCopy) return config
         if (activeCodec != VideoCodec.H264 && activeCodec != VideoCodec.H265) return config
-        if (data.videoPreset == PresetName.NONE) return config
+        if (!data.encoderRefinementEnabled) return config
 
         return config.copy(
             subme = data.subme,
@@ -239,6 +241,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
 
     fun exportJson(): String = JSONObject().apply {
         put("video_preset", data.videoPreset.name)
+        put("encoder_refinement_enabled", data.encoderRefinementEnabled)
         put("subme", data.subme)
         put("merange", data.merange)
         put("output_ext", data.outputExt)
@@ -269,6 +272,7 @@ class OneOutputState(private val generalState: OneGeneralState) {
             videoPreset = runCatching {
                 PresetName.valueOf(o.optString("video_preset", data.videoPreset.name))
             }.getOrDefault(data.videoPreset),
+            encoderRefinementEnabled = o.optBoolean("encoder_refinement_enabled", data.encoderRefinementEnabled),
             subme = o.optInt("subme", data.subme),
             merange = o.optInt("merange", data.merange),
             outputExt = o.optString("output_ext", data.outputExt),

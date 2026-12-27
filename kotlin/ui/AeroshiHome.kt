@@ -194,13 +194,14 @@ fun AeroshiHomeScreen(
             when (activeTab) {
                 VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
                 VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(advancedState, hPad)
-                VideoConfigTab.OUTPUT -> AeroshiOneOutput(
+                                VideoConfigTab.OUTPUT -> AeroshiOneOutput(
                     state = outputState.data,
                     codec = outputState.activeCodec,
                     audioCodec = outputState.activeAudioCodec,
                     enabled = generalState.controlsEnabled,
                     onStateChange = outputState::update,
                     isVideoCopy = generalState.isVideoCopy,
+                    isAudioCopyOrMute = generalState.audio.selectedCodec.isCopyOrMute,
                     modifier = Modifier.padding(horizontal = hPad),
                 )
             }

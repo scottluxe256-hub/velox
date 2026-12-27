@@ -48,6 +48,7 @@ fun AeroshiOneOutput(
     enabled: Boolean,
     onStateChange: (VideoOutputState) -> Unit,
     isVideoCopy: Boolean = false,
+    isAudioCopyOrMute: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val norm = remember(state, codec, audioCodec) { state.applyNormalized(codec, audioCodec) }
@@ -137,44 +138,38 @@ fun AeroshiOneOutput(
         // Card Encoder Refinement (software x264 / x265 only)
         if (!isVideoCopy && supportsX26xParams) {
             AeroshiGlassCard(enabled = enabled) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                OutputToggleRow(
+                    icon = Lucide.SlidersHorizontal,
+                    title = stringResource(R.string.out_encoder_refinement),
+                    subtitle = stringResource(R.string.out_encoder_refinement_sub),
+                    checked = norm.encoderRefinementEnabled,
+                    enabled = enabled,
+                    onCheckedChange = { onStateChange(norm.copy(encoderRefinementEnabled = it)) },
+                )
+                AnimatedVisibility(visible = norm.encoderRefinementEnabled) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            stringResource(R.string.out_encoder_refinement),
-                            color = AeroshiColors.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                        AeroshiDivider(horizontalPadding = 14.dp)
+                        OutputIntSliderRow(
+                            title = stringResource(R.string.out_subme),
+                            subtitle = stringResource(R.string.out_subme_sub),
+                            value = norm.subme,
+                            valueRange = submeRange,
+                            enabled = enabled,
+                            onValueChange = { onStateChange(norm.copy(subme = it)) },
                         )
-                        Text(
-                            stringResource(R.string.out_encoder_refinement_sub),
-                            color = AeroshiColors.TextMuted,
-                            fontSize = 11.sp,
+                        AeroshiDivider(horizontalPadding = 14.dp)
+                        OutputIntSliderRow(
+                            title = stringResource(R.string.out_merange),
+                            subtitle = stringResource(R.string.out_merange_sub),
+                            value = norm.merange,
+                            valueRange = merangeRange,
+                            enabled = enabled,
+                            onValueChange = { onStateChange(norm.copy(merange = it)) },
                         )
                     }
-                    AeroshiDivider(horizontalPadding = 14.dp)
-                    OutputIntSliderRow(
-                        title = stringResource(R.string.out_subme),
-                        subtitle = stringResource(R.string.out_subme_sub),
-                        value = norm.subme,
-                        valueRange = submeRange,
-                        enabled = enabled,
-                        onValueChange = { onStateChange(norm.copy(subme = it)) },
-                    )
-                    AeroshiDivider(horizontalPadding = 14.dp)
-                    OutputIntSliderRow(
-                        title = stringResource(R.string.out_merange),
-                        subtitle = stringResource(R.string.out_merange_sub),
-                        value = norm.merange,
-                        valueRange = merangeRange,
-                        enabled = enabled,
-                        onValueChange = { onStateChange(norm.copy(merange = it)) },
-                    )
                 }
             }
         }
@@ -236,7 +231,7 @@ fun AeroshiOneOutput(
         }
 
         // Card Audio Output Detail
-        AeroshiGlassCard(enabled = enabled) {
+        if (!isAudioCopyOrMute) AeroshiGlassCard(enabled = enabled) {
             OutputToggleRow(
                 icon = Lucide.SlidersHorizontal,
                 title = stringResource(R.string.out_audio_preset),
@@ -386,7 +381,7 @@ fun AeroshiOneOutput(
             onSelect = { onStateChange(norm.copy(profile = it)) },
             onDismiss = { activeSheet = null },
         )
-        OutputSheet.AUDIO_PRESET -> if (norm.audioPresetEnabled) {
+        OutputSheet.AUDIO_PRESET -> if (!isAudioCopyOrMute && norm.audioPresetEnabled) {
             AeroshiOptionBottomSheet(
                 title = stringResource(R.string.out_audio_preset),
                 options = selectableAudioPresets.map { SheetOption(it, audioTuneProfileLabel(it), audioTuneProfileSub(it)) },
@@ -395,7 +390,7 @@ fun AeroshiOneOutput(
                 onDismiss = { activeSheet = null },
             )
         }
-        OutputSheet.SAMPLE_RATE -> AeroshiOptionBottomSheet(
+        OutputSheet.SAMPLE_RATE -> if (!isAudioCopyOrMute) AeroshiOptionBottomSheet(
             title = stringResource(R.string.out_sample_rate),
             options = allowedSampleRates(audioCodec).map { SheetOption(it, sampleRateLabel(it)) },
             selected = norm.sampleRate,
