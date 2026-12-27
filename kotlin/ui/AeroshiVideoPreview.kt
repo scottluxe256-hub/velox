@@ -1,9 +1,13 @@
 package com.scott.aeroshi.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -14,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +31,7 @@ import androidx.media3.ui.*
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.*
+import kotlinx.coroutines.delay
 
 @Composable
 fun AeroshiVideoPreviewDialog(
@@ -57,6 +63,14 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
     val secondLabel = stringResource(when { state.isFromDraft -> R.string.draft_share; state.isDrafting -> R.string.preview_drafting; state.isDrafted -> R.string.preview_drafted; else -> R.string.preview_draft })
     val secondIcon = when { state.isFromDraft -> Lucide.Share2; state.isDrafted -> Lucide.Check; else -> Lucide.History }
 
+    // Auto-hide indikator -10s / +10s
+    LaunchedEffect(state.seekFeedbackSeq) {
+        if (state.seekFeedbackDir != 0) {
+            delay(550L)
+            state.clearSeekFeedback()
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(AeroshiColors.PreviewBg).statusBarsPadding()) {
         Column(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).padding(16.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -64,13 +78,82 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.35f))
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color.Black).clickable(remember { MutableInteractionSource() }, null, onClick = state::togglePlayPause), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { state.togglePlayPause() },
+                        onDoubleTap = { offset ->
+                            if (offset.x < size.width / 2f) state.seekBy(-10_000L)
+                            else state.seekBy(10_000L)
+                        },
+                        onPress = {
+                            try {
+                                val released = withTimeoutOrNull(250L) {
+                                    awaitRelease()
+                                }
+                                if (released == null) {
+                                    state.setSpeed2x(true)
+                                    awaitRelease()
+                                }
+                            } finally {
+                                if (state.isSpeed2x) state.setSpeed2x(false)
+                            }
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             if (state.isAudio) AudioPreviewStage(res.tempFile.name, codecText, state.isPlaying)
             else {
                 val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
                 val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
                 val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
                 AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
+            }
+
+            // Badge 2x saat layar ditekan & ditahan
+            AnimatedVisibility(
+                visible = state.isSpeed2x,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+            ) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Lucide.FastForward, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(13.dp))
+                    Text("2x", color = AeroshiColors.TextActiveTab, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            // Indikator double-tap -10s (kiri)
+            AnimatedVisibility(
+                visible = state.seekFeedbackDir < 0,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 32.dp),
+            ) {
+                SeekFeedbackChip(label = "-10s", isForward = false)
+            }
+
+            // Indikator double-tap +10s (kanan)
+            AnimatedVisibility(
+                visible = state.seekFeedbackDir > 0,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 32.dp),
+            ) {
+                SeekFeedbackChip(label = "+10s", isForward = true)
             }
         }
         Column(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).navigationBarsPadding().padding(16.dp, 14.dp)) {
@@ -96,6 +179,23 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 Text(stringResource(R.string.preview_close), color = if (state.isSaving || state.isDrafting) AeroshiColors.TextMuted.copy(0.45f) else AeroshiColors.TextActiveTab, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun SeekFeedbackChip(label: String, isForward: Boolean) {
+    Column(
+        Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.58f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(if (isForward) Lucide.RotateCw else Lucide.RotateCcw, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = AeroshiColors.TextActiveTab, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

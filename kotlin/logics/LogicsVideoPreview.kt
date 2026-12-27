@@ -28,7 +28,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import com.scott.aeroshi.R
@@ -71,7 +70,10 @@ class VideoPreviewState(
     val isAudio: Boolean get() = result.isAudio
 
     var player by mutableStateOf(initialPlayer); internal set
-    var isPlaying by mutableStateOf(true); internal set
+    var isPlaying by mutableStateOf(false); internal set
+    var isSpeed2x by mutableStateOf(false); private set
+    var seekFeedbackDir by mutableStateOf(0); private set // -1 = -10s, 1 = +10s, 0 = sembunyi
+    var seekFeedbackSeq by mutableStateOf(0); private set
     var positionMs by mutableStateOf(0L); internal set
     var durationMs by mutableStateOf(result.durationMs.coerceAtLeast(0L)); internal set
     var videoAspectRatio by mutableStateOf(16f / 9f); internal set
@@ -114,6 +116,30 @@ class VideoPreviewState(
         if (player.isPlaying) player.pause() else player.play()
     }
 
+    fun seekBy(deltaMs: Long) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val total = player.duration.takeIf { it > 0L } ?: durationMs
+        val current = player.currentPosition.coerceAtLeast(0L)
+        val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
+        positionMs = target
+        player.seekTo(target)
+        seekFeedbackDir = if (deltaMs < 0L) -1 else 1
+        seekFeedbackSeq++
+    }
+
+    fun clearSeekFeedback() {
+        seekFeedbackDir = 0
+    }
+
+    fun setSpeed2x(enabled: Boolean) {
+        if (isSpeed2x == enabled) return
+        isSpeed2x = enabled
+        if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        try {
+            player.setPlaybackSpeed(if (enabled) 2f else 1f)
+        } catch (_: Throwable) { }
+    }
+
     fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
 
     fun onSeekFinished() {
@@ -131,7 +157,6 @@ class VideoPreviewState(
         val snapResult = result
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                // TODO: arahkan folder ke audio ketika enum AeroshiMediaFolder audio sudah siap
                 AeroshiMediaHelper.saveFileToPublicMediaStore(
                     context = appContext,
                     sourceFile = snapResult.tempFile,
@@ -165,7 +190,6 @@ class VideoPreviewState(
         val appContext = context.applicationContext
         val snapResult = result
         scope.launch {
-            // TODO: panggil saveAudioDraft untuk mode audio ketika AeroshiDraftStore audio sudah ada
             val saved = withContext(Dispatchers.IO) { AeroshiDraftStore.saveVideoDraft(appContext, snapResult) }
             isDrafting = false
             saved.onSuccess {
@@ -258,9 +282,8 @@ private fun buildPreviewAudioAttributes(useSpeakerProfile: Boolean): AudioAttrib
 
 /**
  * Selector decoder universal (H.264, H.265/HEVC, VP9, AV1, dll.):
- * - forceSoftwareOnly = false: prioritaskan decoder HARDWARE tanpa menyaring/membatasi FPS
- *   dari media_codecs.xml vendor (banyak HP menulis mentok 2K 30fps padahal lancar 60fps).
- * - forceSoftwareOnly = true : fallback penuh ke decoder CPU/software (setelah hardware menolak).
+ * - forceSoftwareOnly = false: prioritaskan decoder HARDWARE tanpa membatasi FPS media_codecs.xml vendor.
+ * - forceSoftwareOnly = true : fallback penuh ke decoder CPU/software.
  */
 @OptIn(UnstableApi::class)
 private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecSelector =
@@ -274,7 +297,6 @@ private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecS
         if (forceSoftwareOnly) {
             if (software.isNotEmpty()) software else all
         } else {
-            // Hardware selalu di depan (tanpa filter FPS vendor), software di belakang sebagai cadangan otomatis
             (hardware + software).ifEmpty { all }
         }
     }
@@ -286,6 +308,7 @@ private fun buildPreviewPlayer(
     useSpeakerProfile: Boolean,
     forceSoftwareVideo: Boolean = false,
     startPositionMs: Long = 0L,
+    autoPlay: Boolean = false,
 ): ExoPlayer {
     val renderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
@@ -302,10 +325,8 @@ private fun buildPreviewPlayer(
                 .build()
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
-        .setExtensionRendererMode(
-            if (forceSoftwareVideo) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-        )
+        // PREFER agar media3-decoder-ffmpeg otomatis dipakai untuk audio (AC3, EAC3, FLAC, ALAC, PCM 24/32-bit, dll.)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
@@ -315,7 +336,7 @@ private fun buildPreviewPlayer(
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             repeatMode = Player.REPEAT_MODE_ONE
             if (startPositionMs > 0L) seekTo(startPositionMs)
-            playWhenReady = true
+            playWhenReady = autoPlay
             prepare()
         }
 }
@@ -338,7 +359,13 @@ fun rememberVideoPreviewState(
         enableAudioBooster && PreviewAudioBooster.isBuiltInSpeaker(context)
     }
     val initialPlayer = remember(result.tempFile.absolutePath) {
-        buildPreviewPlayer(context, result.tempFile, initialSpeakerRoute, forceSoftwareVideo = false)
+        buildPreviewPlayer(
+            context = context,
+            file = result.tempFile,
+            useSpeakerProfile = initialSpeakerRoute,
+            forceSoftwareVideo = false,
+            autoPlay = false,
+        )
     }
     val booster = remember(result.tempFile.absolutePath, enableAudioBooster) {
         if (enableAudioBooster) PreviewAudioBooster(context) else null
@@ -421,6 +448,7 @@ fun rememberVideoPreviewState(
                 // Hardware menolak (resolusi 2K/dll. di semua codec): otomatis pindah ke CPU/software
                 if (!state.usingSoftwareFallback && !state.isAudio && !state.isClosingNow) {
                     val resumePos = activePlayer.currentPosition.coerceAtLeast(0L)
+                    val shouldResume = activePlayer.playWhenReady
                     state.usingSoftwareFallback = true
                     state.positionMs = resumePos
                     state.player = buildPreviewPlayer(
@@ -429,6 +457,7 @@ fun rememberVideoPreviewState(
                         useSpeakerProfile = currentSpeakerRoute,
                         forceSoftwareVideo = true,
                         startPositionMs = resumePos,
+                        autoPlay = shouldResume,
                     )
                     return
                 }
@@ -518,7 +547,6 @@ private class To16BitPcmAudioProcessor : BaseAudioProcessor() {
             C.ENCODING_PCM_24BIT -> {
                 var i = pos
                 while (i + 2 < limit) {
-                    // Little-endian 24-bit: ambil 2 byte teratas (LSB dibuang)
                     out.put(inputBuffer.get(i + 1))
                     out.put(inputBuffer.get(i + 2))
                     i += 3
@@ -527,7 +555,6 @@ private class To16BitPcmAudioProcessor : BaseAudioProcessor() {
             C.ENCODING_PCM_32BIT -> {
                 var i = pos
                 while (i + 3 < limit) {
-                    // Little-endian 32-bit int: ambil 2 byte teratas
                     out.put(inputBuffer.get(i + 2))
                     out.put(inputBuffer.get(i + 3))
                     i += 4
