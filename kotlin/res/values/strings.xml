@@ -282,7 +282,6 @@
     <string name="out_ap_vocal_sub">Focused voice for podcasts</string>
     <string name="out_ap_bright_sub">Energetic rock &amp; treble lift</string>
     <string name="out_ap_normalize_sub">Dynamic loudness leveling</string>
-    <string name="out_encoder_refinement_sub">Fine-tune motion estimation for software encoders.</string>
     <string name="out_subme">Subme</string>
     <string name="out_subme_sub">Controls sub-pixel motion estimation precision.</string>
     <string name="out_merange">Merange</string>
