@@ -40,11 +40,17 @@ fun AeroshiVideoPreviewDialog(
 @Composable
 private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
     val res = state.result; BackHandler(onBack = state::onCloseClick)
-    val meta = remember(res) {
+    val codecText = state.displayCodecLabel
+    val meta = remember(res, codecText) {
         when {
-            res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L -> "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)} · ${res.codecLabel}"
-            res.outputSizeBytes > 0L -> "${formatFileSize(res.outputSizeBytes)} · ${res.codecLabel}"
-            else -> res.codecLabel
+            res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L && codecText.isNotBlank() ->
+                "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)} · $codecText"
+            res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L ->
+                "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)}"
+            res.outputSizeBytes > 0L && codecText.isNotBlank() ->
+                "${formatFileSize(res.outputSizeBytes)} · $codecText"
+            res.outputSizeBytes > 0L -> formatFileSize(res.outputSizeBytes)
+            else -> codecText
         }
     }
     val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
@@ -59,7 +65,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
         }
         AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.35f))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(Color.Black).clickable(remember { MutableInteractionSource() }, null, onClick = state::togglePlayPause), contentAlignment = Alignment.Center) {
-            if (state.isAudio) AudioPreviewStage(res.tempFile.name, res.codecLabel, state.isPlaying)
+            if (state.isAudio) AudioPreviewStage(res.tempFile.name, codecText, state.isPlaying)
             else {
                 val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
                 val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f

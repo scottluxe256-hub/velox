@@ -7,6 +7,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.widget.Toast
@@ -103,6 +105,81 @@ object AeroshiDraftStore {
         return File(thumbsDir(context), name).takeIf { it.isFile }
     }
 
+    /**
+     * Pastikan label codec di draft selalu menyertakan video + audio (misal "H.265 + AAC").
+     * Otomatis melengkapi draft lama maupun baru memakai MediaExtractor.
+     */
+    fun resolveFullCodecLabel(context: Context, item: DraftItem): String {
+        val base = item.codecLabel.trim()
+        if (item.type == DraftMediaType.PHOTO) return base
+        if (item.type == DraftMediaType.VIDEO && (base.contains('+') || base.contains('·'))) return base
+        val file = resolveFile(context, item)
+        if (!file.isFile) return base
+        return buildMediaCodecLabel(file, item.type, base)
+    }
+
+    private fun buildMediaCodecLabel(file: File, type: DraftMediaType, fallbackBase: String): String {
+        val extractor = MediaExtractor()
+        var videoCodec = ""
+        var audioCodec = ""
+        try {
+            extractor.setDataSource(file.absolutePath)
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("video/", ignoreCase = true) && videoCodec.isBlank()) {
+                    videoCodec = shortCodecName(mime, isAudio = false)
+                } else if (mime.startsWith("audio/", ignoreCase = true) && audioCodec.isBlank()) {
+                    audioCodec = shortCodecName(mime, isAudio = true)
+                }
+            }
+        } catch (_: Throwable) {
+            return fallbackBase
+        } finally {
+            try { extractor.release() } catch (_: Throwable) { }
+        }
+
+        return when (type) {
+            DraftMediaType.AUDIO -> audioCodec.ifBlank { fallbackBase }
+            DraftMediaType.PHOTO -> fallbackBase
+            DraftMediaType.VIDEO -> {
+                val v = fallbackBase.ifBlank { videoCodec }
+                when {
+                    v.isNotBlank() && audioCodec.isNotBlank() -> "$v + $audioCodec"
+                    v.isNotBlank() -> v
+                    else -> audioCodec
+                }
+            }
+        }
+    }
+
+    private fun shortCodecName(mimeType: String, isAudio: Boolean): String {
+        val m = mimeType.lowercase(Locale.ROOT)
+        return if (isAudio) {
+            when {
+                m.contains("opus") -> "OPUS"
+                m.contains("mp4a") || m.contains("aac") -> "AAC"
+                m.contains("eac3") -> "EAC3"
+                m.contains("ac3") -> "AC3"
+                m.contains("flac") -> "FLAC"
+                m.contains("alac") -> "ALAC"
+                m.contains("vorbis") -> "VORBIS"
+                m.contains("mpeg") -> "MP3"
+                m.contains("raw") || m.contains("pcm") -> "PCM"
+                else -> m.substringAfter('/').uppercase(Locale.ROOT)
+            }
+        } else {
+            when {
+                m.contains("hevc") || m.contains("h265") -> "H.265"
+                m.contains("avc") || m.contains("h264") -> "H.264"
+                m.contains("av01") || m.contains("av1") -> "AV1"
+                m.contains("vp9") || m.contains("vp09") -> "VP9"
+                m.contains("vp8") -> "VP8"
+                else -> m.substringAfter('/').uppercase(Locale.ROOT)
+            }
+        }
+    }
+
     fun formatExpiry(context: Context, expiresAtMs: Long, nowMs: Long = System.currentTimeMillis()): String {
         val remMs = expiresAtMs - nowMs
         if (remMs <= 0L) return context.getString(R.string.draft_expires_soon)
@@ -152,11 +229,16 @@ object AeroshiDraftStore {
         val destFile = File(draftsDir(context), storedFileName)
         sourceFile.inputStream().use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
 
+        val fullCodecLabel = if (type == DraftMediaType.PHOTO || codecLabel.contains('+') || codecLabel.contains('·')) {
+            codecLabel
+        } else {
+            buildMediaCodecLabel(destFile, type, codecLabel)
+        }
         val thumbName = generateThumbnail(context, destFile, type, id)
         val actualOutSize = destFile.length().takeIf { it > 0L } ?: outputSizeBytes
         val item = DraftItem(
             id = id, type = type, fileName = displayName, storedFileName = storedFileName,
-            thumbFileName = thumbName, mimeType = mimeType, codecLabel = codecLabel,
+            thumbFileName = thumbName, mimeType = mimeType, codecLabel = fullCodecLabel,
             sourceSizeBytes = sourceSizeBytes, outputSizeBytes = actualOutSize, durationMs = durationMs,
             createdAtMs = now, expiresAtMs = now + DRAFT_RETENTION_MS,
         )

@@ -73,6 +73,9 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
 private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, onPreview: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     val thumb by produceState<Bitmap?>(null, item.id, item.thumbFileName) { value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveThumbFile(ctx, item)?.let { BitmapFactory.decodeFile(it.absolutePath) } } }
+    val resolvedCodec by produceState(item.codecLabel, item.id, item.codecLabel) {
+        value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveFullCodecLabel(ctx, item) }
+    }
     val typeLabel = stringResource(when (item.type) { DraftMediaType.VIDEO -> R.string.draft_type_video; DraftMediaType.PHOTO -> R.string.draft_type_photo; DraftMediaType.AUDIO -> R.string.draft_type_audio })
     val previewIcon = when (item.type) { DraftMediaType.PHOTO -> Lucide.Eye; DraftMediaType.VIDEO -> Lucide.Play; DraftMediaType.AUDIO -> Lucide.Music }
     val fallbackIcon = when (item.type) { DraftMediaType.VIDEO -> Lucide.Video; DraftMediaType.PHOTO -> Lucide.Image; DraftMediaType.AUDIO -> Lucide.Music }
@@ -83,7 +86,7 @@ private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, 
             else if (item.outputSizeBytes > 0L) append(formatFileSize(item.outputSizeBytes))
         }
     }
-    val meta = if (item.codecLabel.isNotBlank()) "$typeLabel · ${item.codecLabel} · $expiry" else "$typeLabel · $expiry"
+    val meta = if (resolvedCodec.isNotBlank()) "$typeLabel · $resolvedCodec · $expiry" else "$typeLabel · $expiry"
 
     AeroshiGlassCard(cornerRadius = 16.dp, fillBrush = AeroshiGradients.GlassCardStrong, topRimAlpha = 0.18f, contentPadding = PaddingValues(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {

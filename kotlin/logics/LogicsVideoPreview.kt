@@ -15,8 +15,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -26,6 +28,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import com.scott.aeroshi.R
 import com.scott.aeroshi.ui.AeroshiMediaFolder
 import com.scott.aeroshi.ui.AeroshiMediaHelper
@@ -55,7 +60,7 @@ class VideoPreviewState(
     private val haptic: HapticFeedback,
     private val scope: CoroutineScope,
     val result: PreviewResult,
-    val player: ExoPlayer,
+    initialPlayer: ExoPlayer,
     val isFromDraft: Boolean,
     private val audioBooster: PreviewAudioBooster? = null,
     private val onClearInput: () -> Unit,
@@ -65,19 +70,38 @@ class VideoPreviewState(
 ) {
     val isAudio: Boolean get() = result.isAudio
 
+    var player by mutableStateOf(initialPlayer); internal set
     var isPlaying by mutableStateOf(true); internal set
     var positionMs by mutableStateOf(0L); internal set
     var durationMs by mutableStateOf(result.durationMs.coerceAtLeast(0L)); internal set
     var videoAspectRatio by mutableStateOf(16f / 9f); internal set
+    var detectedVideoCodec by mutableStateOf(""); internal set
+    var detectedAudioCodec by mutableStateOf(""); internal set
     var isSeeking by mutableStateOf(false); internal set
     var seekFraction by mutableStateOf(0f); internal set
     var isSaving by mutableStateOf(false); private set
     var isSaved by mutableStateOf(false); private set
     var isDrafting by mutableStateOf(false); private set
     var isDrafted by mutableStateOf(false); private set
+    var usingSoftwareFallback by mutableStateOf(false); internal set
     private var isClosing = false
 
     internal val isClosingNow: Boolean get() = isClosing
+
+    val displayCodecLabel: String
+        get() {
+            val base = result.codecLabel.trim()
+            val v = detectedVideoCodec
+            val a = detectedAudioCodec
+            if (isAudio) return a.ifBlank { base }
+            if (base.contains('+') || base.contains('·')) return base
+            val videoPart = base.ifBlank { v }
+            return when {
+                videoPart.isNotBlank() && a.isNotBlank() -> "$videoPart + $a"
+                videoPart.isNotBlank() -> videoPart
+                else -> a
+            }
+        }
 
     val progressFraction: Float
         get() = if (isSeeking) seekFraction else if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -198,17 +222,70 @@ class VideoPreviewState(
     }
 }
 
+private fun formatCodecShortLabel(mimeType: String?, isAudio: Boolean): String {
+    if (mimeType.isNullOrBlank()) return ""
+    val m = mimeType.lowercase()
+    return if (isAudio) {
+        when {
+            m.contains("opus") -> "OPUS"
+            m.contains("mp4a") || m.contains("aac") -> "AAC"
+            m.contains("eac3") -> "EAC3"
+            m.contains("ac3") -> "AC3"
+            m.contains("flac") -> "FLAC"
+            m.contains("alac") -> "ALAC"
+            m.contains("vorbis") -> "VORBIS"
+            m.contains("mpeg") -> "MP3"
+            m.contains("raw") || m.contains("pcm") -> "PCM"
+            else -> m.substringAfter('/').uppercase()
+        }
+    } else {
+        when {
+            m.contains("hevc") || m.contains("h265") -> "H.265"
+            m.contains("avc") || m.contains("h264") -> "H.264"
+            m.contains("av01") || m.contains("av1") -> "AV1"
+            m.contains("vp9") || m.contains("vp09") -> "VP9"
+            m.contains("vp8") -> "VP8"
+            else -> m.substringAfter('/').uppercase()
+        }
+    }
+}
+
 private fun buildPreviewAudioAttributes(useSpeakerProfile: Boolean): AudioAttributes =
     AudioAttributes.Builder()
         .setUsage(if (useSpeakerProfile) C.USAGE_GAME else C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
         .build()
 
+/**
+ * Selector decoder universal (H.264, H.265/HEVC, VP9, AV1, dll.):
+ * - forceSoftwareOnly = false: prioritaskan decoder HARDWARE tanpa menyaring/membatasi FPS
+ *   dari media_codecs.xml vendor (banyak HP menulis mentok 2K 30fps padahal lancar 60fps).
+ * - forceSoftwareOnly = true : fallback penuh ke decoder CPU/software (setelah hardware menolak).
+ */
+@OptIn(UnstableApi::class)
+private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecSelector =
+    MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+        val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+        if (!MimeTypes.isVideo(mimeType)) {
+            return@MediaCodecSelector all
+        }
+        val software = all.filter { it.softwareOnly }
+        val hardware = all.filter { it.hardwareAccelerated && !it.softwareOnly }
+        if (forceSoftwareOnly) {
+            if (software.isNotEmpty()) software else all
+        } else {
+            // Hardware selalu di depan (tanpa filter FPS vendor), software di belakang sebagai cadangan otomatis
+            (hardware + software).ifEmpty { all }
+        }
+    }
+
 @OptIn(UnstableApi::class)
 private fun buildPreviewPlayer(
     context: Context,
     file: File,
     useSpeakerProfile: Boolean,
+    forceSoftwareVideo: Boolean = false,
+    startPositionMs: Long = 0L,
 ): ExoPlayer {
     val renderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
@@ -224,7 +301,11 @@ private fun buildPreviewPlayer(
                 .setAudioProcessors(arrayOf(To16BitPcmAudioProcessor()))
                 .build()
     }
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
+        .setExtensionRendererMode(
+            if (forceSoftwareVideo) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        )
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
@@ -233,6 +314,7 @@ private fun buildPreviewPlayer(
         .apply {
             setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
             repeatMode = Player.REPEAT_MODE_ONE
+            if (startPositionMs > 0L) seekTo(startPositionMs)
             playWhenReady = true
             prepare()
         }
@@ -255,19 +337,19 @@ fun rememberVideoPreviewState(
     val initialSpeakerRoute = remember(result.tempFile.absolutePath, enableAudioBooster) {
         enableAudioBooster && PreviewAudioBooster.isBuiltInSpeaker(context)
     }
-    val player = remember(result.tempFile.absolutePath) {
-        buildPreviewPlayer(context, result.tempFile, initialSpeakerRoute)
+    val initialPlayer = remember(result.tempFile.absolutePath) {
+        buildPreviewPlayer(context, result.tempFile, initialSpeakerRoute, forceSoftwareVideo = false)
     }
     val booster = remember(result.tempFile.absolutePath, enableAudioBooster) {
         if (enableAudioBooster) PreviewAudioBooster(context) else null
     }
-    val state = remember(result.tempFile.absolutePath, player, isFromDraft, booster) {
+    val state = remember(result.tempFile.absolutePath, isFromDraft, booster) {
         VideoPreviewState(
             context = context,
             haptic = haptic,
             scope = scope,
             result = result,
-            player = player,
+            initialPlayer = initialPlayer,
             isFromDraft = isFromDraft,
             audioBooster = booster,
             onClearInput = onClearInput,
@@ -277,7 +359,9 @@ fun rememberVideoPreviewState(
         )
     }
 
-    DisposableEffect(player, lifecycleOwner, booster) {
+    val activePlayer = state.player
+
+    DisposableEffect(activePlayer, lifecycleOwner, booster) {
         var isLifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         var currentSpeakerRoute = initialSpeakerRoute
 
@@ -285,14 +369,14 @@ fun rememberVideoPreviewState(
             if (enableAudioBooster && !state.isClosingNow && useSpeakerProfile != currentSpeakerRoute) {
                 currentSpeakerRoute = useSpeakerProfile
                 try {
-                    player.setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
+                    activePlayer.setAudioAttributes(buildPreviewAudioAttributes(useSpeakerProfile), true)
                 } catch (_: Throwable) { }
             }
         }
 
         val listener = object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
+                if (isLifecycleActive && !state.isClosingNow && activePlayer.isPlaying) {
                     booster?.attach(audioSessionId, syncAudioRoute)
                 }
             }
@@ -300,15 +384,30 @@ fun rememberVideoPreviewState(
             override fun onIsPlayingChanged(playing: Boolean) {
                 state.isPlaying = playing
                 if (playing && isLifecycleActive && !state.isClosingNow) {
-                    booster?.attach(player.audioSessionId, syncAudioRoute)
+                    booster?.attach(activePlayer.audioSessionId, syncAudioRoute)
                 } else if (!playing) {
                     booster?.release()
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                val dur = player.duration
+                val dur = activePlayer.duration
                 if (dur > 0L) state.durationMs = dur
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                for (group in tracks.groups) {
+                    if (!group.isSelected) continue
+                    for (i in 0 until group.length) {
+                        if (!group.isTrackSelected(i)) continue
+                        val fmt = group.getTrackFormat(i)
+                        if (group.type == C.TRACK_TYPE_VIDEO && state.detectedVideoCodec.isBlank()) {
+                            state.detectedVideoCodec = formatCodecShortLabel(fmt.sampleMimeType, isAudio = false)
+                        } else if (group.type == C.TRACK_TYPE_AUDIO && state.detectedAudioCodec.isBlank()) {
+                            state.detectedAudioCodec = formatCodecShortLabel(fmt.sampleMimeType, isAudio = true)
+                        }
+                    }
+                }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -319,6 +418,20 @@ fun rememberVideoPreviewState(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Hardware menolak (resolusi 2K/dll. di semua codec): otomatis pindah ke CPU/software
+                if (!state.usingSoftwareFallback && !state.isAudio && !state.isClosingNow) {
+                    val resumePos = activePlayer.currentPosition.coerceAtLeast(0L)
+                    state.usingSoftwareFallback = true
+                    state.positionMs = resumePos
+                    state.player = buildPreviewPlayer(
+                        context = context,
+                        file = result.tempFile,
+                        useSpeakerProfile = currentSpeakerRoute,
+                        forceSoftwareVideo = true,
+                        startPositionMs = resumePos,
+                    )
+                    return
+                }
                 Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
             }
         }
@@ -327,40 +440,40 @@ fun rememberVideoPreviewState(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     isLifecycleActive = true
-                    if (!state.isClosingNow && player.isPlaying) {
-                        booster?.attach(player.audioSessionId, syncAudioRoute)
+                    if (!state.isClosingNow && activePlayer.isPlaying) {
+                        booster?.attach(activePlayer.audioSessionId, syncAudioRoute)
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     isLifecycleActive = false
-                    if (player.isPlaying) player.pause()
+                    if (activePlayer.isPlaying) activePlayer.pause()
                     booster?.release()
                 }
                 else -> Unit
             }
         }
 
-        player.addListener(listener)
+        activePlayer.addListener(listener)
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (isLifecycleActive && !state.isClosingNow && player.isPlaying) {
-            booster?.attach(player.audioSessionId, syncAudioRoute)
+        if (isLifecycleActive && !state.isClosingNow && activePlayer.isPlaying) {
+            booster?.attach(activePlayer.audioSessionId, syncAudioRoute)
         }
 
         onDispose {
             isLifecycleActive = false
             booster?.release()
             lifecycleOwner.lifecycle.removeObserver(observer)
-            player.removeListener(listener)
-            player.stop()
-            player.clearMediaItems()
-            player.release()
+            activePlayer.removeListener(listener)
+            activePlayer.stop()
+            activePlayer.clearMediaItems()
+            activePlayer.release()
         }
     }
 
-    LaunchedEffect(state.isPlaying, state.isSeeking) {
+    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking) {
         while (state.isPlaying && !state.isSeeking) {
-            state.positionMs = player.currentPosition.coerceAtLeast(0L)
-            val dur = player.duration
+            state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+            val dur = activePlayer.duration
             if (dur > 0L) state.durationMs = dur
             delay(50L)
         }
