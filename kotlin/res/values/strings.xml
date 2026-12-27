@@ -287,6 +287,8 @@
     <string name="out_subme_sub">Controls sub-pixel motion estimation precision.</string>
     <string name="out_merange">Merange</string>
     <string name="out_merange_sub">Controls the motion search range in pixels.</string>
+    <string name="out_encoder_refinement">Encoder Refinement</string>
+    <string name="out_encoder_refinement_sub">Fine-tune motion estimation for software encoders.</string>
     <string name="out_copy_title">Stream copy is active.</string>
     <string name="out_copy_sub">Video output processing and encoder settings are unavailable while the original video stream is copied. Container and audio settings remain available.</string>
 </resources>
