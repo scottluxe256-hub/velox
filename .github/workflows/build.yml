@@ -252,11 +252,9 @@ jobs:
           FFMPEG_DEC_SRC="$RUNNER_TEMP/ffmpeg-dec/src"
           MEDIA3_DIR="$RUNNER_TEMP/media3"
 
-          # Clone Media3 versi sama dengan build.gradle.kts
           git clone --depth 1 --branch 1.11.1 https://github.com/androidx/media.git "$MEDIA3_DIR" || \
             git clone --depth 1 https://github.com/androidx/media.git "$MEDIA3_DIR"
 
-          # Siapkan symlink source FFmpeg jika cache FFmpeg sebelumnya hit (src belum ada)
           if [ ! -d "$FFMPEG_DEC_SRC" ]; then
             git clone --depth 1 --branch release/7.0 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_DEC_SRC"
           fi
@@ -274,6 +272,16 @@ jobs:
             vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd
 
           cd "$MEDIA3_DIR"
+          python3 -c '
+          import re
+          p = "libraries/decoder_ffmpeg/build.gradle"
+          s = open(p).read()
+          if "abiFilters" in s:
+              s = re.sub(r"abiFilters.*", "abiFilters \"arm64-v8a\"", s)
+          else:
+              s = s.replace("defaultConfig {", "defaultConfig {\n        ndk { abiFilters \"arm64-v8a\" }")
+          open(p, "w").write(s)
+          '
           ./gradlew :lib-decoder-ffmpeg:assembleRelease --no-daemon
 
           mkdir -p "$GITHUB_WORKSPACE/libs"
