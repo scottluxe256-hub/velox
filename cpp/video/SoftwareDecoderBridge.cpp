@@ -25,6 +25,7 @@ std::atomic<bool> g_running{false};
 std::atomic<bool> g_paused{false};
 std::atomic<int64_t> g_seek_target_ms{-1};
 std::atomic<int64_t> g_current_pos_ms{0};
+std::atomic<int64_t> g_master_clock_ms{-1}; // jam audio asli dari ExoPlayer
 std::thread g_worker;
 ANativeWindow* g_window = nullptr;
 
@@ -185,6 +186,8 @@ void decode_loop(std::string path, ANativeWindow* win) {
     const double tb = av_q2d(st->time_base);
     auto start_wall = std::chrono::steady_clock::now();
     double start_pts = -1.0;
+    bool tex_allocated = false;
+    int tex_ls[3] = {0, 0, 0};
 
     while (g_running.load()) {
         int64_t seek_ms = g_seek_target_ms.exchange(-1);
@@ -214,17 +217,28 @@ void decode_loop(std::string path, ANativeWindow* win) {
             if (avcodec_send_packet(dec_ctx, pkt) == 0) {
                 while (avcodec_receive_frame(dec_ctx, frame) == 0 && g_running.load()) {
                     double pts_sec = (frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp) * tb;
-                    g_current_pos_ms.store(static_cast<int64_t>(pts_sec * 1000.0));
+                    int64_t pts_ms = static_cast<int64_t>(pts_sec * 1000.0);
+                    g_current_pos_ms.store(pts_ms);
 
-                    if (start_pts < 0.0) {
-                        start_pts = pts_sec;
-                        start_wall = std::chrono::steady_clock::now();
+                    int64_t master_ms = g_master_clock_ms.load();
+                    if (master_ms >= 0) {
+                        // Kunci sinkron ke jam audio ExoPlayer
+                        int64_t diff_ms = pts_ms - master_ms;
+                        if (diff_ms < -45) continue; // telat dari audio -> drop frame biar ngebut & sinkron
+                        if (diff_ms > 5 && diff_ms < 500) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(diff_ms));
+                        }
                     } else {
-                        double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_wall).count();
-                        double diff = (pts_sec - start_pts) - elapsed;
-                        if (diff < -0.05) continue; // skip frame telat
-                        if (diff > 0.002 && diff < 1.0) {
-                            std::this_thread::sleep_for(std::chrono::duration<double>(diff));
+                        if (start_pts < 0.0) {
+                            start_pts = pts_sec;
+                            start_wall = std::chrono::steady_clock::now();
+                        } else {
+                            double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_wall).count();
+                            double diff = (pts_sec - start_pts) - elapsed;
+                            if (diff < -0.045) continue;
+                            if (diff > 0.002 && diff < 1.0) {
+                                std::this_thread::sleep_for(std::chrono::duration<double>(diff));
+                            }
                         }
                     }
 
@@ -245,21 +259,29 @@ void decode_loop(std::string path, ANativeWindow* win) {
                     }
 
                     glViewport(0, 0, ANativeWindow_getWidth(win), ANativeWindow_getHeight(win));
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D, tex[0]);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, draw_f->linesize[0], h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
-
-                    glActiveTexture(GL_TEXTURE1);
-                    glBindTexture(GL_TEXTURE_2D, tex[1]);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, draw_f->linesize[1], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
-
-                    glActiveTexture(GL_TEXTURE2);
-                    glBindTexture(GL_TEXTURE_2D, tex[2]);
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, draw_f->linesize[2], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
-
-                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                    eglSwapBuffers(egl_display, egl_surf);
-                }
+                    bool realloc = !tex_allocated ||
+                        tex_ls[0] != draw_f->linesize[0] ||
+                        tex_ls[1] != draw_f->linesize[1] ||
+                        tex_ls[2] != draw_f->linesize[2];
+                    if (realloc) {
+                        tex_ls[0] = draw_f->linesize[0];
+                        tex_ls[1] = draw_f->linesize[1];
+                        tex_ls[2] = draw_f->linesize[2];
+                        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[0], h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+                        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[1], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+                        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[2], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+                        tex_allocated = true;
+                    } else {
+                        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[0], h, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+                        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[1], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+                        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
+                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[2], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+                    }
             }
         }
         av_packet_unref(pkt);
@@ -321,6 +343,13 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeGetPositionMs(
     JNIEnv*, jobject
 ) {
     return g_current_pos_ms.load();
+}
+
+JNIEXPORT void JNICALL
+Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSyncClockMs(
+    JNIEnv*, jobject, jlong ms
+) {
+    g_master_clock_ms.store(ms);
 }
 
 JNIEXPORT void JNICALL

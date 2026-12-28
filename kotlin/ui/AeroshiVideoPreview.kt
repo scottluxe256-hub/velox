@@ -145,6 +145,8 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         modifier = videoMod,
                         factory = { ctx ->
                             android.view.SurfaceView(ctx).apply {
+                                setZOrderMediaOverlay(true)
+                                holder.setFormat(android.graphics.PixelFormat.OPAQUE)
                                 holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                     override fun surfaceCreated(holder: android.view.SurfaceHolder) {
                                         AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)

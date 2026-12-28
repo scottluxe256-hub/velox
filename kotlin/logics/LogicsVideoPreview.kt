@@ -530,14 +530,14 @@ fun rememberVideoPreviewState(
 
     LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
         while (state.isPlaying && !state.isSeeking) {
+            val audioPos = activePlayer.currentPosition.coerceAtLeast(0L)
+            state.positionMs = audioPos
+            val dur = activePlayer.duration
+            if (dur > 0L) state.durationMs = dur
             if (state.useNativeSwDecoder) {
-                state.positionMs = AeroshiSwDecoderBridge.nativeGetPositionMs().coerceAtLeast(0L)
-            } else {
-                state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
-                val dur = activePlayer.duration
-                if (dur > 0L) state.durationMs = dur
+                AeroshiSwDecoderBridge.nativeSyncClockMs(audioPos)
             }
-            delay(50L)
+            delay(33L)
         }
     }
     return state
