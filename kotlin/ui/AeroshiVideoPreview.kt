@@ -140,12 +140,24 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         modifier = videoMod,
                         factory = { ctx ->
                             org.videolan.libvlc.util.VLCVideoLayout(ctx).also { layout ->
-                                val helper = VlcPreviewHelper(ctx, res.tempFile)
-                                helper.attachView(layout)
-                                if (state.positionMs > 0L) helper.seekTo(state.positionMs)
-                                helper.play()
-                                state.vlcHelper = helper
-                                state.isPlaying = true
+                                layout.post {
+                                    VlcPreviewHelper.create(ctx, res.tempFile)
+                                        .onSuccess { helper ->
+                                            helper.attachView(layout)
+                                            if (state.positionMs > 0L) helper.seekTo(state.positionMs)
+                                            helper.play()
+                                            state.vlcHelper = helper
+                                            state.isPlaying = true
+                                        }
+                                        .onFailure { err ->
+                                            android.widget.Toast.makeText(
+                                                ctx,
+                                                "VLC gagal: ${err.javaClass.simpleName}: ${err.message}",
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                            state.useNativeSwDecoder = false
+                                        }
+                                }
                             }
                         },
                         onRelease = {
