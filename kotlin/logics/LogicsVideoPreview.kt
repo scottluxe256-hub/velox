@@ -110,20 +110,13 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (useNativeSwDecoder) {
-            val next = !isPlaying
-            isPlaying = next
-            AeroshiSwDecoderBridge.nativeSetPaused(!next)
-            if (next) player.play() else player.pause()
+        if (player.isPlaying) {
+            player.pause()
         } else {
-            if (player.isPlaying) {
-                player.pause()
-            } else {
-                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
-                    player.prepare()
-                }
-                player.play()
+            if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                player.prepare()
             }
+            player.play()
         }
     }
     fun seekBy(deltaMs: Long) {
@@ -132,13 +125,8 @@ class VideoPreviewState(
         val current = player.currentPosition.coerceAtLeast(0L)
         val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
         positionMs = target
-        if (useNativeSwDecoder) {
-            AeroshiSwDecoderBridge.nativeSeekMs(target)
-            player.seekTo(target)
-        } else {
-            player.seekTo(target)
-        }
-        seekFeedbackDir = if (deltaMs < 0L) -1 else 1
+        player.seekTo(target)
+        isSeeking = false
         seekFeedbackSeq++
     }
 
@@ -159,12 +147,7 @@ class VideoPreviewState(
     fun onSeekFinished() {
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
         positionMs = target
-        if (useNativeSwDecoder) {
-            AeroshiSwDecoderBridge.nativeSeekMs(target)
-            player.seekTo(target)
-        } else {
-            player.seekTo(target)
-        }
+        player.seekTo(target)
         isSeeking = false
     }
 
@@ -226,7 +209,6 @@ class VideoPreviewState(
         if (isSaving || isDrafting || isClosing) return
         if (isFromDraft) {
             isClosing = true
-            if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
             audioBooster?.release()
             player.stop()
             onClose()
@@ -234,7 +216,6 @@ class VideoPreviewState(
         }
         if (isSaved || isDrafted) {
             isClosing = true
-            if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
             audioBooster?.release()
             player.stop()
             val fileToDelete = result.tempFile
@@ -534,15 +515,12 @@ fun rememberVideoPreviewState(
         }
     }
 
-    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
+    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking) {
         while (state.isPlaying && !state.isSeeking) {
             val audioPos = activePlayer.currentPosition.coerceAtLeast(0L)
             state.positionMs = audioPos
             val dur = activePlayer.duration
             if (dur > 0L) state.durationMs = dur
-            if (state.useNativeSwDecoder) {
-                AeroshiSwDecoderBridge.nativeSyncClockMs(audioPos)
-            }
             delay(33L)
         }
     }
