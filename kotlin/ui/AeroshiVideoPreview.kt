@@ -31,7 +31,6 @@ import androidx.media3.ui.*
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.*
-import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.delay
 
 @Composable
@@ -63,7 +62,6 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
     val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
     val secondLabel = stringResource(when { state.isFromDraft -> R.string.draft_share; state.isDrafting -> R.string.preview_drafting; state.isDrafted -> R.string.preview_drafted; else -> R.string.preview_draft })
     val secondIcon = when { state.isFromDraft -> Lucide.Share2; state.isDrafted -> Lucide.Check; else -> Lucide.History }
-    var isMpvReady by remember(res.tempFile.absolutePath) { mutableStateOf(false) }
 
     // Auto-hide indikator -10s / +10s
     LaunchedEffect(state.seekFeedbackSeq) {
@@ -78,24 +76,6 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 Text(stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                 Spacer(Modifier.height(2.dp))
                 Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!state.isAudio) {
-                AeroshiGlassToggle(
-                    checked = state.useNativeSwDecoder,
-                    onCheckedChange = { useDecodingCopy ->
-                        state.useNativeSwDecoder = useDecodingCopy
-                        // Kiri (false) = mediacodec (Full), Kanan (true) = mediacodec-copy (Decoding)
-                        if (isMpvReady) {
-                            try {
-                                MPVLib.setPropertyString(
-                                    "hwdec",
-                                    if (useDecodingCopy) "mediacodec-copy" else "mediacodec",
-                                )
-                            } catch (_: Throwable) {}
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
             }
         }
 
@@ -113,75 +93,50 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                             else state.seekBy(10_000L)
                         },
                         onLongPress = {
-                          state.toggleSpeed2x(true)
+                            state.toggleSpeed2x(true)
                         },
                         onPress = {
-                          try {
-                          awaitRelease()
-                          } finally {
-                           if (state.isSpeed2x) state.toggleSpeed2x(false)
-                          }
-                       },
+                            try {
+                                awaitRelease()
+                            } finally {
+                                if (state.isSpeed2x) state.toggleSpeed2x(false)
+                            }
+                        },
                     )
                 },
             contentAlignment = Alignment.Center,
         ) {
-            if (state.isAudio) AudioPreviewStage(res.tempFile.name, codecText, state.isPlaying)
-            else {
-                val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
-                val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
-                val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
-                AndroidView(
-                    modifier = videoMod,
-                    factory = { ctx ->
-                        android.view.TextureView(ctx).apply {
-                            isOpaque = true
-                            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                                private var surface: android.view.Surface? = null
-                                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                    surface = android.view.Surface(st).also { s ->
-                                        MPVLib.create(ctx.applicationContext)
-                                        MPVLib.setOptionString("vo", "gpu")
-                                        MPVLib.setOptionString("gpu-context", "android")
-                                        MPVLib.setOptionString("opengl-es", "yes")
-                                        MPVLib.setOptionString("hwdec", if (state.useNativeSwDecoder) "mediacodec-copy" else "mediacodec")
-                                        MPVLib.setOptionString("loop-file", "inf")
-                                        MPVLib.init()
-                                        MPVLib.attachSurface(s)
-                                        MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
-                                        MPVLib.command(arrayOf("loadfile", res.tempFile.absolutePath))
-                                        isMpvReady = true
-                                        state.isPlaying = true
-                                        // Matikan ExoPlayer karena MPV sudah handle video + audio
-                                        try { state.player.pause() } catch (_: Throwable) {}
-                                    }
-                                }
-                                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                    if (isMpvReady) {
-                                        MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
-                                    }
-                                }
-                                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                                    if (isMpvReady) {
-                                        isMpvReady = false
-                                        try {
-                                            MPVLib.detachSurface()
-                                            MPVLib.destroy()
-                                        } catch (_: Throwable) {}
-                                    }
-                                    surface?.release()
-                                    surface = null
-                                    return true
-                                }
-                                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
-                            }
-                        }
-                    },
+            when {
+                state.isUnsupported -> UnsupportedVideoStage(
+                    message = state.unsupportedMessage
+                        ?: stringResource(R.string.preview_unsupported_hw_sub),
                 )
+                state.isAudio -> AudioPreviewStage(res.tempFile.name, codecText, state.isPlaying)
+                else -> {
+                    val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
+                    val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
+                    val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
+                    AndroidView(
+                        modifier = videoMod,
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                                player = state.player
+                            }
+                        },
+                        update = { view ->
+                            if (view.player !== state.player) {
+                                view.player = state.player
+                            }
+                        },
+                    )
+                }
             }
 
             // Badge 2x saat layar ditekan & ditahan
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = state.isSpeed2x,
                 enter = fadeIn(tween(120)),
                 exit = fadeOut(tween(150)),
@@ -202,7 +157,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
 
             // Indikator double-tap -10s (kiri)
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = state.seekFeedbackDir < 0,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(220)),
@@ -212,7 +167,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
 
             // Indikator double-tap +10s (kanan)
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = state.seekFeedbackDir > 0,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(220)),
@@ -277,5 +232,48 @@ private fun AudioPreviewStage(fileName: String, codecLabel: String, isPlaying: B
         Spacer(Modifier.height(6.dp))
         Text(fileName, color = AeroshiColors.TextActiveTab, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         if (codecLabel.isNotBlank()) { Spacer(Modifier.height(4.dp)); Text(codecLabel, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+    }
+}
+
+@Composable
+private fun UnsupportedVideoStage(message: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.dp, AeroshiColors.SlateBorderStrong, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Lucide.TriangleAlert,
+                contentDescription = null,
+                tint = Color(0xFFF59E0B),
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = stringResource(R.string.preview_unsupported_title),
+            color = AeroshiColors.TextActiveTab,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = message,
+            color = AeroshiColors.TextMuted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }

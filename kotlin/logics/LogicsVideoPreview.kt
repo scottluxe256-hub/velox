@@ -82,7 +82,8 @@ class VideoPreviewState(
     var isDrafting by mutableStateOf(false); private set
     var isDrafted by mutableStateOf(false); private set
     var usingSoftwareFallback by mutableStateOf(false); internal set
-    var useNativeSwDecoder by mutableStateOf(false); internal set
+    var isUnsupported by mutableStateOf(false); internal set
+    var unsupportedMessage by mutableStateOf<String?>(null); internal set
     private var isClosing = false
 
     internal val isClosingNow: Boolean get() = isClosing
@@ -109,6 +110,7 @@ class VideoPreviewState(
         get() = if (isSeeking && durationMs > 0L) (seekFraction * durationMs).toLong() else positionMs
 
     fun togglePlayPause() {
+        if (isUnsupported) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (player.isPlaying) {
             player.pause()
@@ -119,7 +121,9 @@ class VideoPreviewState(
             player.play()
         }
     }
+
     fun seekBy(deltaMs: Long) {
+        if (isUnsupported) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val total = player.duration.takeIf { it > 0L } ?: durationMs
         val current = player.currentPosition.coerceAtLeast(0L)
@@ -135,16 +139,25 @@ class VideoPreviewState(
     }
 
     fun toggleSpeed2x(enabled: Boolean) {
-        if (isSpeed2x == enabled) return
+        if (isUnsupported || isSpeed2x == enabled) return
         isSpeed2x = enabled
         if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         try {
             player.setPlaybackSpeed(if (enabled) 2f else 1f)
         } catch (_: Throwable) { }
     }
-    fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
+
+    fun onSeekChange(fraction: Float) {
+        if (isUnsupported) return
+        isSeeking = true
+        seekFraction = fraction.coerceIn(0f, 1f)
+    }
 
     fun onSeekFinished() {
+        if (isUnsupported) {
+            isSeeking = false
+            return
+        }
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
         positionMs = target
         player.seekTo(target)
@@ -283,12 +296,15 @@ private fun buildPreviewAudioAttributes(useSpeakerProfile: Boolean): AudioAttrib
         .build()
 
 /**
- * Selector decoder universal (H.264, H.265/HEVC, VP9, AV1, dll.):
- * - forceSoftwareOnly = false: prioritaskan decoder HARDWARE tanpa membatasi FPS media_codecs.xml vendor.
- * - forceSoftwareOnly = true : fallback penuh ke decoder CPU/software.
+ * Selector decoder universal berbasis MediaCodecEvaluator:
+ * - forceSoftwareOnly = false: prioritaskan decoder HARDWARE dari laporan perangkat (tetap siapkan software di urutan belakang).
+ * - forceSoftwareOnly = true : fallback penuh ke decoder CPU/software (termasuk libdav1d untuk AV1).
  */
 @OptIn(UnstableApi::class)
-private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecSelector =
+private fun createFlexibleCodecSelector(
+    report: DeviceCodecReport,
+    forceSoftwareOnly: Boolean,
+): MediaCodecSelector =
     MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
         val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
         if (!MimeTypes.isVideo(mimeType)) {
@@ -296,10 +312,16 @@ private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecS
         }
         val software = all.filter { it.softwareOnly }
         val hardware = all.filter { it.hardwareAccelerated && !it.softwareOnly }
+        val preferredHwName = report.getHwDecoder(mimeType)?.codecName
+        val orderedHw = if (preferredHwName != null) {
+            hardware.sortedByDescending { it.name.equals(preferredHwName, ignoreCase = true) }
+        } else {
+            hardware
+        }
         if (forceSoftwareOnly) {
             if (software.isNotEmpty()) software else all
         } else {
-            (hardware + software).ifEmpty { all }
+            (orderedHw + software).ifEmpty { all }
         }
     }
 
@@ -307,6 +329,7 @@ private fun createFlexibleCodecSelector(forceSoftwareOnly: Boolean): MediaCodecS
 private fun buildPreviewPlayer(
     context: Context,
     file: File,
+    report: DeviceCodecReport,
     useSpeakerProfile: Boolean,
     forceSoftwareVideo: Boolean = false,
     startPositionMs: Long = 0L,
@@ -322,9 +345,11 @@ private fun buildPreviewPlayer(
                 .setEnableFloatOutput(true)
                 .build()
     }
-        .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
-        // PREFER agar media3-decoder-ffmpeg otomatis dipakai untuk audio (AC3, EAC3, FLAC, ALAC, PCM 24/32-bit, dll.)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setMediaCodecSelector(createFlexibleCodecSelector(report, forceSoftwareVideo))
+        .setExtensionRendererMode(
+            if (forceSoftwareVideo) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        )
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
@@ -353,6 +378,7 @@ fun rememberVideoPreviewState(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val codecReport = remember(context) { MediaCodecEvaluator.evaluate(context) }
     val initialSpeakerRoute = remember(result.tempFile.absolutePath, enableAudioBooster) {
         enableAudioBooster && PreviewAudioBooster.isBuiltInSpeaker(context)
     }
@@ -360,6 +386,7 @@ fun rememberVideoPreviewState(
         buildPreviewPlayer(
             context = context,
             file = result.tempFile,
+            report = codecReport,
             useSpeakerProfile = initialSpeakerRoute,
             forceSoftwareVideo = false,
             autoPlay = false,
@@ -418,13 +445,6 @@ fun rememberVideoPreviewState(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val dur = activePlayer.duration
                 if (dur > 0L) state.durationMs = dur
-                val stName = when (playbackState) {
-                    Player.STATE_IDLE -> "IDLE"
-                    Player.STATE_BUFFERING -> "BUFFERING"
-                    Player.STATE_READY -> "READY"
-                    Player.STATE_ENDED -> "ENDED"
-                    else -> "UNKNOWN($playbackState)"
-                }
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -450,7 +470,7 @@ fun rememberVideoPreviewState(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // Hardware menolak (resolusi 2K/dll. di semua codec): otomatis pindah ke CPU/software
+                // Tahap 1: Hardware menolak (2K/4K/AV1/dll.) -> otomatis fallback ke CPU / libdav1d
                 if (!state.usingSoftwareFallback && !state.isAudio && !state.isClosingNow) {
                     val resumePos = activePlayer.currentPosition.coerceAtLeast(0L)
                     val shouldResume = activePlayer.playWhenReady
@@ -459,6 +479,7 @@ fun rememberVideoPreviewState(
                     state.player = buildPreviewPlayer(
                         context = context,
                         file = result.tempFile,
+                        report = codecReport,
                         useSpeakerProfile = currentSpeakerRoute,
                         forceSoftwareVideo = true,
                         startPositionMs = resumePos,
@@ -466,17 +487,21 @@ fun rememberVideoPreviewState(
                     )
                     return
                 }
-                if (!state.useNativeSwDecoder && !state.isAudio && !state.isClosingNow) {
-                    state.useNativeSwDecoder = true
-                    state.isPlaying = true
-                    Toast.makeText(context, "Fallback ke CPU (libavcodec)!", Toast.LENGTH_SHORT).show()
-                    try {
-                        activePlayer.playWhenReady = true
-                        activePlayer.play()
-                    } catch (_: Throwable) { }
-                    return
+                // Tahap 2: Hardware & CPU sama-sama menolak -> tampilkan peringatan di tengah layar
+                if (!state.isClosingNow) {
+                    state.isPlaying = false
+                    state.isUnsupported = true
+                    val hwCap = codecReport.getHwDecoder(state.detectedVideoCodec.ifBlank { result.codecLabel })
+                    state.unsupportedMessage = if (hwCap != null && hwCap.maxShortSide > 0) {
+                        context.getString(
+                            R.string.preview_unsupported_codec_fmt,
+                            hwCap.baseCodec.uppercase(),
+                            "max ${hwCap.maxShortSide}p",
+                        )
+                    } else {
+                        context.getString(R.string.preview_unsupported_hw_sub)
+                    }
                 }
-                Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
             }
         }
 

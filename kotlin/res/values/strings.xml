@@ -128,6 +128,9 @@
     <string name="preview_toast_draft_soon">Draft cache (7 days) is coming soon</string>
     <string name="preview_toast_player_error">Unable to play this video format</string>
     <string name="top_cd_clear_video">Remove selected video</string>
+    <string name="preview_unsupported_title">Video cannot be played</string>
+    <string name="preview_unsupported_hw_sub">Your device hardware and CPU decoders do not support this resolution or format. You can still save or share the file.</string>
+    <string name="preview_unsupported_codec_fmt">This device does not support %1$s (%2$s). You can still save or share the file.</string>
 
     <!-- Video Preview (Draft flow) -->
     <string name="preview_drafted">Drafted</string>
