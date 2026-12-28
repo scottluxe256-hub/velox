@@ -141,23 +141,88 @@ jobs:
           fi
 
       # ==========================================
-      # DOWNLOAD FFMPEG DECODER-ONLY (n9.1)
+      # CACHE FFMPEG DECODER-ONLY (n9.1) + SWDEC
       # ==========================================
 
-      - name: Download FFmpeg Decoder-Only (arm64-v8a)
-        env:
-          FFMPEG_DEC_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/v9.1/ffmpeg-dec-n9.1-arm64.tar.gz
+      - name: Cache FFmpeg Decoder-Only (n9.1)
+        id: cache-ffmpeg-dec
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dec/out/arm64-v8a
+          key: ffmpeg-dec-n9.1-fast-arm64-${{ env.NDK_VERSION }}
+
+      - name: Build FFmpeg n9.1 Decoder-Only (No --enable-small)
+        if: steps.cache-ffmpeg-dec.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
-          curl -fL "$FFMPEG_DEC_URL" -o "$RUNNER_TEMP/ffmpeg-dec.tar.gz"
-          tar -xzf "$RUNNER_TEMP/ffmpeg-dec.tar.gz" -C "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
-          echo "Extracted FFmpeg decoder-only libs:"
-          ls -lh "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a/lib/"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          TOOLCHAIN="$SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
+          INSTALL_DIR="$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
+          mkdir -p "$INSTALL_DIR" "$RUNNER_TEMP/bin_wrapper" "$RUNNER_TEMP/ffmpeg_source"
 
-      # ==========================================
-      # BUILD AEROSHI SW DECODER JNI BRIDGE
-      # ==========================================
+          ln -sf "$TOOLCHAIN/bin/llvm-ar" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-ar"
+          ln -sf "$TOOLCHAIN/bin/llvm-as" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-as"
+          ln -sf "$TOOLCHAIN/bin/ld.lld" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-ld"
+          ln -sf "$TOOLCHAIN/bin/llvm-nm" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-nm"
+          ln -sf "$TOOLCHAIN/bin/llvm-ranlib" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-ranlib"
+          ln -sf "$TOOLCHAIN/bin/llvm-strip" "$RUNNER_TEMP/bin_wrapper/aarch64-linux-android-strip"
+          export PATH="$RUNNER_TEMP/bin_wrapper:$PATH"
+
+          cd "$RUNNER_TEMP/ffmpeg_source"
+          git init -q
+          git remote add origin https://github.com/FFmpeg/FFmpeg.git
+          git fetch --depth 1 origin tag n9.1
+          git checkout -q FETCH_HEAD
+
+          ./configure \
+            --target-os=android \
+            --arch=aarch64 \
+            --cpu=armv8-a \
+            --enable-cross-compile \
+            --cc="$TOOLCHAIN/bin/aarch64-linux-android24-clang" \
+            --cxx="$TOOLCHAIN/bin/aarch64-linux-android24-clang++" \
+            --ar=aarch64-linux-android-ar \
+            --ranlib=aarch64-linux-android-ranlib \
+            --strip=aarch64-linux-android-strip \
+            --prefix="$INSTALL_DIR" \
+            --enable-shared \
+            --disable-static \
+            --enable-pic \
+            --enable-asm \
+            --enable-neon \
+            --enable-jni \
+            --enable-mediacodec \
+            --enable-avcodec \
+            --enable-avformat \
+            --enable-avutil \
+            --enable-swscale \
+            --enable-swresample \
+            --disable-avdevice \
+            --disable-avfilter \
+            --disable-programs \
+            --disable-doc \
+            --disable-encoders \
+            --disable-muxers \
+            --disable-devices \
+            --disable-network \
+            --extra-cflags="-O3 -fPIC -march=armv8-a+simd+crypto -ffast-math" \
+            --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-s"
+
+          make -j"$(nproc)"
+          make install
+
+          cd "$INSTALL_DIR/lib"
+          rm -f *.so.* pkgconfig -rf
+          "$TOOLCHAIN/bin/llvm-strip" --strip-unneeded *.so
+          ls -lh "$INSTALL_DIR/lib/"
+
+      - name: Cache libaeroshiswdec.so
+        id: cache-swdec
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aeroshi-swdec-out/libaeroshiswdec.so
+          key: aeroshi-swdec-${{ env.NDK_VERSION }}-${{ hashFiles('cpp/**') }}
 
       - name: Build libaeroshiswdec.so (arm64-v8a)
         shell: bash
@@ -168,19 +233,26 @@ jobs:
           NINJA_BIN="$SDK_ROOT/cmake/$CMAKE_VERSION/bin/ninja"
           FFMPEG_DEC_DIR="$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
           BUILD_DIR="$RUNNER_TEMP/aeroshi-swdec-build"
+          OUT_DIR="$RUNNER_TEMP/aeroshi-swdec-out"
 
-          "$CMAKE_BIN" -S cpp -B "$BUILD_DIR" -G Ninja \
-            -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
-            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DFFMPEG_DEC_DIR="$FFMPEG_DEC_DIR"
+          mkdir -p "$OUT_DIR" jniLibs/arm64-v8a
 
-          "$CMAKE_BIN" --build "$BUILD_DIR" --parallel
+          if [ ! -s "$OUT_DIR/libaeroshiswdec.so" ]; then
+            "$CMAKE_BIN" -S cpp -B "$BUILD_DIR" -G Ninja \
+              -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DFFMPEG_DEC_DIR="$FFMPEG_DEC_DIR"
 
-          mkdir -p jniLibs/arm64-v8a
-          cp -f "$BUILD_DIR/libaeroshiswdec.so" jniLibs/arm64-v8a/
+            "$CMAKE_BIN" --build "$BUILD_DIR" --parallel
+            cp -f "$BUILD_DIR/libaeroshiswdec.so" "$OUT_DIR/"
+          else
+            echo "libaeroshiswdec.so restored from cache."
+          fi
+
+          cp -f "$OUT_DIR/libaeroshiswdec.so" jniLibs/arm64-v8a/
           cp -f "$FFMPEG_DEC_DIR/lib/"*.so jniLibs/arm64-v8a/
           chmod 755 jniLibs/arm64-v8a/*.so
 
