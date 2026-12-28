@@ -8,21 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.scott.aeroshi.ui.AeroshiShell
 import com.scott.aeroshi.ui.AeroshiTheme
-import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Penangkap crash sementara -> simpan stack trace ke aeroshi_crash.txt
-        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                val logFile = File(getExternalFilesDir(null), "aeroshi_crash.txt")
-                logFile.writeText(android.util.Log.getStackTraceString(throwable))
-            } catch (_: Throwable) {}
-            defaultHandler?.uncaughtException(thread, throwable)
-        }
-
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge(
