@@ -93,7 +93,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                                 )
                             } catch (_: Throwable) {}
                         }
-                    }
+                    },
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
