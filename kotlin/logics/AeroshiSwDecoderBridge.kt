@@ -16,5 +16,6 @@ object AeroshiSwDecoderBridge {
     external fun nativeSeekMs(ms: Long)
     external fun nativeSetPaused(paused: Boolean)
     external fun nativeGetPositionMs(): Long
+    external fun nativeSyncClockMs(ms: Long) // <-- tambahin ini
     external fun nativeStop()
 }
