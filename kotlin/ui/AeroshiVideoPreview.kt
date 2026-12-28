@@ -136,7 +136,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
 
             // Badge 2x saat layar ditekan & ditahan
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = state.isSpeed2x,
                 enter = fadeIn(tween(120)),
                 exit = fadeOut(tween(150)),
@@ -157,7 +157,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
 
             // Indikator double-tap -10s (kiri)
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = state.seekFeedbackDir < 0,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(220)),
@@ -167,7 +167,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
 
             // Indikator double-tap +10s (kanan)
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = state.seekFeedbackDir > 0,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(220)),
