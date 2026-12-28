@@ -126,7 +126,7 @@ class VideoPreviewState(
         val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
         positionMs = target
         player.seekTo(target)
-        isSeeking = false
+        seekFeedbackDir = if (deltaMs < 0L) -1 else 1
         seekFeedbackSeq++
     }
 
@@ -225,7 +225,6 @@ class VideoPreviewState(
         }
         isClosing = true
         isDrafting = true
-        if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
         audioBooster?.release()
         player.stop()
         val appContext = context.applicationContext
