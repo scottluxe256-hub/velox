@@ -83,6 +83,7 @@ class VideoPreviewState(
     var isDrafted by mutableStateOf(false); private set
     var usingSoftwareFallback by mutableStateOf(false); internal set
     var useNativeSwDecoder by mutableStateOf(false); internal set
+    var vlcHelper by mutableStateOf<VlcPreviewHelper?>(null); internal set
     private var isClosing = false
 
     internal val isClosingNow: Boolean get() = isClosing
@@ -110,11 +111,15 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (useNativeSwDecoder) {
-            val next = !isPlaying
-            isPlaying = next
-            AeroshiSwDecoderBridge.nativeSetPaused(!next)
-            if (next) player.play() else player.pause()
+        if (useNativeSwDecoder && vlcHelper != null) {
+            val vlc = vlcHelper!!
+            if (vlc.isPlaying()) {
+                vlc.pause()
+                isPlaying = false
+            } else {
+                vlc.play()
+                isPlaying = true
+            }
         } else {
             if (player.isPlaying) player.pause() else player.play()
         }
@@ -126,8 +131,8 @@ class VideoPreviewState(
         val current = player.currentPosition.coerceAtLeast(0L)
         val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
         positionMs = target
-        if (useNativeSwDecoder) {
-            AeroshiSwDecoderBridge.nativeSeekMs(target)
+        if (useNativeSwDecoder && vlcHelper != null) {
+            vlcHelper!!.seekTo(target)
         } else {
             player.seekTo(target)
         }
@@ -144,17 +149,20 @@ class VideoPreviewState(
         isSpeed2x = enabled
         if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         try {
-            player.setPlaybackSpeed(if (enabled) 2f else 1f)
+            if (useNativeSwDecoder && vlcHelper != null) {
+                vlcHelper!!.setRate(if (enabled) 2f else 1f)
+            } else {
+                player.setPlaybackSpeed(if (enabled) 2f else 1f)
+            }
         } catch (_: Throwable) { }
     }
-
     fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
 
     fun onSeekFinished() {
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
         positionMs = target
-        if (useNativeSwDecoder) {
-            AeroshiSwDecoderBridge.nativeSeekMs(target)
+        if (useNativeSwDecoder && vlcHelper != null) {
+            vlcHelper!!.seekTo(target)
         } else {
             player.seekTo(target)
         } 
@@ -337,7 +345,7 @@ private fun buildPreviewPlayer(
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
         // PREFER agar media3-decoder-ffmpeg otomatis dipakai untuk audio (AC3, EAC3, FLAC, ALAC, PCM 24/32-bit, dll.)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
@@ -527,10 +535,13 @@ fun rememberVideoPreviewState(
         }
     }
 
-    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
+    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder, state.vlcHelper) {
         while (state.isPlaying && !state.isSeeking) {
-            if (state.useNativeSwDecoder) {
-                state.positionMs = AeroshiSwDecoderBridge.nativeGetPositionMs().coerceAtLeast(0L)
+            val vlc = state.vlcHelper
+            if (state.useNativeSwDecoder && vlc != null) {
+                state.positionMs = vlc.getPositionMs()
+                val dur = vlc.getDurationMs()
+                if (dur > 0L) state.durationMs = dur
             } else {
                 state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
                 val dur = activePlayer.duration

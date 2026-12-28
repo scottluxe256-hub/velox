@@ -79,7 +79,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
             if (!state.isAudio) {
                 Text(
-                    text = if (state.useNativeSwDecoder) "CPU" else "HW",
+                    text = if (state.useNativeSwDecoder) "VLC" else "HW",
                     color = if (state.useNativeSwDecoder) AeroshiColors.Success else AeroshiColors.TextMuted,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -88,13 +88,14 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Color.White.copy(alpha = 0.08f))
                         .clickable {
-                            state.useNativeSwDecoder = !state.useNativeSwDecoder
-                            if (state.useNativeSwDecoder) {
+                            val nextVlc = !state.useNativeSwDecoder
+                            state.useNativeSwDecoder = nextVlc
+                            if (nextVlc) {
+                                try { state.player.pause() } catch (_: Throwable) {}
                                 state.isPlaying = true
-                                try {
-                                    state.player.playWhenReady = true
-                                    state.player.play()
-                                } catch (_: Throwable) {}
+                            } else {
+                                state.vlcHelper?.release()
+                                state.vlcHelper = null
                             }
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -138,20 +139,18 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                     AndroidView(
                         modifier = videoMod,
                         factory = { ctx ->
-                            android.view.SurfaceView(ctx).apply {
-                                setZOrderOnTop(true)
-                                holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
-                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
-                                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                                        val st = AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
-                                        android.widget.Toast.makeText(ctx, "SwDec: $st", android.widget.Toast.LENGTH_LONG).show()
-                                    }
-                                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
-                                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
-                                        AeroshiSwDecoderBridge.nativeStop()
-                                    }
-                                })
+                            org.videolan.libvlc.util.VLCVideoLayout(ctx).also { layout ->
+                                val helper = VlcPreviewHelper(ctx, res.tempFile)
+                                helper.attachView(layout)
+                                if (state.positionMs > 0L) helper.seekTo(state.positionMs)
+                                helper.play()
+                                state.vlcHelper = helper
+                                state.isPlaying = true
                             }
+                        },
+                        onRelease = {
+                            state.vlcHelper?.release()
+                            state.vlcHelper = null
                         },
                     )
                 } else {
