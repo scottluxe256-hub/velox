@@ -105,10 +105,18 @@ const char* FRAG_SHADER =
     "uniform sampler2D yTex;\n"
     "uniform sampler2D uTex;\n"
     "uniform sampler2D vTexSamp;\n"
+    "uniform int is10bit;\n"
+    "float samplePlane(sampler2D tex, vec2 uv) {\n"
+    "  vec4 c = texture2D(tex, uv);\n"
+    "  if (is10bit == 1) {\n"
+    "    return (c.r * 255.0 + c.a * 65280.0) / 1023.0;\n"
+    "  }\n"
+    "  return c.r;\n"
+    "}\n"
     "void main() {\n"
-    "  float y = texture2D(yTex, vTex).r;\n"
-    "  float u = texture2D(uTex, vTex).r - 0.5;\n"
-    "  float v = texture2D(vTexSamp, vTex).r - 0.5;\n"
+    "  float y = samplePlane(yTex, vTex);\n"
+    "  float u = samplePlane(uTex, vTex) - 0.5;\n"
+    "  float v = samplePlane(vTexSamp, vTex) - 0.5;\n"
     "  float r = y + 1.402 * v;\n"
     "  float g = y - 0.344136 * u - 0.714136 * v;\n"
     "  float b = y + 1.772 * u;\n"
@@ -254,13 +262,15 @@ void decode_loop() {
             continue;
         }
 
-        // Ala VLC: skip decode B-frame / non-ref kalau sudah ketinggalan jauh dari audio
+        // Ala VLC: langsung pangkas beban CPU begitu telat > 50ms
         int64_t master_ms = get_interpolated_clock_ms();
         int64_t cur_pos = g_current_pos_ms.load();
-        if (master_ms >= 0 && (cur_pos - master_ms) < -120) {
+        if (master_ms >= 0 && (cur_pos - master_ms) < -50) {
             g_dec_ctx->skip_frame = AVDISCARD_NONREF;
+            g_dec_ctx->skip_loop_filter = AVDISCARD_ALL;
         } else {
             g_dec_ctx->skip_frame = AVDISCARD_DEFAULT;
+            g_dec_ctx->skip_loop_filter = AVDISCARD_DEFAULT;
         }
 
         if (avcodec_send_packet(g_dec_ctx, item.pkt) == 0) {
@@ -345,10 +355,12 @@ void render_loop(ANativeWindow* win) {
     glUniform1i(glGetUniformLocation(prog, "yTex"), 0);
     glUniform1i(glGetUniformLocation(prog, "uTex"), 1);
     glUniform1i(glGetUniformLocation(prog, "vTexSamp"), 2);
+    GLint is10bit_loc = glGetUniformLocation(prog, "is10bit");
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
     int w = g_video_w.load();
     int h = g_video_h.load();
+
     SwsContext* sws = nullptr;
     int sws_fmt = AV_PIX_FMT_NONE;
     AVFrame* yuv = av_frame_alloc();
@@ -405,7 +417,8 @@ void render_loop(ANativeWindow* win) {
         }
 
         AVFrame* draw_f = item.frame;
-        if (draw_f->format != AV_PIX_FMT_YUV420P) {
+        bool is_10bit = (draw_f->format == AV_PIX_FMT_YUV420P10LE);
+        if (!is_10bit && draw_f->format != AV_PIX_FMT_YUV420P) {
             if (!sws || sws_fmt != draw_f->format) {
                 if (sws) sws_freeContext(sws);
                 sws_fmt = draw_f->format;
@@ -429,28 +442,29 @@ void render_loop(ANativeWindow* win) {
             if (ww > 0 && wh > 0) glViewport(0, 0, ww, wh);
         }
 
-        bool realloc = !tex_allocated ||
-            tex_ls[0] != draw_f->linesize[0] ||
-            tex_ls[1] != draw_f->linesize[1] ||
-            tex_ls[2] != draw_f->linesize[2];
+        glUniform1i(is10bit_loc, is_10bit ? 1 : 0);
+        GLenum gl_fmt = is_10bit ? GL_LUMINANCE_ALPHA : GL_LUMINANCE;
+        int w0 = is_10bit ? draw_f->linesize[0] / 2 : draw_f->linesize[0];
+        int w1 = is_10bit ? draw_f->linesize[1] / 2 : draw_f->linesize[1];
+        int w2 = is_10bit ? draw_f->linesize[2] / 2 : draw_f->linesize[2];
+
+        bool realloc = !tex_allocated || tex_ls[0] != w0 || tex_ls[1] != w1 || tex_ls[2] != w2;
         if (realloc) {
-            tex_ls[0] = draw_f->linesize[0];
-            tex_ls[1] = draw_f->linesize[1];
-            tex_ls[2] = draw_f->linesize[2];
+            tex_ls[0] = w0; tex_ls[1] = w1; tex_ls[2] = w2;
             glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[0], h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+            glTexImage2D(GL_TEXTURE_2D, 0, gl_fmt, w0, h, 0, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[0]);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[1], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+            glTexImage2D(GL_TEXTURE_2D, 0, gl_fmt, w1, h / 2, 0, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[1]);
             glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[2], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+            glTexImage2D(GL_TEXTURE_2D, 0, gl_fmt, w2, h / 2, 0, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[2]);
             tex_allocated = true;
         } else {
             glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[0], h, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w0, h, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[0]);
             glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[1], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w1, h / 2, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[1]);
             glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[2], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w2, h / 2, gl_fmt, GL_UNSIGNED_BYTE, draw_f->data[2]);
         }
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         eglSwapBuffers(egl_display, egl_surf);
@@ -515,8 +529,10 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeStart(
 
     g_dec_ctx = avcodec_alloc_context3(codec);
     avcodec_parameters_to_context(g_dec_ctx, st->codecpar);
-    g_dec_ctx->thread_count = 0;
+    int cores = static_cast<int>(std::thread::hardware_concurrency());
+    g_dec_ctx->thread_count = std::max(2, std::min(4, cores > 2 ? cores - 2 : 2));
     g_dec_ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+    g_dec_ctx->flags2 |= AV_CODEC_FLAG2_FAST;
     if (avcodec_open2(g_dec_ctx, codec, nullptr) < 0) {
         stop_internal();
         return env->NewStringUTF("ERR_CODEC_OPEN");

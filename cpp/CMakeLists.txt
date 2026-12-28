@@ -20,7 +20,7 @@ target_link_directories(aeroshiswdec PRIVATE
     "${FFMPEG_DEC_DIR}/lib"
 )
 
-target_compile_options(aeroshiswdec PRIVATE -O3 -Wall)
+target_compile_options(aeroshiswdec PRIVATE -O3 -ffast-math -Wall)
 target_link_options(aeroshiswdec PRIVATE -Wl,-z,max-page-size=16384 -Wl,-s)
 
 target_link_libraries(aeroshiswdec
