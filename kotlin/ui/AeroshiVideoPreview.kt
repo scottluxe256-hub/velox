@@ -77,6 +77,34 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             Spacer(Modifier.height(2.dp))
             Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Box(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).padding(16.dp, 10.dp)) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                Spacer(Modifier.height(2.dp))
+                Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!state.isAudio) {
+                Text(
+                    text = if (state.useNativeSwDecoder) "CPU" else "HW",
+                    color = if (state.useNativeSwDecoder) AeroshiColors.Success else AeroshiColors.TextMuted,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            state.useNativeSwDecoder = !state.useNativeSwDecoder
+                            if (state.useNativeSwDecoder) {
+                                state.isPlaying = true
+                                try { state.player.stop() } catch (_: Throwable) {}
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+
         AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.35f))
         BoxWithConstraints(
             Modifier
