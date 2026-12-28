@@ -20,12 +20,15 @@ extern "C" {
 
 namespace {
 std::atomic<bool> g_running{false};
+std::atomic<bool> g_paused{false};
 std::atomic<int64_t> g_seek_target_ms{-1};
+std::atomic<int64_t> g_current_pos_ms{0};
 std::thread g_worker;
 ANativeWindow* g_window = nullptr;
 
 void stop_internal() {
     g_running.store(false);
+    g_paused.store(false);
     if (g_worker.joinable()) g_worker.join();
     if (g_window) {
         ANativeWindow_release(g_window);
@@ -70,6 +73,7 @@ void decode_loop(std::string path, ANativeWindow* win) {
     AVCodecContext* dec_ctx = avcodec_alloc_context3(codec);
     avcodec_parameters_to_context(dec_ctx, st->codecpar);
     dec_ctx->thread_count = 0; // auto multi-thread CPU
+    dec_ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
     if (avcodec_open2(dec_ctx, codec, nullptr) < 0) {
         avcodec_free_context(&dec_ctx);
         avformat_close_input(&fmt_ctx);
@@ -101,13 +105,20 @@ void decode_loop(std::string path, ANativeWindow* win) {
             av_seek_frame(fmt_ctx, video_stream_idx, ts, AVSEEK_FLAG_BACKWARD);
             avcodec_flush_buffers(dec_ctx);
             start_pts = -1.0;
+            g_current_pos_ms.store(seek_ms);
+        }
+
+        if (g_paused.load()) {
+            start_pts = -1.0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            continue;
         }
 
         if (av_read_frame(fmt_ctx, pkt) < 0) {
-            // Loop balik ke awal
             av_seek_frame(fmt_ctx, video_stream_idx, 0, AVSEEK_FLAG_BACKWARD);
             avcodec_flush_buffers(dec_ctx);
             start_pts = -1.0;
+            g_current_pos_ms.store(0);
             continue;
         }
 
@@ -115,12 +126,18 @@ void decode_loop(std::string path, ANativeWindow* win) {
             if (avcodec_send_packet(dec_ctx, pkt) == 0) {
                 while (avcodec_receive_frame(dec_ctx, frame) == 0 && g_running.load()) {
                     double pts_sec = (frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp) * tb;
+                    g_current_pos_ms.store(static_cast<int64_t>(pts_sec * 1000.0));
+
                     if (start_pts < 0.0) {
                         start_pts = pts_sec;
                         start_wall = std::chrono::steady_clock::now();
                     } else {
                         double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_wall).count();
                         double diff = (pts_sec - start_pts) - elapsed;
+                        // Frame drop jika CPU telat > 80ms biar nggak slowmo
+                        if (diff < -0.08) {
+                            continue;
+                        }
                         if (diff > 0.002 && diff < 1.0) {
                             std::this_thread::sleep_for(std::chrono::duration<double>(diff));
                         }
@@ -132,7 +149,7 @@ void decode_loop(std::string path, ANativeWindow* win) {
                         sws = sws_getContext(
                             frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
                             w, h, AV_PIX_FMT_RGBA,
-                            SWS_BILINEAR, nullptr, nullptr, nullptr
+                            SWS_FAST_BILINEAR, nullptr, nullptr, nullptr
                         );
                         if (!sws) continue;
                     }
@@ -177,34 +194,8 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeStart(
     g_window = ANativeWindow_fromSurface(env, surface);
     if (!g_window) return env->NewStringUTF("ERR_NO_WINDOW");
 
-    // Cek cepat di thread utama biar status langsung balik ke UI
-    AVFormatContext* probe = nullptr;
-    if (avformat_open_input(&probe, path.c_str(), nullptr, nullptr) < 0) {
-        return env->NewStringUTF("ERR_OPEN_INPUT");
-    }
-    if (avformat_find_stream_info(probe, nullptr) < 0) {
-        avformat_close_input(&probe);
-        return env->NewStringUTF("ERR_STREAM_INFO");
-    }
-    int vidx = -1;
-    for (unsigned i = 0; i < probe->nb_streams; ++i) {
-        if (probe->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            vidx = static_cast<int>(i);
-            break;
-        }
-    }
-    if (vidx < 0) {
-        avformat_close_input(&probe);
-        return env->NewStringUTF("ERR_NO_VIDEO_STREAM");
-    }
-    const AVCodec* dec = avcodec_find_decoder(probe->streams[vidx]->codecpar->codec_id);
-    if (!dec) {
-        std::string msg = "ERR_NO_DECODER_ID_" + std::to_string(static_cast<int>(probe->streams[vidx]->codecpar->codec_id));
-        avformat_close_input(&probe);
-        return env->NewStringUTF(msg.c_str());
-    }
-    avformat_close_input(&probe);
-
+    g_current_pos_ms.store(0);
+    g_paused.store(false);
     g_running.store(true);
     g_worker = std::thread(decode_loop, std::move(path), g_window);
     return env->NewStringUTF("OK");
@@ -215,6 +206,20 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSeekMs(
     JNIEnv*, jobject, jlong ms
 ) {
     g_seek_target_ms.store(ms);
+}
+
+JNIEXPORT void JNICALL
+Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSetPaused(
+    JNIEnv*, jobject, jboolean paused
+) {
+    g_paused.store(paused);
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeGetPositionMs(
+    JNIEnv*, jobject
+) {
+    return g_current_pos_ms.load();
 }
 
 JNIEXPORT void JNICALL

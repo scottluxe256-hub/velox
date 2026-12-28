@@ -110,8 +110,14 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (player.isPlaying) player.pause() else player.play()
-        if (useNativeSwDecoder) isPlaying = player.isPlaying
+        if (useNativeSwDecoder) {
+            val next = !isPlaying
+            isPlaying = next
+            AeroshiSwDecoderBridge.nativeSetPaused(!next)
+            if (next) player.play() else player.pause()
+        } else {
+            if (player.isPlaying) player.pause() else player.play()
+        }
     }
 
     fun seekBy(deltaMs: Long) {
@@ -521,11 +527,10 @@ fun rememberVideoPreviewState(
         }
     }
 
-        LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
+    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
         while (state.isPlaying && !state.isSeeking) {
             if (state.useNativeSwDecoder) {
-                val next = (state.positionMs + 50L)
-                state.positionMs = if (state.durationMs > 0L) next % state.durationMs else next
+                state.positionMs = AeroshiSwDecoderBridge.nativeGetPositionMs().coerceAtLeast(0L)
             } else {
                 state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
                 val dur = activePlayer.duration
