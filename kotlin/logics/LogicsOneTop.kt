@@ -47,7 +47,9 @@ class OneTopState(private val context: Context, private val haptic: HapticFeedba
     fun openVideoPicker() { launchVideoPicker?.invoke() }
 
     fun clearPickedVideo(silent: Boolean = false) {
-        if (isCompressing || isProbing) return; val had = pickedVideo != null; pickedVideo = null
+        if (isCompressing || isProbing) return
+        val prev = pickedVideo; val had = prev != null; pickedVideo = null
+        try { prev?.pfd?.close() } catch (_: Throwable) { }
         if (had && !silent) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         clearInputJob?.cancel(); val app = context.applicationContext; clearInputJob = scope.launch(Dispatchers.IO) { AeroshiMediaHelper.clearInputVideoCache(app) }
     }

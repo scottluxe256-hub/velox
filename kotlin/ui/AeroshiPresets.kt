@@ -118,6 +118,7 @@ val AEROSHI_VIDEO_PRESETS: List<VideoPresetTemplate> = listOf(
 data class PickedVideo(
     val displayName: String, val localPath: String, val probe: MediaProbe,
     val thumbnail: Bitmap?, val usedFallbackProbe: Boolean,
+    val pfd: android.os.ParcelFileDescriptor? = null,
 ) {
     val metaLine: String
         get() {
@@ -519,38 +520,60 @@ object AeroshiMediaHelper {
 
     fun importAndProbeVideo(context: Context, uri: Uri): Result<PickedVideo> = runCatching {
         val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
-        val ext = displayName.substringAfterLast('.', "mp4").lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "mp4" }
-        val inputDir = File(context.cacheDir, "aeroshi_input").apply {
-            if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+
+        // Coba Zero-Copy lewat File Descriptor (/proc/self/fd/<fd>) — 0 detik, tanpa copy ke cache!
+        val openedPfd = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.also { p ->
+                // Matikan flag O_CLOEXEC agar FD tetap kebaca oleh child process libffmpeg.so
+                android.system.Os.fcntlInt(p.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
+            }
+        }.getOrNull()
+
+        val (inputPath, actualSize, usedPfd) = if (openedPfd != null) {
+            Triple("/proc/self/fd/${openedPfd.fd}", reportedSize.takeIf { it > 0L } ?: openedPfd.statSize.coerceAtLeast(0L), openedPfd)
+        } else {
+            // Fallback salin ke cacheDir kalau URI tidak mendukung File Descriptor (misalnya dari cloud)
+            val ext = displayName.substringAfterLast('.', "mp4").lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "mp4" }
+            val inputDir = File(context.cacheDir, "aeroshi_input").apply {
+                if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+            }
+            val destFile = File(inputDir, "source.$ext")
+            val inputStream = context.contentResolver.openInputStream(uri) ?: error("Unable to open selected video.")
+            inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
+            Triple(destFile.absolutePath, destFile.length().takeIf { it > 0L } ?: reportedSize, null)
         }
-        val destFile = File(inputDir, "source.$ext")
-        val inputStream = context.contentResolver.openInputStream(uri) ?: error("Unable to open selected video.")
-        inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
-        val actualSize = destFile.length().takeIf { it > 0L } ?: reportedSize
 
         val probed = if (isFfmpegBundled(context)) {
             when (
                 val res = runCatching {
-                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, destFile.absolutePath)
+                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, inputPath)
                 }.getOrNull()
             ) {
                 is AeroshiResult.Ok -> res.value
                 else -> null
             }
         } else null
-        val fallback = extractFallbackInfo(destFile.absolutePath, actualSize)
-        val finalProbe = probed ?: fallback.probe
-        PickedVideo(displayName, destFile.absolutePath, finalProbe, fallback.thumbnail, usedFallbackProbe = probed == null)
+        val fallback = extractFallbackInfo(context, uri, inputPath, actualSize, usedPfd)
+        val finalProbe = (probed ?: fallback.probe).let {
+            if (it.sizeBytes <= 0L && actualSize > 0L) it.copy(sizeBytes = actualSize) else it
+        }
+        PickedVideo(displayName, inputPath, finalProbe, fallback.thumbnail, usedFallbackProbe = probed == null, pfd = usedPfd)
     }
 
     private data class FallbackProbeResult(val probe: MediaProbe, val thumbnail: Bitmap?)
 
-    private fun extractFallbackInfo(path: String, sizeBytes: Long): FallbackProbeResult {
+    private fun extractFallbackInfo(
+        context: Context,
+        uri: Uri,
+        path: String,
+        sizeBytes: Long,
+        pfd: android.os.ParcelFileDescriptor? = null,
+    ): FallbackProbeResult {
         val retriever = MediaMetadataRetriever()
         var durationMs = 0L; var width = 0; var height = 0; var fps = 0.0
         var codec = "unknown"; var audioCodec: String? = null; var thumb: Bitmap? = null
         try {
-            retriever.setDataSource(path)
+            if (pfd != null) retriever.setDataSource(context, uri) else retriever.setDataSource(path)
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
@@ -565,7 +588,7 @@ object AeroshiMediaHelper {
             }
         } catch (_: Throwable) { } finally { try { retriever.release() } catch (_: Throwable) { } }
 
-        val info = readTrackHintsViaExtractor(path)
+        val info = readTrackHintsViaExtractor(context, uri, path, pfd)
         if (fps <= 0.0 && info.fps > 0.0) fps = info.fps
         if (info.videoCodec != null) codec = info.videoCodec
         if (info.audioCodec != null) audioCodec = info.audioCodec
@@ -580,11 +603,16 @@ object AeroshiMediaHelper {
         val videoCodec: String? = null, val audioCodec: String? = null,
     )
 
-    private fun readTrackHintsViaExtractor(path: String): TrackHints {
+    private fun readTrackHintsViaExtractor(
+        context: Context,
+        uri: Uri,
+        path: String,
+        pfd: android.os.ParcelFileDescriptor? = null,
+    ): TrackHints {
         val extractor = MediaExtractor()
         var width = 0; var height = 0; var fps = 0.0; var videoCodec: String? = null; var audioCodec: String? = null
         try {
-            extractor.setDataSource(path)
+            if (pfd != null) extractor.setDataSource(context, uri, null) else extractor.setDataSource(path)
             for (i in 0 until extractor.trackCount) {
                 val fmt = extractor.getTrackFormat(i)
                 val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty().lowercase(Locale.ROOT)

@@ -347,6 +347,9 @@ private fun buildPreviewPlayer(
                 .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(true)
+                .setAudioProcessors(
+                    arrayOf(androidx.media3.common.audio.ToInt16PcmAudioProcessor())
+                )
                 .build()
 
         override fun buildAudioRenderers(

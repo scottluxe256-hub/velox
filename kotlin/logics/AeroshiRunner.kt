@@ -24,9 +24,12 @@ object AeroshiRunner {
         return synchronized(lock) { activeProcess }?.also { it.destroyForcibly() } != null
     }
 
+    private fun inputExists(path: String): Boolean =
+        path.startsWith("/proc/self/fd/") || File(path).isFile
+
     fun execute(ffmpegPath: String, request: JobRequest, onProgress: (ProgressEvent) -> Unit = {}): AeroshiResult<String> {
         if (!File(ffmpegPath).isFile) return err("ERR_FFMPEG_MISSING", ffmpegPath)
-        if (!File(request.inputPath).isFile) return err("ERR_INPUT_MISSING", request.inputPath)
+        if (!inputExists(request.inputPath)) return err("ERR_INPUT_MISSING", request.inputPath)
 
         val resolved = if (AeroshiCommand.isImageMode(request.preset.jobMode) && request.inputHasAlpha == null) {
             (probeVideo(ffmpegPath, request.inputPath) as? AeroshiResult.Ok)?.let {
@@ -46,7 +49,7 @@ object AeroshiRunner {
 
     fun probeVideo(ffmpegPath: String, inputPath: String): AeroshiResult<MediaProbe> {
         if (!File(ffmpegPath).isFile) return err("ERR_FFMPEG_MISSING", ffmpegPath)
-        if (!File(inputPath).isFile) return err("ERR_INPUT_MISSING", inputPath)
+        if (!inputExists(inputPath)) return err("ERR_INPUT_MISSING", inputPath)
 
 val proc = runCatching { ProcessBuilder(ffmpegPath, "-nostdin", "-hide_banner", "-i", inputPath).start() }
     .getOrElse { return err("ERR_FFMPEG_SPAWN", it.message) }
