@@ -63,6 +63,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
     val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
     val secondLabel = stringResource(when { state.isFromDraft -> R.string.draft_share; state.isDrafting -> R.string.preview_drafting; state.isDrafted -> R.string.preview_drafted; else -> R.string.preview_draft })
     val secondIcon = when { state.isFromDraft -> Lucide.Share2; state.isDrafted -> Lucide.Check; else -> Lucide.History }
+    var isMpvReady by remember(res.tempFile.absolutePath) { mutableStateOf(false) }
 
     // Auto-hide indikator -10s / +10s
     LaunchedEffect(state.seekFeedbackSeq) {
@@ -84,13 +85,15 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                     onCheckedChange = { useDecodingCopy ->
                         state.useNativeSwDecoder = useDecodingCopy
                         // Kiri (false) = mediacodec (Full), Kanan (true) = mediacodec-copy (Decoding)
-                        try {
-                            MPVLib.setPropertyString(
-                                "hwdec",
-                                if (useDecodingCopy) "mediacodec-copy" else "mediacodec",
-                            )
-                        } catch (_: Throwable) {}
-                    },
+                        if (isMpvReady) {
+                            try {
+                                MPVLib.setPropertyString(
+                                    "hwdec",
+                                    if (useDecodingCopy) "mediacodec-copy" else "mediacodec",
+                                )
+                            } catch (_: Throwable) {}
+                        }
+                    }
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
@@ -147,17 +150,25 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                                         MPVLib.attachSurface(s)
                                         MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
                                         MPVLib.command(arrayOf("loadfile", res.tempFile.absolutePath))
+                                        isMpvReady = true
                                         state.isPlaying = true
+                                        // Matikan ExoPlayer karena MPV sudah handle video + audio
+                                        try { state.player.pause() } catch (_: Throwable) {}
                                     }
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                    MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                    if (isMpvReady) {
+                                        MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                    }
                                 }
                                 override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                                    try {
-                                        MPVLib.detachSurface()
-                                        MPVLib.destroy()
-                                    } catch (_: Throwable) {}
+                                    if (isMpvReady) {
+                                        isMpvReady = false
+                                        try {
+                                            MPVLib.detachSurface()
+                                            MPVLib.destroy()
+                                        } catch (_: Throwable) {}
+                                    }
                                     surface?.release()
                                     surface = null
                                     return true
