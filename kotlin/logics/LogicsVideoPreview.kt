@@ -83,7 +83,6 @@ class VideoPreviewState(
     var isDrafted by mutableStateOf(false); private set
     var usingSoftwareFallback by mutableStateOf(false); internal set
     var useNativeSwDecoder by mutableStateOf(false); internal set
-    var vlcHelper by mutableStateOf<VlcPreviewHelper?>(null); internal set
     private var isClosing = false
 
     internal val isClosingNow: Boolean get() = isClosing
@@ -111,15 +110,11 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (useNativeSwDecoder && vlcHelper != null) {
-            val vlc = vlcHelper!!
-            if (vlc.isPlaying()) {
-                vlc.pause()
-                isPlaying = false
-            } else {
-                vlc.play()
-                isPlaying = true
-            }
+        if (useNativeSwDecoder) {
+            val next = !isPlaying
+            isPlaying = next
+            AeroshiSwDecoderBridge.nativeSetPaused(!next)
+            if (next) player.play() else player.pause()
         } else {
             if (player.isPlaying) player.pause() else player.play()
         }
@@ -131,8 +126,9 @@ class VideoPreviewState(
         val current = player.currentPosition.coerceAtLeast(0L)
         val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
         positionMs = target
-        if (useNativeSwDecoder && vlcHelper != null) {
-            vlcHelper!!.seekTo(target)
+        if (useNativeSwDecoder) {
+            AeroshiSwDecoderBridge.nativeSeekMs(target)
+            player.seekTo(target)
         } else {
             player.seekTo(target)
         }
@@ -149,11 +145,7 @@ class VideoPreviewState(
         isSpeed2x = enabled
         if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         try {
-            if (useNativeSwDecoder && vlcHelper != null) {
-                vlcHelper!!.setRate(if (enabled) 2f else 1f)
-            } else {
-                player.setPlaybackSpeed(if (enabled) 2f else 1f)
-            }
+            player.setPlaybackSpeed(if (enabled) 2f else 1f)
         } catch (_: Throwable) { }
     }
     fun onSeekChange(fraction: Float) { isSeeking = true; seekFraction = fraction.coerceIn(0f, 1f) }
@@ -161,11 +153,12 @@ class VideoPreviewState(
     fun onSeekFinished() {
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
         positionMs = target
-        if (useNativeSwDecoder && vlcHelper != null) {
-            vlcHelper!!.seekTo(target)
+        if (useNativeSwDecoder) {
+            AeroshiSwDecoderBridge.nativeSeekMs(target)
+            player.seekTo(target)
         } else {
             player.seekTo(target)
-        } 
+        }
         isSeeking = false
     }
 
@@ -535,13 +528,10 @@ fun rememberVideoPreviewState(
         }
     }
 
-    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder, state.vlcHelper) {
+    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
         while (state.isPlaying && !state.isSeeking) {
-            val vlc = state.vlcHelper
-            if (state.useNativeSwDecoder && vlc != null) {
-                state.positionMs = vlc.getPositionMs()
-                val dur = vlc.getDurationMs()
-                if (dur > 0L) state.durationMs = dur
+            if (state.useNativeSwDecoder) {
+                state.positionMs = AeroshiSwDecoderBridge.nativeGetPositionMs().coerceAtLeast(0L)
             } else {
                 state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
                 val dur = activePlayer.duration
