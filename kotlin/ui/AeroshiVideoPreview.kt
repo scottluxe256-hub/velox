@@ -91,7 +91,10 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                             state.useNativeSwDecoder = !state.useNativeSwDecoder
                             if (state.useNativeSwDecoder) {
                                 state.isPlaying = true
-                                try { state.player.stop() } catch (_: Throwable) {}
+                                try {
+                                    state.player.playWhenReady = true
+                                    state.player.play()
+                                } catch (_: Throwable) {}
                             }
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -136,7 +139,8 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         modifier = videoMod,
                         factory = { ctx ->
                             android.view.SurfaceView(ctx).apply {
-                                setZOrderMediaOverlay(true)
+                                setZOrderOnTop(true)
+                                holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
                                 holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                     override fun surfaceCreated(holder: android.view.SurfaceHolder) {
                                         AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)

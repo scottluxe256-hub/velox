@@ -110,11 +110,8 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (useNativeSwDecoder) {
-            isPlaying = !isPlaying
-            return
-        }
         if (player.isPlaying) player.pause() else player.play()
+        if (useNativeSwDecoder) isPlaying = player.isPlaying
     }
 
     fun seekBy(deltaMs: Long) {
@@ -480,7 +477,10 @@ fun rememberVideoPreviewState(
                     state.useNativeSwDecoder = true
                     state.isPlaying = true
                     Toast.makeText(context, "Fallback ke CPU (libavcodec)!", Toast.LENGTH_SHORT).show()
-                    try { activePlayer.stop() } catch (_: Throwable) { }
+                    try {
+                        activePlayer.playWhenReady = true
+                        activePlayer.play()
+                    } catch (_: Throwable) { }
                     return
                 }
                 Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
