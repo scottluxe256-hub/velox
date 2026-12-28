@@ -13,8 +13,11 @@
 
 # --- Media3 + libdav1d (siapkan untuk tahap preview) ---
 -keep class com.scott.aeroshi.Dav1dVideoRenderer {
+-keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { *; }
+-keep class androidx.media3.decoder.ffmpeg.FfmpegDecoder {
     native <methods>;
 }
+
 -dontwarn androidx.media3.**
 
 # --- Biar stack trace error tetap kebaca kalau crash ---

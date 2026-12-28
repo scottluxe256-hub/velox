@@ -344,6 +344,28 @@ private fun buildPreviewPlayer(
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(true)
                 .build()
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: android.os.Handler,
+            eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+            out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+        ) {
+            super.buildAudioRenderers(
+                context,
+                EXTENSION_RENDERER_MODE_PREFER,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                audioSink,
+                eventHandler,
+                eventListener,
+                out,
+            )
+        }
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(report, forceSoftwareVideo))
         .setExtensionRendererMode(
