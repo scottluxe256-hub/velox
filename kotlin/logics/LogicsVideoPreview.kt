@@ -20,12 +20,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -35,7 +32,6 @@ import com.scott.aeroshi.ui.AeroshiMediaFolder
 import com.scott.aeroshi.ui.AeroshiMediaHelper
 import kotlinx.coroutines.*
 import java.io.File
-import java.nio.ByteBuffer
 
 private val AudioExtensions = setOf("opus", "ogg", "m4a", "aac", "mp3", "flac", "wav", "ac3", "eac3", "alac")
 
@@ -86,6 +82,7 @@ class VideoPreviewState(
     var isDrafting by mutableStateOf(false); private set
     var isDrafted by mutableStateOf(false); private set
     var usingSoftwareFallback by mutableStateOf(false); internal set
+    var useNativeSwDecoder by mutableStateOf(false); internal set
     private var isClosing = false
 
     internal val isClosingNow: Boolean get() = isClosing
@@ -113,6 +110,10 @@ class VideoPreviewState(
 
     fun togglePlayPause() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (useNativeSwDecoder) {
+            isPlaying = !isPlaying
+            return
+        }
         if (player.isPlaying) player.pause() else player.play()
     }
 
@@ -122,7 +123,11 @@ class VideoPreviewState(
         val current = player.currentPosition.coerceAtLeast(0L)
         val target = if (total > 0L) (current + deltaMs).coerceIn(0L, total) else (current + deltaMs).coerceAtLeast(0L)
         positionMs = target
-        player.seekTo(target)
+        if (useNativeSwDecoder) {
+            AeroshiSwDecoderBridge.nativeSeekMs(target)
+        } else {
+            player.seekTo(target)
+        }
         seekFeedbackDir = if (deltaMs < 0L) -1 else 1
         seekFeedbackSeq++
     }
@@ -145,7 +150,11 @@ class VideoPreviewState(
     fun onSeekFinished() {
         val target = if (durationMs > 0L) (seekFraction * durationMs).toLong() else 0L
         positionMs = target
-        player.seekTo(target)
+        if (useNativeSwDecoder) {
+            AeroshiSwDecoderBridge.nativeSeekMs(target)
+        } else {
+            player.seekTo(target)
+        } 
         isSeeking = false
     }
 
@@ -207,6 +216,7 @@ class VideoPreviewState(
         if (isSaving || isDrafting || isClosing) return
         if (isFromDraft) {
             isClosing = true
+            if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
             audioBooster?.release()
             player.stop()
             onClose()
@@ -214,6 +224,7 @@ class VideoPreviewState(
         }
         if (isSaved || isDrafted) {
             isClosing = true
+            if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
             audioBooster?.release()
             player.stop()
             val fileToDelete = result.tempFile
@@ -223,6 +234,7 @@ class VideoPreviewState(
         }
         isClosing = true
         isDrafting = true
+        if (useNativeSwDecoder) AeroshiSwDecoderBridge.nativeStop()
         audioBooster?.release()
         player.stop()
         val appContext = context.applicationContext
@@ -317,9 +329,8 @@ private fun buildPreviewPlayer(
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink =
             DefaultAudioSink.Builder(context)
-              .setEnableFloatOutput(false)
-              .setAudioProcessors(arrayOf(To16BitPcmAudioProcessor()))
-              .build()
+                .setEnableFloatOutput(true)
+                .build()
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
         // PREFER agar media3-decoder-ffmpeg otomatis dipakai untuk audio (AC3, EAC3, FLAC, ALAC, PCM 24/32-bit, dll.)
@@ -458,6 +469,12 @@ fun rememberVideoPreviewState(
                     )
                     return
                 }
+                if (!state.useNativeSwDecoder && !state.isAudio && !state.isClosingNow) {
+                    state.useNativeSwDecoder = true
+                    state.isPlaying = true
+                    try { activePlayer.stop() } catch (_: Throwable) { }
+                    return
+                }
                 Toast.makeText(context, context.getString(R.string.preview_toast_player_error), Toast.LENGTH_LONG).show()
             }
         }
@@ -506,67 +523,4 @@ fun rememberVideoPreviewState(
     }
 
     return state
-}
-
-/**
- * Downconvert PCM 24-bit, 32-bit integer, dan 32-bit float menjadi 16-bit PCM
- * khusus untuk jalur playback preview agar aman di semua driver AudioTrack dan
- * kompatibel penuh dengan PreviewAudioBooster (DynamicsProcessing / LoudnessEnhancer).
- * File hasil kompresi asli tidak diubah sama sekali.
- */
-@OptIn(UnstableApi::class)
-private class To16BitPcmAudioProcessor : BaseAudioProcessor() {
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        return when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_16BIT -> AudioProcessor.AudioFormat.NOT_SET
-            C.ENCODING_PCM_24BIT,
-            C.ENCODING_PCM_32BIT,
-            C.ENCODING_PCM_FLOAT -> AudioProcessor.AudioFormat(
-                inputAudioFormat.sampleRate,
-                inputAudioFormat.channelCount,
-                C.ENCODING_PCM_16BIT,
-            )
-            else -> AudioProcessor.AudioFormat.NOT_SET
-        }
-    }
-
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val pos = inputBuffer.position()
-        val limit = inputBuffer.limit()
-        val size = limit - pos
-        val outSize = when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_24BIT -> (size / 3) * 2
-            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> (size / 4) * 2
-            else -> 0
-        }
-        val out = replaceOutputBuffer(outSize)
-        when (inputAudioFormat.encoding) {
-            C.ENCODING_PCM_24BIT -> {
-                var i = pos
-                while (i + 2 < limit) {
-                    out.put(inputBuffer.get(i + 1))
-                    out.put(inputBuffer.get(i + 2))
-                    i += 3
-                }
-            }
-            C.ENCODING_PCM_32BIT -> {
-                var i = pos
-                while (i + 3 < limit) {
-                    out.put(inputBuffer.get(i + 2))
-                    out.put(inputBuffer.get(i + 3))
-                    i += 4
-                }
-            }
-            C.ENCODING_PCM_FLOAT -> {
-                var i = pos
-                while (i + 3 < limit) {
-                    val sample = (inputBuffer.getFloat(i).coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                    out.putShort(sample)
-                    i += 4
-                }
-            }
-        }
-        inputBuffer.position(limit)
-        out.flip()
-    }
 }

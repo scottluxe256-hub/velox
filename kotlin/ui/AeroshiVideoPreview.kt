@@ -109,8 +109,26 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
                 val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
                 val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
-                AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
-            }
+                if (state.useNativeSwDecoder) {
+                    AndroidView(
+                        modifier = videoMod,
+                        factory = { ctx ->
+                            android.view.SurfaceView(ctx).apply {
+                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                                        AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
+                                    }
+                                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+                                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                        AeroshiSwDecoderBridge.nativeStop()
+                                    }
+                                })
+                            }
+                        },
+                    )
+                } else {
+                    AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
+                }
 
             // Badge 2x saat layar ditekan & ditahan
             androidx.compose.animation.AnimatedVisibility(
