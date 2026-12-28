@@ -428,6 +428,14 @@ fun rememberVideoPreviewState(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val dur = activePlayer.duration
                 if (dur > 0L) state.durationMs = dur
+                val stName = when (playbackState) {
+                    Player.STATE_IDLE -> "IDLE"
+                    Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"
+                    Player.STATE_ENDED -> "ENDED"
+                    else -> "UNKNOWN($playbackState)"
+                }
+                Toast.makeText(context, "ExoState: $stName | dur=$dur | err=${activePlayer.playerError?.errorCodeName ?: "none"}", Toast.LENGTH_SHORT).show()
             }
 
             override fun onTracksChanged(tracks: Tracks) {

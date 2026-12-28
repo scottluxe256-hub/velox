@@ -200,18 +200,12 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
 
 @Composable
 private fun SeekFeedbackChip(label: String, isForward: Boolean) {
-    Column(
-        Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.58f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(if (isForward) Lucide.RotateCw else Lucide.RotateCcw, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(18.dp))
+        Icon(if (isForward) Lucide.RotateCw else Lucide.RotateCcw, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(22.dp))
         Spacer(Modifier.height(2.dp))
-        Text(label, color = AeroshiColors.TextActiveTab, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = AeroshiColors.TextActiveTab, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
