@@ -199,7 +199,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: libs/media3-decoder-ffmpeg-audio-arm64.aar
-          key: media3-ffmpeg-audio-aar-1.11.1-n9.1
+          key: media3-ffmpeg-audio-aar-1.11.1-n9.1-so
 
       - name: Build Media3 FFmpeg Audio Decoder AAR
         if: steps.cache-media3-ffmpeg-aar.outputs.cache-hit != 'true'
@@ -217,14 +217,34 @@ jobs:
           curl -fL "$FFMPEG_DEC_TAR_URL" -o "$WORK_DIR/ffmpeg-dec.tar.gz"
           tar -xzf "$WORK_DIR/ffmpeg-dec.tar.gz" -C "$WORK_DIR/ffmpeg-dec"
 
+          echo "=== Isi hasil ekstrak ffmpeg-dec ==="
+          find "$WORK_DIR/ffmpeg-dec" -maxdepth 4
+
           echo "Cloning Media3 ${MEDIA3_TAG}..."
           git clone --depth 1 --branch "${MEDIA3_TAG}" https://github.com/androidx/media.git "$WORK_DIR/media3"
 
           FFMPEG_MODULE_DIR="$WORK_DIR/media3/libraries/decoder_ffmpeg/src/main"
           rm -rf "$FFMPEG_MODULE_DIR/jni/ffmpeg"
           mkdir -p "$FFMPEG_MODULE_DIR/jni/ffmpeg/android-libs/arm64-v8a"
-          cp -r "$WORK_DIR/ffmpeg-dec/include" "$FFMPEG_MODULE_DIR/jni/ffmpeg/"
-          cp "$WORK_DIR/ffmpeg-dec/lib/"*.a "$FFMPEG_MODULE_DIR/jni/ffmpeg/android-libs/arm64-v8a/"
+
+          INCLUDE_DIR="$(find "$WORK_DIR/ffmpeg-dec" -type d -name 'include' | head -n 1)"
+          LIB_DIR="$(find "$WORK_DIR/ffmpeg-dec" -type d -name 'lib' | head -n 1)"
+
+          if [ -z "$INCLUDE_DIR" ] || [ -z "$LIB_DIR" ]; then
+            echo "ERROR: Folder include atau lib tidak ditemukan di arsip!"
+            exit 1
+          fi
+
+          cp -r "$INCLUDE_DIR" "$FFMPEG_MODULE_DIR/jni/ffmpeg/"
+          if ls "$LIB_DIR/"*.a >/dev/null 2>&1; then
+            cp "$LIB_DIR/"*.a "$FFMPEG_MODULE_DIR/jni/ffmpeg/android-libs/arm64-v8a/"
+          elif ls "$LIB_DIR/"*.so* >/dev/null 2>&1; then
+            cp -P "$LIB_DIR/"*.so* "$FFMPEG_MODULE_DIR/jni/ffmpeg/android-libs/arm64-v8a/"
+          else
+            echo "ERROR: Tidak ada file .a atau .so di $LIB_DIR!"
+            ls -la "$LIB_DIR"
+            exit 1
+          fi
 
           echo "Building :lib-decoder-ffmpeg:assembleRelease..."
           cd "$WORK_DIR/media3"
