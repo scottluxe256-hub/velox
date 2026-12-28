@@ -20,7 +20,7 @@ target_link_directories(aeroshiswdec PRIVATE
     "${FFMPEG_DEC_DIR}/lib"
 )
 
-target_compile_options(aeroshiswdec PRIVATE -Os -Wall)
+target_compile_options(aeroshiswdec PRIVATE -O3 -Wall)
 target_link_options(aeroshiswdec PRIVATE -Wl,-z,max-page-size=16384 -Wl,-s)
 
 target_link_libraries(aeroshiswdec
@@ -28,6 +28,8 @@ target_link_libraries(aeroshiswdec
     avcodec
     swscale
     avutil
+    EGL
+    GLESv2
     android
     log
 )

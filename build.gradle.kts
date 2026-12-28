@@ -113,7 +113,6 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-decoder:$media3Version")
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
-    implementation("org.videolan.android:libvlc-all:3.6.0")
     implementation("com.composables:icons-lucide-cmp:2.2.1")
 
     implementation("io.github.kyant0:shapes:1.0.2")

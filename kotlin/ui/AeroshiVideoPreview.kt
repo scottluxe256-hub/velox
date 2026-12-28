@@ -79,7 +79,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             }
             if (!state.isAudio) {
                 Text(
-                    text = if (state.useNativeSwDecoder) "VLC" else "HW",
+                    text = if (state.useNativeSwDecoder) "CPU" else "HW",
                     color = if (state.useNativeSwDecoder) AeroshiColors.Success else AeroshiColors.TextMuted,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -88,14 +88,19 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Color.White.copy(alpha = 0.08f))
                         .clickable {
-                            val nextVlc = !state.useNativeSwDecoder
-                            state.useNativeSwDecoder = nextVlc
-                            if (nextVlc) {
-                                try { state.player.pause() } catch (_: Throwable) {}
+                            val nextCpu = !state.useNativeSwDecoder
+                            state.useNativeSwDecoder = nextCpu
+                            // Saat CPU nyala: matikan HANYA video track ExoPlayer supaya audio OPUS/AC3 tetap muter mulus!
+                            state.player.trackSelectionParameters = state.player.trackSelectionParameters
+                                .buildUpon()
+                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, nextCpu)
+                                .build()
+                            if (nextCpu) {
                                 state.isPlaying = true
-                            } else {
-                                state.vlcHelper?.release()
-                                state.vlcHelper = null
+                                try {
+                                    state.player.playWhenReady = true
+                                    state.player.play()
+                                } catch (_: Throwable) {}
                             }
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -139,30 +144,17 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                     AndroidView(
                         modifier = videoMod,
                         factory = { ctx ->
-                            org.videolan.libvlc.util.VLCVideoLayout(ctx).also { layout ->
-                                layout.post {
-                                    VlcPreviewHelper.create(ctx, res.tempFile)
-                                        .onSuccess { helper ->
-                                            helper.attachView(layout)
-                                            if (state.positionMs > 0L) helper.seekTo(state.positionMs)
-                                            helper.play()
-                                            state.vlcHelper = helper
-                                            state.isPlaying = true
-                                        }
-                                        .onFailure { err ->
-                                            android.widget.Toast.makeText(
-                                                ctx,
-                                                "VLC gagal: ${err.javaClass.simpleName}: ${err.message}",
-                                                android.widget.Toast.LENGTH_LONG,
-                                            ).show()
-                                            state.useNativeSwDecoder = false
-                                        }
-                                }
+                            android.view.SurfaceView(ctx).apply {
+                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                                        AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
+                                    }
+                                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
+                                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                        AeroshiSwDecoderBridge.nativeStop()
+                                    }
+                                })
                             }
-                        },
-                        onRelease = {
-                            state.vlcHelper?.release()
-                            state.vlcHelper = null
                         },
                     )
                 } else {
