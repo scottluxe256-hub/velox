@@ -31,6 +31,7 @@ import androidx.media3.ui.*
 import com.composables.icons.lucide.*
 import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.*
+import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.delay
 
 @Composable
@@ -84,7 +85,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         state.useNativeSwDecoder = useDecodingCopy
                         // Kiri (false) = mediacodec (Full), Kanan (true) = mediacodec-copy (Decoding)
                         try {
-                            `is`.xyz.mpv.MPVLib.setPropertyString(
+                            MPVLib.setPropertyString(
                                 "hwdec",
                                 if (useDecodingCopy) "mediacodec-copy" else "mediacodec",
                             )
@@ -136,26 +137,26 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                                 private var surface: android.view.Surface? = null
                                 override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
                                     surface = android.view.Surface(st).also { s ->
-                                        `is`.xyz.mpv.MPVLib.create(ctx.applicationContext)
-                                        `is`.xyz.mpv.MPVLib.setOptionString("vo", "gpu")
-                                        `is`.xyz.mpv.MPVLib.setOptionString("gpu-context", "android")
-                                        `is`.xyz.mpv.MPVLib.setOptionString("opengl-es", "yes")
-                                        `is`.xyz.mpv.MPVLib.setOptionString("hwdec", if (state.useNativeSwDecoder) "mediacodec-copy" else "mediacodec")
-                                        `is`.xyz.mpv.MPVLib.setOptionString("loop-file", "inf")
-                                        `is`.xyz.mpv.MPVLib.init()
-                                        `is`.xyz.mpv.MPVLib.attachSurface(s)
-                                        `is`.xyz.mpv.MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
-                                        `is`.xyz.mpv.MPVLib.command(arrayOf("loadfile", res.tempFile.absolutePath))
+                                        MPVLib.create(ctx.applicationContext)
+                                        MPVLib.setOptionString("vo", "gpu")
+                                        MPVLib.setOptionString("gpu-context", "android")
+                                        MPVLib.setOptionString("opengl-es", "yes")
+                                        MPVLib.setOptionString("hwdec", if (state.useNativeSwDecoder) "mediacodec-copy" else "mediacodec")
+                                        MPVLib.setOptionString("loop-file", "inf")
+                                        MPVLib.init()
+                                        MPVLib.attachSurface(s)
+                                        MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                        MPVLib.command(arrayOf("loadfile", res.tempFile.absolutePath))
                                         state.isPlaying = true
                                     }
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                    `is`.xyz.mpv.MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                    MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
                                 }
                                 override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
                                     try {
-                                        `is`.xyz.mpv.MPVLib.detachSurface()
-                                        `is`.xyz.mpv.MPVLib.destroy()
+                                        MPVLib.detachSurface()
+                                        MPVLib.destroy()
                                     } catch (_: Throwable) {}
                                     surface?.release()
                                     surface = null
