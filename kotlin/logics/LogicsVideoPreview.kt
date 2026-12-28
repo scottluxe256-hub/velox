@@ -143,7 +143,9 @@ class VideoPreviewState(
         isSpeed2x = enabled
         if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         try {
-            player.setPlaybackSpeed(if (enabled) 2f else 1f)
+            player.setPlaybackParameters(
+                androidx.media3.common.PlaybackParameters(if (enabled) 2f else 1f)
+            )
         } catch (_: Throwable) { }
     }
 
@@ -342,7 +344,9 @@ private fun buildPreviewPlayer(
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink =
             DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(true)
+                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(true)
                 .build()
 
         override fun buildAudioRenderers(

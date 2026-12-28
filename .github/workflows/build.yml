@@ -221,6 +221,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease \
+            --no-daemon \
             --parallel \
             --build-cache \
             --configuration-cache \

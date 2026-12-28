@@ -166,12 +166,22 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 SeekFeedbackChip(label = "-10s", isForward = false)
             }
 
+            // Indikator double-tap -10s (kiri)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = state.seekFeedbackDir < 0,
+                enter = fadeIn(tween(100)),
+                exit = fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 72.dp),
+            ) {
+                SeekFeedbackChip(label = "-10s", isForward = false)
+            }
+
             // Indikator double-tap +10s (kanan)
             androidx.compose.animation.AnimatedVisibility(
                 visible = state.seekFeedbackDir > 0,
                 enter = fadeIn(tween(100)),
                 exit = fadeOut(tween(220)),
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 32.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 72.dp),
             ) {
                 SeekFeedbackChip(label = "+10s", isForward = true)
             }
