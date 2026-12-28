@@ -80,29 +80,15 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
             if (!state.isAudio) {
                 AeroshiGlassToggle(
                     checked = state.useNativeSwDecoder,
-                    onCheckedChange = { nextCpu ->
-                        state.useNativeSwDecoder = nextCpu
-                        // Kiri (false) = Acceleration Full (HW), Kanan (true) = Acceleration Decoding (CPU)
-                        state.player.trackSelectionParameters = state.player.trackSelectionParameters
-                            .buildUpon()
-                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, nextCpu)
-                            .build()
-                        if (nextCpu) {
-                            state.isPlaying = true
-                            try {
-                                state.player.playWhenReady = true
-                                state.player.play()
-                            } catch (_: Throwable) {}
-                        } else {
-                            val resumePos = state.positionMs.coerceAtLeast(0L)
-                            try {
-                                state.player.seekTo(resumePos)
-                                state.player.prepare()
-                                state.player.playWhenReady = true
-                                state.player.play()
-                                state.isPlaying = true
-                            } catch (_: Throwable) {}
-                        }
+                    onCheckedChange = { useDecodingCopy ->
+                        state.useNativeSwDecoder = useDecodingCopy
+                        // Kiri (false) = mediacodec (Full), Kanan (true) = mediacodec-copy (Decoding)
+                        try {
+                            `is`.xyz.mpv.MPVLib.setPropertyString(
+                                "hwdec",
+                                if (useDecodingCopy) "mediacodec-copy" else "mediacodec",
+                            )
+                        } catch (_: Throwable) {}
                     },
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
@@ -141,37 +127,45 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 val aspect = state.videoAspectRatio.coerceIn(0.35f, 3.2f)
                 val boxRatio = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
                 val videoMod = if (aspect > boxRatio) Modifier.fillMaxWidth().aspectRatio(aspect) else Modifier.fillMaxHeight().aspectRatio(aspect)
-                if (state.useNativeSwDecoder) {
-                    AndroidView(
-                        modifier = videoMod,
-                        factory = { ctx ->
-                            android.view.TextureView(ctx).apply {
-                                isOpaque = true
-                                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                                    private var surface: android.view.Surface? = null
-                                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                        surface = android.view.Surface(st).also {
-                                            AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, it)
-                                            AeroshiSwDecoderBridge.nativeResize(width, height)
-                                        }
+                AndroidView(
+                    modifier = videoMod,
+                    factory = { ctx ->
+                        android.view.TextureView(ctx).apply {
+                            isOpaque = true
+                            surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                private var surface: android.view.Surface? = null
+                                override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                    surface = android.view.Surface(st).also { s ->
+                                        `is`.xyz.mpv.MPVLib.create(ctx.applicationContext)
+                                        `is`.xyz.mpv.MPVLib.setOptionString("vo", "gpu")
+                                        `is`.xyz.mpv.MPVLib.setOptionString("gpu-context", "android")
+                                        `is`.xyz.mpv.MPVLib.setOptionString("opengl-es", "yes")
+                                        `is`.xyz.mpv.MPVLib.setOptionString("hwdec", if (state.useNativeSwDecoder) "mediacodec-copy" else "mediacodec")
+                                        `is`.xyz.mpv.MPVLib.setOptionString("loop-file", "inf")
+                                        `is`.xyz.mpv.MPVLib.init()
+                                        `is`.xyz.mpv.MPVLib.attachSurface(s)
+                                        `is`.xyz.mpv.MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                        `is`.xyz.mpv.MPVLib.command(arrayOf("loadfile", res.tempFile.absolutePath))
+                                        state.isPlaying = true
                                     }
-                                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                                        AeroshiSwDecoderBridge.nativeResize(width, height)
-                                    }
-                                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                                        AeroshiSwDecoderBridge.nativeStop()
-                                        surface?.release()
-                                        surface = null
-                                        return true
-                                    }
-                                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
                                 }
+                                override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                    `is`.xyz.mpv.MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                                }
+                                override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                    try {
+                                        `is`.xyz.mpv.MPVLib.detachSurface()
+                                        `is`.xyz.mpv.MPVLib.destroy()
+                                    } catch (_: Throwable) {}
+                                    surface?.release()
+                                    surface = null
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
                             }
-                        },
-                    )
-                } else {
-                    AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
-                }
+                        }
+                    },
+                )
             }
 
             // Badge 2x saat layar ditekan & ditahan
