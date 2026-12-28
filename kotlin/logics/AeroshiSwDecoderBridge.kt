@@ -4,6 +4,11 @@ import android.view.Surface
 
 object AeroshiSwDecoderBridge {
     init {
+        try { System.loadLibrary("avutil") } catch (_: Throwable) {}
+        try { System.loadLibrary("swresample") } catch (_: Throwable) {}
+        try { System.loadLibrary("swscale") } catch (_: Throwable) {}
+        try { System.loadLibrary("avcodec") } catch (_: Throwable) {}
+        try { System.loadLibrary("avformat") } catch (_: Throwable) {}
         System.loadLibrary("aeroshiswdec")
     }
 

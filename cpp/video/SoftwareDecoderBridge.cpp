@@ -6,6 +6,7 @@
 #include <thread>
 #include <string>
 #include <chrono>
+#include <cstring>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -79,12 +80,8 @@ void decode_loop(std::string path, ANativeWindow* win) {
     int w = dec_ctx->width;
     int h = dec_ctx->height;
     ANativeWindow_setBuffersGeometry(win, w, h, WINDOW_FORMAT_RGBA_8888);
-
-    SwsContext* sws = sws_getContext(
-        w, h, dec_ctx->pix_fmt,
-        w, h, AV_PIX_FMT_RGBA,
-        SWS_BILINEAR, nullptr, nullptr, nullptr
-    );
+    SwsContext* sws = nullptr;
+    int sws_fmt = AV_PIX_FMT_NONE;
 
     AVPacket* pkt = av_packet_alloc();
     AVFrame* frame = av_frame_alloc();
@@ -129,7 +126,17 @@ void decode_loop(std::string path, ANativeWindow* win) {
                         }
                     }
 
-                    sws_scale(sws, frame->data, frame->linesize, 0, h, rgba->data, rgba->linesize);
+                    if (!sws || sws_fmt != frame->format) {
+                        if (sws) sws_freeContext(sws);
+                        sws_fmt = frame->format;
+                        sws = sws_getContext(
+                            frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
+                            w, h, AV_PIX_FMT_RGBA,
+                            SWS_BILINEAR, nullptr, nullptr, nullptr
+                        );
+                        if (!sws) continue;
+                    }
+                    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, rgba->data, rgba->linesize);
 
                     ANativeWindow_Buffer out_buf;
                     if (ANativeWindow_lock(win, &out_buf, nullptr) == 0) {
@@ -151,7 +158,7 @@ void decode_loop(std::string path, ANativeWindow* win) {
     av_frame_free(&rgba);
     av_frame_free(&frame);
     av_packet_free(&pkt);
-    sws_freeContext(sws);
+    if (sws) sws_freeContext(sws);
     avcodec_free_context(&dec_ctx);
     avformat_close_input(&fmt_ctx);
 }
