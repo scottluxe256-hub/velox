@@ -141,64 +141,19 @@ jobs:
           fi
 
       # ==========================================
-      # FFMPEG DECODER-ONLY CACHE & BUILD
+      # DOWNLOAD FFMPEG DECODER-ONLY (n9.1)
       # ==========================================
 
-      - name: Cache FFmpeg Decoder-Only (arm64-v8a)
-        id: cache-ffmpeg-dec
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ffmpeg-dec/out/arm64-v8a
-          key: ffmpeg-dec-7.0-arm64-v2-${{ env.NDK_VERSION }}
-
-      - name: Build FFmpeg Decoder-Only (arm64-v8a)
-        if: steps.cache-ffmpeg-dec.outputs.cache-hit != 'true'
+      - name: Download FFmpeg Decoder-Only (arm64-v8a)
+        env:
+          FFMPEG_DEC_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/v9.1/ffmpeg-dec-n9.1-arm64.tar.gz
         shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq make yasm nasm pkg-config
-
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          TOOLCHAIN="$SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
-          API=24
-          OUT="$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
-
-          mkdir -p "$RUNNER_TEMP/ffmpeg-dec"
-          git clone --depth 1 --branch release/7.0 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg-dec/src"
-          cd "$RUNNER_TEMP/ffmpeg-dec/src"
-
-          ./configure \
-            --prefix="$OUT" \
-            --enable-cross-compile \
-            --target-os=android \
-            --arch=aarch64 \
-            --cpu=armv8-a \
-            --cc="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang" \
-            --cxx="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++" \
-            --strip="$TOOLCHAIN/bin/llvm-strip" \
-            --enable-shared \
-            --disable-static \
-            --disable-programs \
-            --disable-doc \
-            --disable-everything \
-            --disable-avdevice \
-            --disable-avfilter \
-            --disable-postproc \
-            --disable-network \
-            --enable-avcodec \
-            --enable-avutil \
-            --enable-swscale \
-            --enable-avformat \
-            --enable-protocol=file \
-            --enable-demuxer=mov,matroska,webm,ogg,wav,flac,avi,mpegts \
-            --enable-parser=hevc,h264,vp9,vp8,av1,aac,ac3,opus,flac \
-            --enable-decoder=hevc,h264,vp9,vp8,av1,aac,ac3,eac3,flac,alac,opus,vorbis,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
-            --enable-small \
-            --extra-cflags="-Os -fPIC" \
-            --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-s"
-
-          make -j"$(nproc)"
-          make install
+          mkdir -p "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
+          curl -fL "$FFMPEG_DEC_URL" -o "$RUNNER_TEMP/ffmpeg-dec.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ffmpeg-dec.tar.gz" -C "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
+          echo "Extracted FFmpeg decoder-only libs:"
+          ls -lh "$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a/lib/"
 
       # ==========================================
       # BUILD AEROSHI SW DECODER JNI BRIDGE
@@ -231,71 +186,6 @@ jobs:
 
           echo "Built SW decoder libs:"
           ls -lh jniLibs/arm64-v8a/
-
-      # ==========================================
-      # MEDIA3 DECODER-FFMPEG (.AAR) CACHE & BUILD
-      # ==========================================
-
-      - name: Cache media3-decoder-ffmpeg.aar
-        id: cache-media3-ffmpeg
-        uses: actions/cache@v4
-        with:
-          path: libs/media3-decoder-ffmpeg.aar
-          key: media3-decoder-ffmpeg-1.11.1-arm64-${{ env.NDK_VERSION }}
-
-      - name: Build media3-decoder-ffmpeg.aar (arm64-v8a)
-        if: steps.cache-media3-ffmpeg.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          NDK_PATH="$SDK_ROOT/ndk/$NDK_VERSION"
-          FFMPEG_DEC_SRC="$RUNNER_TEMP/ffmpeg-dec/src"
-          MEDIA3_DIR="$RUNNER_TEMP/media3"
-
-          git clone --depth 1 --branch 1.11.1 https://github.com/androidx/media.git "$MEDIA3_DIR" || \
-            git clone --depth 1 https://github.com/androidx/media.git "$MEDIA3_DIR"
-
-          if [ ! -d "$FFMPEG_DEC_SRC" ]; then
-            git clone --depth 1 --branch release/7.0 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_DEC_SRC"
-          fi
-
-          FFMPEG_EXT_PATH="$MEDIA3_DIR/libraries/decoder_ffmpeg/src/main"
-          rm -rf "$FFMPEG_EXT_PATH/jni/ffmpeg"
-          ln -s "$FFMPEG_DEC_SRC" "$FFMPEG_EXT_PATH/jni/ffmpeg"
-
-          cd "$FFMPEG_EXT_PATH/jni"
-          ./build_ffmpeg.sh \
-            "$FFMPEG_EXT_PATH" \
-            "$NDK_PATH" \
-            "$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64" \
-            24 \
-            vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd
-
-          cd "$MEDIA3_DIR"
-          python3 -c '
-          import os, re
-          p = "libraries/decoder_ffmpeg/build.gradle.kts"
-          if not os.path.exists(p):
-              p = "libraries/decoder_ffmpeg/build.gradle"
-          s = open(p).read()
-          if p.endswith(".kts"):
-              if "abiFilters" in s:
-                  s = re.sub(r"abiFilters.*", "abiFilters += \"arm64-v8a\"", s)
-              else:
-                  s = s.replace("defaultConfig {", "defaultConfig {\n        ndk { abiFilters += \"arm64-v8a\" }")
-          else:
-              if "abiFilters" in s:
-                  s = re.sub(r"abiFilters.*", "abiFilters \"arm64-v8a\"", s)
-              else:
-                  s = s.replace("defaultConfig {", "defaultConfig {\n        ndk { abiFilters \"arm64-v8a\" }")
-          open(p, "w").write(s)
-          print("Patched:", p)
-          '
-          ./gradlew :lib-decoder-ffmpeg:assembleRelease --no-daemon
-
-          mkdir -p "$GITHUB_WORKSPACE/libs"
-          cp -f "$MEDIA3_DIR/libraries/decoder_ffmpeg/buildout/outputs/aar/"*release.aar "$GITHUB_WORKSPACE/libs/media3-decoder-ffmpeg.aar"
-          ls -lh "$GITHUB_WORKSPACE/libs/"
 
       # ==========================================
       # DAV1D CACHE
