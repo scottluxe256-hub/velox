@@ -282,6 +282,9 @@ void decode_loop(std::string path, ANativeWindow* win) {
                         glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
                         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[2], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
                     }
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    eglSwapBuffers(egl_display, egl_surf);
+                }
             }
         }
         av_packet_unref(pkt);
