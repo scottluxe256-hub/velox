@@ -200,6 +200,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
 
 @Composable
 private fun SeekFeedbackChip(label: String, isForward: Boolean) {
+    Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
