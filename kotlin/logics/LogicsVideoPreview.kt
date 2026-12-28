@@ -116,10 +116,16 @@ class VideoPreviewState(
             AeroshiSwDecoderBridge.nativeSetPaused(!next)
             if (next) player.play() else player.pause()
         } else {
-            if (player.isPlaying) player.pause() else player.play()
+            if (player.isPlaying) {
+                player.pause()
+            } else {
+                if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
+                    player.prepare()
+                }
+                player.play()
+            }
         }
     }
-
     fun seekBy(deltaMs: Long) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val total = player.duration.takeIf { it > 0L } ?: durationMs

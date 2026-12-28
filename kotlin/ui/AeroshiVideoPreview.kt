@@ -78,32 +78,33 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!state.isAudio) {
-                Text(
-                    text = if (state.useNativeSwDecoder) "CPU" else "HW",
-                    color = if (state.useNativeSwDecoder) AeroshiColors.Success else AeroshiColors.TextMuted,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable {
-                            val nextCpu = !state.useNativeSwDecoder
-                            state.useNativeSwDecoder = nextCpu
-                            // Saat CPU nyala: matikan HANYA video track ExoPlayer supaya audio OPUS/AC3 tetap muter mulus!
-                            state.player.trackSelectionParameters = state.player.trackSelectionParameters
-                                .buildUpon()
-                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, nextCpu)
-                                .build()
-                            if (nextCpu) {
+                AeroshiGlassToggle(
+                    checked = state.useNativeSwDecoder,
+                    onCheckedChange = { nextCpu ->
+                        state.useNativeSwDecoder = nextCpu
+                        // Kiri (false) = Acceleration Full (HW), Kanan (true) = Acceleration Decoding (CPU)
+                        state.player.trackSelectionParameters = state.player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, nextCpu)
+                            .build()
+                        if (nextCpu) {
+                            state.isPlaying = true
+                            try {
+                                state.player.playWhenReady = true
+                                state.player.play()
+                            } catch (_: Throwable) {}
+                        } else {
+                            val resumePos = state.positionMs.coerceAtLeast(0L)
+                            try {
+                                state.player.seekTo(resumePos)
+                                state.player.prepare()
+                                state.player.playWhenReady = true
+                                state.player.play()
                                 state.isPlaying = true
-                                try {
-                                    state.player.playWhenReady = true
-                                    state.player.play()
-                                } catch (_: Throwable) {}
-                            }
+                            } catch (_: Throwable) {}
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd),
                 )
             }
         }

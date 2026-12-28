@@ -11,7 +11,7 @@ plugins {
 
 android {
     namespace = "com.scott.aeroshi"
-    ndkVersion = "30.0.16248370"
+    ndkVersion = "27.2.12479018"
 
     // Compose BOM 2026.11.01 wajib compileSdk 37.1
     compileSdk {
