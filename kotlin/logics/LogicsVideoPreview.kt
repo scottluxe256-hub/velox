@@ -435,7 +435,6 @@ fun rememberVideoPreviewState(
                     Player.STATE_ENDED -> "ENDED"
                     else -> "UNKNOWN($playbackState)"
                 }
-                Toast.makeText(context, "ExoState: $stName | dur=$dur | err=${activePlayer.playerError?.errorCodeName ?: "none"}", Toast.LENGTH_SHORT).show()
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -480,6 +479,7 @@ fun rememberVideoPreviewState(
                 if (!state.useNativeSwDecoder && !state.isAudio && !state.isClosingNow) {
                     state.useNativeSwDecoder = true
                     state.isPlaying = true
+                    Toast.makeText(context, "Fallback ke CPU (libavcodec)!", Toast.LENGTH_SHORT).show()
                     try { activePlayer.stop() } catch (_: Throwable) { }
                     return
                 }
@@ -521,14 +521,18 @@ fun rememberVideoPreviewState(
         }
     }
 
-    LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking) {
+        LaunchedEffect(activePlayer, state.isPlaying, state.isSeeking, state.useNativeSwDecoder) {
         while (state.isPlaying && !state.isSeeking) {
-            state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
-            val dur = activePlayer.duration
-            if (dur > 0L) state.durationMs = dur
+            if (state.useNativeSwDecoder) {
+                val next = (state.positionMs + 50L)
+                state.positionMs = if (state.durationMs > 0L) next % state.durationMs else next
+            } else {
+                state.positionMs = activePlayer.currentPosition.coerceAtLeast(0L)
+                val dur = activePlayer.duration
+                if (dur > 0L) state.durationMs = dur
+            }
             delay(50L)
         }
     }
-
     return state
 }
