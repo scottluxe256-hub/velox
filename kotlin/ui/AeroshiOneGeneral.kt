@@ -164,8 +164,8 @@ fun AeroshiGeneralAudioSection(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                         )
                     } else {
-                        val borderColor = if (state.isMissingReplaceAudio) AeroshiColors.Warning.copy(0.55f) else AeroshiColors.Border
-                        val bgColor = if (state.isMissingReplaceAudio) AeroshiColors.WarningBg else AeroshiColors.SurfaceElevated
+                        val borderColor = if (state.isMissingReplaceAudio) AeroshiColors.Warning.copy(0.55f) else AeroshiColors.SlateBorder
+                        val bgColor = if (state.isMissingReplaceAudio) AeroshiColors.WarningBg else AeroshiColors.Slate1.copy(0.42f)
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
