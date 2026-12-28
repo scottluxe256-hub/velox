@@ -111,6 +111,8 @@ dependencies {
     val media3Version = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
+    implementation("androidx.media3:media3-decoder:$media3Version")
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("com.composables:icons-lucide-cmp:2.2.1")
 
     implementation("io.github.kyant0:shapes:1.0.2")

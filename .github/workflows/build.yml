@@ -16,6 +16,7 @@ env:
   CMAKE_VERSION: "3.22.1"
   GRADLE_VERSION: "9.9.4"
   DOWNLOAD_FFMPEG: "yes"
+  BUILD_APK: "yes"
 
 jobs:
   build-apk:
@@ -148,7 +149,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ffmpeg-dec/out/arm64-v8a
-          key: ffmpeg-dec-7.0-arm64-${{ env.NDK_VERSION }}
+          key: ffmpeg-dec-7.0-arm64-v2-${{ env.NDK_VERSION }}
 
       - name: Build FFmpeg Decoder-Only (arm64-v8a)
         if: steps.cache-ffmpeg-dec.outputs.cache-hit != 'true'
@@ -188,6 +189,7 @@ jobs:
             --enable-avutil \
             --enable-swscale \
             --enable-avformat \
+            --enable-protocol=file \
             --enable-demuxer=mov,matroska,webm,ogg,wav,flac,avi,mpegts \
             --enable-parser=hevc,h264,vp9,vp8,av1,aac,ac3,opus,flac \
             --enable-decoder=hevc,h264,vp9,vp8,av1,aac,ac3,eac3,flac,alac,opus,vorbis,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
@@ -229,6 +231,54 @@ jobs:
 
           echo "Built SW decoder libs:"
           ls -lh jniLibs/arm64-v8a/
+
+      # ==========================================
+      # MEDIA3 DECODER-FFMPEG (.AAR) CACHE & BUILD
+      # ==========================================
+
+      - name: Cache media3-decoder-ffmpeg.aar
+        id: cache-media3-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: libs/media3-decoder-ffmpeg.aar
+          key: media3-decoder-ffmpeg-1.11.1-arm64-${{ env.NDK_VERSION }}
+
+      - name: Build media3-decoder-ffmpeg.aar (arm64-v8a)
+        if: steps.cache-media3-ffmpeg.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_PATH="$SDK_ROOT/ndk/$NDK_VERSION"
+          FFMPEG_DEC_SRC="$RUNNER_TEMP/ffmpeg-dec/src"
+          MEDIA3_DIR="$RUNNER_TEMP/media3"
+
+          # Clone Media3 versi sama dengan build.gradle.kts
+          git clone --depth 1 --branch 1.11.1 https://github.com/androidx/media.git "$MEDIA3_DIR" || \
+            git clone --depth 1 https://github.com/androidx/media.git "$MEDIA3_DIR"
+
+          # Siapkan symlink source FFmpeg jika cache FFmpeg sebelumnya hit (src belum ada)
+          if [ ! -d "$FFMPEG_DEC_SRC" ]; then
+            git clone --depth 1 --branch release/7.0 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_DEC_SRC"
+          fi
+
+          FFMPEG_EXT_PATH="$MEDIA3_DIR/libraries/decoder_ffmpeg/src/main"
+          rm -rf "$FFMPEG_EXT_PATH/jni/ffmpeg"
+          ln -s "$FFMPEG_DEC_SRC" "$FFMPEG_EXT_PATH/jni/ffmpeg"
+
+          cd "$FFMPEG_EXT_PATH/jni"
+          ./build_ffmpeg.sh \
+            "$FFMPEG_EXT_PATH" \
+            "$NDK_PATH" \
+            "$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64" \
+            24 \
+            vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd
+
+          cd "$MEDIA3_DIR"
+          ./gradlew :lib-decoder-ffmpeg:assembleRelease --no-daemon
+
+          mkdir -p "$GITHUB_WORKSPACE/libs"
+          cp -f "$MEDIA3_DIR/libraries/decoder_ffmpeg/buildout/outputs/aar/"*release.aar "$GITHUB_WORKSPACE/libs/media3-decoder-ffmpeg.aar"
+          ls -lh "$GITHUB_WORKSPACE/libs/"
 
       # ==========================================
       # DAV1D CACHE
@@ -285,6 +335,7 @@ jobs:
       # ==========================================
 
       - name: Decode Release Keystore
+        if: env.BUILD_APK == 'yes'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
@@ -301,6 +352,7 @@ jobs:
       # ==========================================
 
       - name: Build Signed Release APK
+        if: env.BUILD_APK == 'yes'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/aeroshi-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -318,7 +370,7 @@ jobs:
       # ==========================================
 
       - name: Clean Up Keystore
-        if: always()
+        if: always() && env.BUILD_APK == 'yes'
         run: rm -f "$RUNNER_TEMP/aeroshi-release.jks"
 
       # ==========================================
@@ -326,6 +378,7 @@ jobs:
       # ==========================================
 
       - name: Upload Signed APK
+        if: env.BUILD_APK == 'yes'
         uses: actions/upload-artifact@v6
         with:
           name: aeroshi-arm64-release
