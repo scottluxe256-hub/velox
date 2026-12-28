@@ -13,6 +13,7 @@ object AeroshiSwDecoderBridge {
     }
 
     external fun nativeStart(path: String, surface: Surface): String
+    external fun nativeResize(width: Int, height: Int)
     external fun nativeSeekMs(ms: Long)
     external fun nativeSetPaused(paused: Boolean)
     external fun nativeGetPositionMs(): Long

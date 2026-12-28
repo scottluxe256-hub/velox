@@ -144,18 +144,27 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                     AndroidView(
                         modifier = videoMod,
                         factory = { ctx ->
-                            android.view.SurfaceView(ctx).apply {
-                                setZOrderMediaOverlay(true)
-                                holder.setFormat(android.graphics.PixelFormat.OPAQUE)
-                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
-                                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                                        AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
+                            android.view.TextureView(ctx).apply {
+                                isOpaque = true
+                                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                                    private var surface: android.view.Surface? = null
+                                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                        surface = android.view.Surface(st).also {
+                                            AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, it)
+                                            AeroshiSwDecoderBridge.nativeResize(width, height)
+                                        }
                                     }
-                                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
-                                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                                        AeroshiSwDecoderBridge.nativeResize(width, height)
+                                    }
+                                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
                                         AeroshiSwDecoderBridge.nativeStop()
+                                        surface?.release()
+                                        surface = null
+                                        return true
                                     }
-                                })
+                                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                                }
                             }
                         },
                     )

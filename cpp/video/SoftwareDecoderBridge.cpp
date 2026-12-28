@@ -6,9 +6,13 @@
 #include <GLES2/gl2.h>
 #include <atomic>
 #include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <deque>
 #include <string>
 #include <chrono>
 #include <cstring>
+#include <algorithm>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -21,13 +25,70 @@ extern "C" {
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
+struct PacketItem {
+    AVPacket* pkt = nullptr;
+    int serial = 0;
+};
+
+struct FrameItem {
+    AVFrame* frame = nullptr;
+    int64_t pts_ms = 0;
+    int serial = 0;
+};
+
+// --- Sync State ---
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_paused{false};
+std::atomic<int> g_serial{1};
 std::atomic<int64_t> g_seek_target_ms{-1};
 std::atomic<int64_t> g_current_pos_ms{0};
-std::atomic<int64_t> g_master_clock_ms{-1}; // jam audio asli dari ExoPlayer
-std::thread g_worker;
+
+// --- Master Clock Interpolasi (ExoPlayer + steady_clock) ---
+std::mutex g_clock_mtx;
+int64_t g_master_clock_ms = -1;
+std::chrono::steady_clock::time_point g_master_clock_tp = std::chrono::steady_clock::now();
+
+int64_t get_interpolated_clock_ms() {
+    std::lock_guard<std::mutex> lk(g_clock_mtx);
+    if (g_master_clock_ms < 0) return -1;
+    if (g_paused.load()) return g_master_clock_ms;
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - g_master_clock_tp
+    ).count();
+    return g_master_clock_ms + elapsed;
+}
+
+// --- Window Size (hindari glViewport JNI tiap frame) ---
+std::atomic<int> g_win_w{0};
+std::atomic<int> g_win_h{0};
+std::atomic<bool> g_win_size_dirty{true};
+
+// --- Packet Queue (Thread 1 -> Thread 2) ---
+constexpr size_t MAX_PKT_QUEUE = 120;
+std::mutex g_pkt_mtx;
+std::condition_variable g_pkt_cv_not_full;
+std::condition_variable g_pkt_cv_not_empty;
+std::deque<PacketItem> g_pkt_queue;
+
+// --- Frame Queue (Thread 2 -> Thread 3) ---
+constexpr size_t MAX_FRAME_QUEUE = 4; // ketat biar hemat RAM
+std::mutex g_frm_mtx;
+std::condition_variable g_frm_cv_not_full;
+std::condition_variable g_frm_cv_not_empty;
+std::deque<FrameItem> g_frm_queue;
+
+std::thread g_demux_thread;
+std::thread g_decode_thread;
+std::thread g_render_thread;
 ANativeWindow* g_window = nullptr;
+
+// Shared FFmpeg context
+AVFormatContext* g_fmt_ctx = nullptr;
+AVCodecContext* g_dec_ctx = nullptr;
+int g_video_stream_idx = -1;
+double g_time_base = 0.0;
+std::atomic<int> g_video_w{0};
+std::atomic<int> g_video_h{0};
 
 const char* VERT_SHADER =
     "attribute vec4 aPos;\n"
@@ -61,62 +122,178 @@ GLuint compile_shader(GLenum type, const char* src) {
     return s;
 }
 
+void clear_packet_queue() {
+    std::lock_guard<std::mutex> lk(g_pkt_mtx);
+    while (!g_pkt_queue.empty()) {
+        av_packet_free(&g_pkt_queue.front().pkt);
+        g_pkt_queue.pop_front();
+    }
+    g_pkt_cv_not_full.notify_all();
+}
+
+void clear_frame_queue() {
+    std::lock_guard<std::mutex> lk(g_frm_mtx);
+    while (!g_frm_queue.empty()) {
+        av_frame_free(&g_frm_queue.front().frame);
+        g_frm_queue.pop_front();
+    }
+    g_frm_cv_not_full.notify_all();
+}
+
+void wake_all_threads() {
+    g_pkt_cv_not_full.notify_all();
+    g_pkt_cv_not_empty.notify_all();
+    g_frm_cv_not_full.notify_all();
+    g_frm_cv_not_empty.notify_all();
+}
+
 void stop_internal() {
     g_running.store(false);
     g_paused.store(false);
-    if (g_worker.joinable()) g_worker.join();
+    wake_all_threads();
+    if (g_demux_thread.joinable()) g_demux_thread.join();
+    if (g_decode_thread.joinable()) g_decode_thread.join();
+    if (g_render_thread.joinable()) g_render_thread.join();
+
+    clear_packet_queue();
+    clear_frame_queue();
+
+    if (g_dec_ctx) {
+        avcodec_free_context(&g_dec_ctx);
+        g_dec_ctx = nullptr;
+    }
+    if (g_fmt_ctx) {
+        avformat_close_input(&g_fmt_ctx);
+        g_fmt_ctx = nullptr;
+    }
     if (g_window) {
         ANativeWindow_release(g_window);
         g_window = nullptr;
     }
+    g_video_stream_idx = -1;
 }
 
-void decode_loop(std::string path, ANativeWindow* win) {
-    AVFormatContext* fmt_ctx = nullptr;
-    if (avformat_open_input(&fmt_ctx, path.c_str(), nullptr, nullptr) < 0) {
-        LOGE("Gagal buka input: %s", path.c_str());
-        g_running.store(false);
-        return;
-    }
-    if (avformat_find_stream_info(fmt_ctx, nullptr) < 0) {
-        avformat_close_input(&fmt_ctx);
-        g_running.store(false);
-        return;
-    }
-
-    int video_stream_idx = -1;
-    for (unsigned i = 0; i < fmt_ctx->nb_streams; ++i) {
-        if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            video_stream_idx = static_cast<int>(i);
-            break;
+// --- THREAD 1: DEMUXER ---
+void demux_loop() {
+    AVPacket* tmp_pkt = av_packet_alloc();
+    while (g_running.load()) {
+        int64_t seek_ms = g_seek_target_ms.exchange(-1);
+        if (seek_ms >= 0) {
+            int new_serial = g_serial.fetch_add(1) + 1;
+            clear_packet_queue();
+            clear_frame_queue();
+            int64_t ts = static_cast<int64_t>((seek_ms / 1000.0) / g_time_base);
+            av_seek_frame(g_fmt_ctx, g_video_stream_idx, ts, AVSEEK_FLAG_BACKWARD);
+            g_current_pos_ms.store(seek_ms);
+            // Kirim packet flush sentinel
+            std::lock_guard<std::mutex> lk(g_pkt_mtx);
+            g_pkt_queue.push_back({nullptr, new_serial});
+            g_pkt_cv_not_empty.notify_one();
+            continue;
         }
-    }
-    if (video_stream_idx < 0) {
-        avformat_close_input(&fmt_ctx);
-        g_running.store(false);
-        return;
-    }
 
-    AVStream* st = fmt_ctx->streams[video_stream_idx];
-    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
-    if (!codec) {
-        avformat_close_input(&fmt_ctx);
-        g_running.store(false);
-        return;
-    }
+        if (av_read_frame(g_fmt_ctx, tmp_pkt) < 0) {
+            // Loop video saat habis
+            int new_serial = g_serial.fetch_add(1) + 1;
+            clear_packet_queue();
+            clear_frame_queue();
+            av_seek_frame(g_fmt_ctx, g_video_stream_idx, 0, AVSEEK_FLAG_BACKWARD);
+            g_current_pos_ms.store(0);
+            std::lock_guard<std::mutex> lk(g_pkt_mtx);
+            g_pkt_queue.push_back({nullptr, new_serial});
+            g_pkt_cv_not_empty.notify_one();
+            continue;
+        }
 
-    AVCodecContext* dec_ctx = avcodec_alloc_context3(codec);
-    avcodec_parameters_to_context(dec_ctx, st->codecpar);
-    dec_ctx->thread_count = 0; // auto multi-thread CPU
-    dec_ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
-    if (avcodec_open2(dec_ctx, codec, nullptr) < 0) {
-        avcodec_free_context(&dec_ctx);
-        avformat_close_input(&fmt_ctx);
-        g_running.store(false);
-        return;
-    }
+        if (tmp_pkt->stream_index != g_video_stream_idx) {
+            av_packet_unref(tmp_pkt);
+            continue;
+        }
 
-    // --- INIT EGL + OPENGL ES 2.0 ---
+        AVPacket* pkt_copy = av_packet_alloc();
+        av_packet_move_ref(pkt_copy, tmp_pkt);
+        int cur_serial = g_serial.load();
+
+        std::unique_lock<std::mutex> lk(g_pkt_mtx);
+        g_pkt_cv_not_full.wait(lk, [&] {
+            return !g_running.load() || g_pkt_queue.size() < MAX_PKT_QUEUE || g_seek_target_ms.load() >= 0;
+        });
+        if (!g_running.load() || g_seek_target_ms.load() >= 0) {
+            av_packet_free(&pkt_copy);
+            continue;
+        }
+        g_pkt_queue.push_back({pkt_copy, cur_serial});
+        g_pkt_cv_not_empty.notify_one();
+    }
+    av_packet_free(&tmp_pkt);
+}
+
+// --- THREAD 2: VIDEO DECODER ---
+void decode_loop() {
+    AVFrame* tmp_frame = av_frame_alloc();
+    while (g_running.load()) {
+        PacketItem item;
+        {
+            std::unique_lock<std::mutex> lk(g_pkt_mtx);
+            g_pkt_cv_not_empty.wait(lk, [&] {
+                return !g_running.load() || !g_pkt_queue.empty();
+            });
+            if (!g_running.load()) break;
+            item = g_pkt_queue.front();
+            g_pkt_queue.pop_front();
+            g_pkt_cv_not_full.notify_one();
+        }
+
+        // Flush signal dari demuxer setelah seek/loop
+        if (item.pkt == nullptr) {
+            avcodec_flush_buffers(g_dec_ctx);
+            continue;
+        }
+        if (item.serial != g_serial.load()) {
+            av_packet_free(&item.pkt);
+            continue;
+        }
+
+        // Ala VLC: skip decode B-frame / non-ref kalau sudah ketinggalan jauh dari audio
+        int64_t master_ms = get_interpolated_clock_ms();
+        int64_t cur_pos = g_current_pos_ms.load();
+        if (master_ms >= 0 && (cur_pos - master_ms) < -120) {
+            g_dec_ctx->skip_frame = AVDISCARD_NONREF;
+        } else {
+            g_dec_ctx->skip_frame = AVDISCARD_DEFAULT;
+        }
+
+        if (avcodec_send_packet(g_dec_ctx, item.pkt) == 0) {
+            while (g_running.load() && avcodec_receive_frame(g_dec_ctx, tmp_frame) == 0) {
+                if (item.serial != g_serial.load()) {
+                    av_frame_unref(tmp_frame);
+                    break;
+                }
+                double pts_sec = (tmp_frame->pts != AV_NOPTS_VALUE ? tmp_frame->pts : tmp_frame->best_effort_timestamp) * g_time_base;
+                int64_t pts_ms = static_cast<int64_t>(pts_sec * 1000.0);
+
+                AVFrame* frame_copy = av_frame_alloc();
+                av_frame_move_ref(frame_copy, tmp_frame);
+
+                std::unique_lock<std::mutex> lk(g_frm_mtx);
+                g_frm_cv_not_full.wait(lk, [&] {
+                    return !g_running.load() || g_frm_queue.size() < MAX_FRAME_QUEUE || item.serial != g_serial.load();
+                });
+                if (!g_running.load() || item.serial != g_serial.load()) {
+                    av_frame_free(&frame_copy);
+                    break;
+                }
+                g_frm_queue.push_back({frame_copy, pts_ms, item.serial});
+                g_frm_cv_not_empty.notify_one();
+            }
+        }
+        av_packet_free(&item.pkt);
+    }
+    av_frame_free(&tmp_frame);
+}
+
+// --- THREAD 3: OPENGL ES RENDERER (VOUT) ---
+void render_loop(ANativeWindow* win) {
     EGLDisplay egl_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglInitialize(egl_display, nullptr, nullptr);
     const EGLint attribs[] = {
@@ -170,10 +347,8 @@ void decode_loop(std::string path, ANativeWindow* win) {
     glUniform1i(glGetUniformLocation(prog, "vTexSamp"), 2);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    int w = dec_ctx->width;
-    int h = dec_ctx->height;
-    glViewport(0, 0, ANativeWindow_getWidth(win), ANativeWindow_getHeight(win));
-
+    int w = g_video_w.load();
+    int h = g_video_h.load();
     SwsContext* sws = nullptr;
     int sws_fmt = AV_PIX_FMT_NONE;
     AVFrame* yuv = av_frame_alloc();
@@ -181,113 +356,106 @@ void decode_loop(std::string path, ANativeWindow* win) {
     uint8_t* yuv_buf = static_cast<uint8_t*>(av_malloc(yuv_bytes));
     av_image_fill_arrays(yuv->data, yuv->linesize, yuv_buf, AV_PIX_FMT_YUV420P, w, h, 1);
 
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-    const double tb = av_q2d(st->time_base);
-    auto start_wall = std::chrono::steady_clock::now();
-    double start_pts = -1.0;
     bool tex_allocated = false;
     int tex_ls[3] = {0, 0, 0};
 
     while (g_running.load()) {
-        int64_t seek_ms = g_seek_target_ms.exchange(-1);
-        if (seek_ms >= 0) {
-            int64_t ts = static_cast<int64_t>((seek_ms / 1000.0) / tb);
-            av_seek_frame(fmt_ctx, video_stream_idx, ts, AVSEEK_FLAG_BACKWARD);
-            avcodec_flush_buffers(dec_ctx);
-            start_pts = -1.0;
-            g_current_pos_ms.store(seek_ms);
-        }
-
         if (g_paused.load()) {
-            start_pts = -1.0;
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
             continue;
         }
 
-        if (av_read_frame(fmt_ctx, pkt) < 0) {
-            av_seek_frame(fmt_ctx, video_stream_idx, 0, AVSEEK_FLAG_BACKWARD);
-            avcodec_flush_buffers(dec_ctx);
-            start_pts = -1.0;
-            g_current_pos_ms.store(0);
+        FrameItem item;
+        {
+            std::unique_lock<std::mutex> lk(g_frm_mtx);
+            g_frm_cv_not_empty.wait(lk, [&] {
+                return !g_running.load() || !g_frm_queue.empty();
+            });
+            if (!g_running.load()) break;
+            item = g_frm_queue.front();
+            g_frm_queue.pop_front();
+            g_frm_cv_not_full.notify_one();
+        }
+
+        if (item.serial != g_serial.load()) {
+            av_frame_free(&item.frame);
             continue;
         }
 
-        if (pkt->stream_index == video_stream_idx) {
-            if (avcodec_send_packet(dec_ctx, pkt) == 0) {
-                while (avcodec_receive_frame(dec_ctx, frame) == 0 && g_running.load()) {
-                    double pts_sec = (frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp) * tb;
-                    int64_t pts_ms = static_cast<int64_t>(pts_sec * 1000.0);
-                    g_current_pos_ms.store(pts_ms);
+        g_current_pos_ms.store(item.pts_ms);
 
-                    int64_t master_ms = g_master_clock_ms.load();
-                    if (master_ms >= 0) {
-                        // Kunci sinkron ke jam audio ExoPlayer
-                        int64_t diff_ms = pts_ms - master_ms;
-                        if (diff_ms < -45) continue; // telat dari audio -> drop frame biar ngebut & sinkron
-                        if (diff_ms > 5 && diff_ms < 500) {
-                            std::this_thread::sleep_for(std::chrono::milliseconds(diff_ms));
-                        }
-                    } else {
-                        if (start_pts < 0.0) {
-                            start_pts = pts_sec;
-                            start_wall = std::chrono::steady_clock::now();
-                        } else {
-                            double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_wall).count();
-                            double diff = (pts_sec - start_pts) - elapsed;
-                            if (diff < -0.045) continue;
-                            if (diff > 0.002 && diff < 1.0) {
-                                std::this_thread::sleep_for(std::chrono::duration<double>(diff));
-                            }
-                        }
-                    }
-
-                    AVFrame* draw_f = frame;
-                    if (frame->format != AV_PIX_FMT_YUV420P) {
-                        if (!sws || sws_fmt != frame->format) {
-                            if (sws) sws_freeContext(sws);
-                            sws_fmt = frame->format;
-                            sws = sws_getContext(
-                                frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
-                                w, h, AV_PIX_FMT_YUV420P,
-                                SWS_FAST_BILINEAR, nullptr, nullptr, nullptr
-                            );
-                        }
-                        if (!sws) continue;
-                        sws_scale(sws, frame->data, frame->linesize, 0, frame->height, yuv->data, yuv->linesize);
-                        draw_f = yuv;
-                    }
-
-                    glViewport(0, 0, ANativeWindow_getWidth(win), ANativeWindow_getHeight(win));
-                    bool realloc = !tex_allocated ||
-                        tex_ls[0] != draw_f->linesize[0] ||
-                        tex_ls[1] != draw_f->linesize[1] ||
-                        tex_ls[2] != draw_f->linesize[2];
-                    if (realloc) {
-                        tex_ls[0] = draw_f->linesize[0];
-                        tex_ls[1] = draw_f->linesize[1];
-                        tex_ls[2] = draw_f->linesize[2];
-                        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[0], h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
-                        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[1], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
-                        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[2], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
-                        tex_allocated = true;
-                    } else {
-                        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
-                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[0], h, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
-                        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
-                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[1], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
-                        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
-                        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[2], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
-                    }
-                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                    eglSwapBuffers(egl_display, egl_surf);
+        // Sinkronisasi ke jam ExoPlayer yang sudah diinterpolasi
+        int64_t master_ms = get_interpolated_clock_ms();
+        if (master_ms >= 0) {
+            int64_t diff_ms = item.pts_ms - master_ms;
+            if (diff_ms < -45) {
+                av_frame_free(&item.frame);
+                continue; // Drop frame telat
+            }
+            if (diff_ms > 2 && diff_ms < 500) {
+                std::unique_lock<std::mutex> lk(g_frm_mtx);
+                g_frm_cv_not_empty.wait_for(lk, std::chrono::milliseconds(diff_ms), [&] {
+                    return !g_running.load() || g_paused.load() || item.serial != g_serial.load();
+                });
+                if (!g_running.load() || item.serial != g_serial.load()) {
+                    av_frame_free(&item.frame);
+                    continue;
                 }
             }
         }
-        av_packet_unref(pkt);
+
+        AVFrame* draw_f = item.frame;
+        if (draw_f->format != AV_PIX_FMT_YUV420P) {
+            if (!sws || sws_fmt != draw_f->format) {
+                if (sws) sws_freeContext(sws);
+                sws_fmt = draw_f->format;
+                sws = sws_getContext(
+                    draw_f->width, draw_f->height, static_cast<AVPixelFormat>(draw_f->format),
+                    w, h, AV_PIX_FMT_YUV420P,
+                    SWS_FAST_BILINEAR, nullptr, nullptr, nullptr
+                );
+            }
+            if (!sws) {
+                av_frame_free(&item.frame);
+                continue;
+            }
+            sws_scale(sws, draw_f->data, draw_f->linesize, 0, draw_f->height, yuv->data, yuv->linesize);
+            draw_f = yuv;
+        }
+
+        if (g_win_size_dirty.exchange(false)) {
+            int ww = g_win_w.load();
+            int wh = g_win_h.load();
+            if (ww > 0 && wh > 0) glViewport(0, 0, ww, wh);
+        }
+
+        bool realloc = !tex_allocated ||
+            tex_ls[0] != draw_f->linesize[0] ||
+            tex_ls[1] != draw_f->linesize[1] ||
+            tex_ls[2] != draw_f->linesize[2];
+        if (realloc) {
+            tex_ls[0] = draw_f->linesize[0];
+            tex_ls[1] = draw_f->linesize[1];
+            tex_ls[2] = draw_f->linesize[2];
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[0], h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[1], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+            glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, tex_ls[2], h / 2, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+            tex_allocated = true;
+        } else {
+            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex[0]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[0], h, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[0]);
+            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex[1]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[1], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[1]);
+            glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex[2]);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex_ls[2], h / 2, GL_LUMINANCE, GL_UNSIGNED_BYTE, draw_f->data[2]);
+        }
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        eglSwapBuffers(egl_display, egl_surf);
+
+        av_frame_free(&item.frame);
     }
 
     glDeleteTextures(3, tex);
@@ -299,11 +467,7 @@ void decode_loop(std::string path, ANativeWindow* win) {
 
     av_free(yuv_buf);
     av_frame_free(&yuv);
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
     if (sws) sws_freeContext(sws);
-    avcodec_free_context(&dec_ctx);
-    avformat_close_input(&fmt_ctx);
 }
 } // namespace
 
@@ -320,11 +484,69 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeStart(
     g_window = ANativeWindow_fromSurface(env, surface);
     if (!g_window) return env->NewStringUTF("ERR_NO_WINDOW");
 
+    if (avformat_open_input(&g_fmt_ctx, path.c_str(), nullptr, nullptr) < 0) {
+        LOGE("Gagal buka input: %s", path.c_str());
+        stop_internal();
+        return env->NewStringUTF("ERR_OPEN");
+    }
+    if (avformat_find_stream_info(g_fmt_ctx, nullptr) < 0) {
+        stop_internal();
+        return env->NewStringUTF("ERR_STREAM_INFO");
+    }
+
+    g_video_stream_idx = -1;
+    for (unsigned i = 0; i < g_fmt_ctx->nb_streams; ++i) {
+        if (g_fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            g_video_stream_idx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (g_video_stream_idx < 0) {
+        stop_internal();
+        return env->NewStringUTF("ERR_NO_VIDEO");
+    }
+
+    AVStream* st = g_fmt_ctx->streams[g_video_stream_idx];
+    const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+    if (!codec) {
+        stop_internal();
+        return env->NewStringUTF("ERR_NO_CODEC");
+    }
+
+    g_dec_ctx = avcodec_alloc_context3(codec);
+    avcodec_parameters_to_context(g_dec_ctx, st->codecpar);
+    g_dec_ctx->thread_count = 0;
+    g_dec_ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+    if (avcodec_open2(g_dec_ctx, codec, nullptr) < 0) {
+        stop_internal();
+        return env->NewStringUTF("ERR_CODEC_OPEN");
+    }
+
+    g_time_base = av_q2d(st->time_base);
+    g_video_w.store(g_dec_ctx->width);
+    g_video_h.store(g_dec_ctx->height);
+    g_win_w.store(ANativeWindow_getWidth(g_window));
+    g_win_h.store(ANativeWindow_getHeight(g_window));
+    g_win_size_dirty.store(true);
+
     g_current_pos_ms.store(0);
+    g_seek_target_ms.store(-1);
     g_paused.store(false);
     g_running.store(true);
-    g_worker = std::thread(decode_loop, std::move(path), g_window);
+
+    g_demux_thread = std::thread(demux_loop);
+    g_decode_thread = std::thread(decode_loop);
+    g_render_thread = std::thread(render_loop, g_window);
     return env->NewStringUTF("OK");
+}
+
+JNIEXPORT void JNICALL
+Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeResize(
+    JNIEnv*, jobject, jint width, jint height
+) {
+    g_win_w.store(width);
+    g_win_h.store(height);
+    g_win_size_dirty.store(true);
 }
 
 JNIEXPORT void JNICALL
@@ -332,6 +554,7 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSeekMs(
     JNIEnv*, jobject, jlong ms
 ) {
     g_seek_target_ms.store(ms);
+    wake_all_threads();
 }
 
 JNIEXPORT void JNICALL
@@ -339,6 +562,7 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSetPaused(
     JNIEnv*, jobject, jboolean paused
 ) {
     g_paused.store(paused);
+    wake_all_threads();
 }
 
 JNIEXPORT jlong JNICALL
@@ -352,7 +576,9 @@ JNIEXPORT void JNICALL
 Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeSyncClockMs(
     JNIEnv*, jobject, jlong ms
 ) {
-    g_master_clock_ms.store(ms);
+    std::lock_guard<std::mutex> lk(g_clock_mtx);
+    g_master_clock_ms = ms;
+    g_master_clock_tp = std::chrono::steady_clock::now();
 }
 
 JNIEXPORT void JNICALL
