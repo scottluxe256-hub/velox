@@ -12,7 +12,7 @@ object AeroshiSwDecoderBridge {
         System.loadLibrary("aeroshiswdec")
     }
 
-    external fun nativeStart(path: String, surface: Surface)
+    external fun nativeStart(path: String, surface: Surface): String
     external fun nativeSeekMs(ms: Long)
     external fun nativeStop()
 }

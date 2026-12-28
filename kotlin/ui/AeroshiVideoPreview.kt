@@ -143,7 +143,8 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                                 holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
                                 holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                     override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                                        AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
+                                        val st = AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
+                                        android.widget.Toast.makeText(ctx, "SwDec: $st", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                     override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {}
                                     override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {

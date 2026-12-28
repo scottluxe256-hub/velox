@@ -165,7 +165,7 @@ void decode_loop(std::string path, ANativeWindow* win) {
 } // namespace
 
 extern "C" {
-JNIEXPORT void JNICALL
+JNIEXPORT jstring JNICALL
 Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeStart(
     JNIEnv* env, jobject, jstring jpath, jobject surface
 ) {
@@ -175,10 +175,39 @@ Java_com_scott_aeroshi_logics_AeroshiSwDecoderBridge_nativeStart(
     env->ReleaseStringUTFChars(jpath, cpath);
 
     g_window = ANativeWindow_fromSurface(env, surface);
-    if (!g_window) return;
+    if (!g_window) return env->NewStringUTF("ERR_NO_WINDOW");
+
+    // Cek cepat di thread utama biar status langsung balik ke UI
+    AVFormatContext* probe = nullptr;
+    if (avformat_open_input(&probe, path.c_str(), nullptr, nullptr) < 0) {
+        return env->NewStringUTF("ERR_OPEN_INPUT");
+    }
+    if (avformat_find_stream_info(probe, nullptr) < 0) {
+        avformat_close_input(&probe);
+        return env->NewStringUTF("ERR_STREAM_INFO");
+    }
+    int vidx = -1;
+    for (unsigned i = 0; i < probe->nb_streams; ++i) {
+        if (probe->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            vidx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (vidx < 0) {
+        avformat_close_input(&probe);
+        return env->NewStringUTF("ERR_NO_VIDEO_STREAM");
+    }
+    const AVCodec* dec = avcodec_find_decoder(probe->streams[vidx]->codecpar->codec_id);
+    if (!dec) {
+        std::string msg = "ERR_NO_DECODER_ID_" + std::to_string(static_cast<int>(probe->streams[vidx]->codecpar->codec_id));
+        avformat_close_input(&probe);
+        return env->NewStringUTF(msg.c_str());
+    }
+    avformat_close_input(&probe);
 
     g_running.store(true);
     g_worker = std::thread(decode_loop, std::move(path), g_window);
+    return env->NewStringUTF("OK");
 }
 
 JNIEXPORT void JNICALL
