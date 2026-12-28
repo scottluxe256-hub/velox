@@ -129,6 +129,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                 } else {
                     AndroidView(modifier = videoMod, factory = { PlayerView(it).apply { useController = false; isClickable = false; isFocusable = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; player = state.player } }, update = { if (it.player !== state.player) it.player = state.player })
                 }
+            }
 
             // Badge 2x saat layar ditekan & ditahan
             androidx.compose.animation.AnimatedVisibility(
