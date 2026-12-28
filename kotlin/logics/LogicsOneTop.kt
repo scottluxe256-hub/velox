@@ -32,6 +32,9 @@ class OneTopState(private val context: Context, private val haptic: HapticFeedba
     var progressEvent by mutableStateOf<ProgressEvent?>(null); private set
     var previewResult by mutableStateOf<PreviewResult?>(null); private set
     fun dismissPreview() { previewResult = null }
+    var showVideoPickerSheet by mutableStateOf(false); private set
+    fun openVideoPickerSheet() { showVideoPickerSheet = true }
+    fun dismissVideoPickerSheet() { showVideoPickerSheet = false }
 
     private var activeJob: Job? = null; private var launchVideoPicker: (() -> Unit)? = null; private var clearInputJob: Job? = null
     private var presetConfigProvider: (() -> Pair<PresetConfig, String>)? = null; private var audioSourcePathProvider: (() -> String?)? = null
@@ -117,8 +120,39 @@ fun rememberOneTopState(): OneTopState {
     val ctx = LocalContext.current; val hap = LocalHapticFeedback.current; val scope = rememberCoroutineScope(); val presets = AEROSHI_VIDEO_PRESETS
     val pagerState = rememberPagerState(initialPage = presets.size * 500, pageCount = { presets.size * 1000 })
     val state = remember(ctx, hap, scope, presets, pagerState) { OneTopState(ctx, hap, scope, presets, pagerState) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { state.handleVideoPicked(it) }
-    SideEffect { state.attachVideoPicker { picker.launch(arrayOf("video/*")) } }
+    val fallbackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { state.handleVideoPicked(it) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results.values.all { it }) {
+            state.openVideoPickerSheet()
+        } else {
+            Toast.makeText(ctx, ctx.getString(R.string.picker_perm_denied), Toast.LENGTH_SHORT).show()
+            fallbackPicker.launch(arrayOf("video/*"))
+        }
+    }
+
+    SideEffect {
+        state.attachVideoPicker {
+            if (AeroshiMediaPickerHelper.hasPermission(ctx, MediaPickerMode.VIDEO)) {
+                state.openVideoPickerSheet()
+            } else {
+                permLauncher.launch(AeroshiMediaPickerHelper.requiredPermissionsFor(MediaPickerMode.VIDEO))
+            }
+        }
+    }
+
+    if (state.showVideoPickerSheet) {
+        AeroshiMediaPickerSheet(
+            mode = MediaPickerMode.VIDEO,
+            onSelect = { item ->
+                state.dismissVideoPickerSheet()
+                state.handleVideoPicked(item.contentUri)
+            },
+            onBrowseFiles = {
+                fallbackPicker.launch(arrayOf("video/*"))
+            },
+            onDismiss = { state.dismissVideoPickerSheet() },
+        )
+    }
     LaunchedEffect(Unit) { if (state.pickedVideo == null && !state.isProbing && !state.isCompressing) withContext(Dispatchers.IO) { AeroshiMediaHelper.cleanStaleCachesOnceOnStartup(ctx.applicationContext) } }
     DisposableEffect(ctx) {
         val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()

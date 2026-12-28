@@ -143,14 +143,63 @@ fun AeroshiGeneralAudioSection(
         AeroshiGlassCard(enabled = controlsEnabled) {
             AnimatedVisibility(state.replaceEnabled && state.canToggleReplace, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column {
-                    AeroshiMediaPickerCard(
-                        title = when { state.isProbingAudio -> stringResource(R.string.general_audio_reading); picked != null -> picked.displayName; else -> stringResource(R.string.general_audio_pick_title) },
-                        subtitle = when { state.isProbingAudio -> stringResource(R.string.general_audio_reading_sub); picked != null && picked.fromVideoContainer -> stringResource(R.string.general_audio_from_video_fmt, picked.metaLine); picked != null -> picked.metaLine; else -> stringResource(if (state.isMissingReplaceAudio) R.string.general_audio_replace_missing else R.string.general_audio_pick_sub) },
-                        fallbackIcon = Lucide.Music, hasItem = picked != null, isLoading = state.isProbingAudio,
-                        enabled = controlsEnabled, isWarning = state.isMissingReplaceAudio, onClick = state::openAudioPicker,
-                        onClear = state::clearPickedAudio, clearContentDescription = stringResource(R.string.cd_clear_audio),
-                        badgeSize = 34.dp, cornerRadius = 13.dp, modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    )
+                    if (picked != null || state.isProbingAudio) {
+                        AeroshiMediaPickerCard(
+                            title = if (state.isProbingAudio) stringResource(R.string.general_audio_reading) else picked!!.displayName,
+                            subtitle = when {
+                                state.isProbingAudio -> stringResource(R.string.general_audio_reading_sub)
+                                picked != null && picked.fromVideoContainer -> stringResource(R.string.general_audio_from_video_fmt, picked.metaLine)
+                                else -> picked!!.metaLine
+                            },
+                            fallbackIcon = if (picked?.fromVideoContainer == true) Lucide.Film else Lucide.Music,
+                            hasItem = picked != null,
+                            isLoading = state.isProbingAudio,
+                            enabled = controlsEnabled,
+                            isWarning = false,
+                            onClick = { if (picked?.fromVideoContainer == true) state.openVideoAudioPicker() else state.openAudioOnlyPicker() },
+                            onClear = state::clearPickedAudio,
+                            clearContentDescription = stringResource(R.string.cd_clear_audio),
+                            badgeSize = 34.dp,
+                            cornerRadius = 13.dp,
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        )
+                    } else {
+                        val borderColor = if (state.isMissingReplaceAudio) AeroshiColors.Warning.copy(0.55f) else AeroshiColors.Border
+                        val bgColor = if (state.isMissingReplaceAudio) AeroshiColors.WarningBg else AeroshiColors.SurfaceElevated
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(bgColor)
+                                    .border(1.dp, borderColor, RoundedCornerShape(13.dp))
+                                    .clickable(enabled = controlsEnabled) { state.openAudioOnlyPicker() }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            ) {
+                                Icon(Lucide.Music, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
+                                Text(stringResource(R.string.general_audio_from_audio), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(bgColor)
+                                    .border(1.dp, borderColor, RoundedCornerShape(13.dp))
+                                    .clickable(enabled = controlsEnabled) { state.openVideoAudioPicker() }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            ) {
+                                Icon(Lucide.Film, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
+                                Text(stringResource(R.string.general_audio_from_video), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
                     AeroshiDivider()
                 }
             }

@@ -190,37 +190,47 @@ object AeroshiMediaHelper {
     fun importAndProbeAudio(context: Context, uri: Uri): Result<PickedAudio> = runCatching {
         val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
         val ext = displayName.substringAfterLast('.', "m4a").lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "m4a" }
-        val audioDir = File(context.cacheDir, "aeroshi_audio_input").apply {
-            if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+
+        val realPath = resolveRealPath(context, uri)?.takeIf { File(it).let { f -> f.isFile && f.canRead() } }
+        val (audioPath, actualSize, copiedToCache) = if (realPath != null) {
+            val f = File(realPath)
+            Triple(realPath, f.length().takeIf { it > 0L } ?: reportedSize, false)
+        } else {
+            val audioDir = File(context.cacheDir, "aeroshi_audio_input").apply {
+                if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+            }
+            val destFile = File(audioDir, "audio_source.$ext")
+            val inputStream = context.contentResolver.openInputStream(uri) ?: error("Unable to open selected audio file.")
+            inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
+            Triple(destFile.absolutePath, destFile.length().takeIf { it > 0L } ?: reportedSize, true)
         }
-        val destFile = File(audioDir, "audio_source.$ext")
-        val inputStream = context.contentResolver.openInputStream(uri) ?: error("Unable to open selected audio file.")
-        inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
-        val actualSize = destFile.length().takeIf { it > 0L } ?: reportedSize
 
         val probed = if (isFfmpegBundled(context)) {
             when (
                 val res = runCatching {
-                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, destFile.absolutePath)
+                    AeroshiRunner.probeVideo(resolveFfmpegPath(context).absolutePath, audioPath)
                 }.getOrNull()
             ) {
                 is AeroshiResult.Ok -> res.value
                 else -> null
             }
         } else null
-        val extractorHints = readAudioTrackDetails(destFile.absolutePath)
-        val retrieverInfo = readAudioRetrieverInfo(destFile.absolutePath)
+        val extractorHints = readAudioTrackDetails(audioPath)
+        val retrieverInfo = readAudioRetrieverInfo(audioPath)
 
         val audioCodec = probed?.audioCodec?.takeIf { it.isNotBlank() }
             ?: extractorHints.audioCodec ?: if (retrieverInfo.hasAudio) "audio" else null
-        if (audioCodec == null) { destFile.delete(); error("Selected file has no audio track.") }
+        if (audioCodec == null) {
+            if (copiedToCache) File(audioPath).delete()
+            error("Selected file has no audio track.")
+        }
 
         val durationMs = probed?.durationMs?.takeIf { it > 0L }
             ?: extractorHints.durationMs.takeIf { it > 0L } ?: retrieverInfo.durationMs
         val fromVideo = extractorHints.hasVideo || (probed?.width ?: 0) > 0 ||
             ext in setOf("mp4", "mkv", "mov", "m4v", "webm", "ts", "m2ts", "mxf", "avi")
 
-        PickedAudio(displayName, destFile.absolutePath, audioCodec, extractorHints.sampleRateHz, extractorHints.channels, durationMs, actualSize, fromVideo)
+        PickedAudio(displayName, audioPath, audioCodec, extractorHints.sampleRateHz, extractorHints.channels, durationMs, actualSize, fromVideo)
     }
 
     private data class AudioTrackDetails(
@@ -521,18 +531,14 @@ object AeroshiMediaHelper {
     fun importAndProbeVideo(context: Context, uri: Uri): Result<PickedVideo> = runCatching {
         val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
 
-        // Coba Zero-Copy lewat File Descriptor (/proc/self/fd/<fd>) — 0 detik, tanpa copy ke cache!
-        val openedPfd = runCatching {
-            context.contentResolver.openFileDescriptor(uri, "r")?.also { p ->
-                // Matikan flag O_CLOEXEC agar FD tetap kebaca oleh child process libffmpeg.so
-                android.system.Os.fcntlInt(p.fileDescriptor, android.system.OsConstants.F_SETFD, 0)
-            }
-        }.getOrNull()
+        // 1. Coba resolve ke path asli (ala Alight Motion) — 0 detik, tanpa copy ke cache!
+        val realPath = resolveRealPath(context, uri)?.takeIf { File(it).let { f -> f.isFile && f.canRead() } }
 
-        val (inputPath, actualSize, usedPfd) = if (openedPfd != null) {
-            Triple("/proc/self/fd/${openedPfd.fd}", reportedSize.takeIf { it > 0L } ?: openedPfd.statSize.coerceAtLeast(0L), openedPfd)
+        val (inputPath, actualSize) = if (realPath != null) {
+            val f = File(realPath)
+            realPath to (f.length().takeIf { it > 0L } ?: reportedSize)
         } else {
-            // Fallback salin ke cacheDir kalau URI tidak mendukung File Descriptor (misalnya dari cloud)
+            // 2. Fallback salin ke cacheDir kalau URI dari cloud / tidak ada path asli
             val ext = displayName.substringAfterLast('.', "mp4").lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "mp4" }
             val inputDir = File(context.cacheDir, "aeroshi_input").apply {
                 if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
@@ -540,7 +546,7 @@ object AeroshiMediaHelper {
             val destFile = File(inputDir, "source.$ext")
             val inputStream = context.contentResolver.openInputStream(uri) ?: error("Unable to open selected video.")
             inputStream.use { src -> destFile.outputStream().use { dst -> src.copyTo(dst) } }
-            Triple(destFile.absolutePath, destFile.length().takeIf { it > 0L } ?: reportedSize, null)
+            destFile.absolutePath to (destFile.length().takeIf { it > 0L } ?: reportedSize)
         }
 
         val probed = if (isFfmpegBundled(context)) {
@@ -553,12 +559,51 @@ object AeroshiMediaHelper {
                 else -> null
             }
         } else null
-        val fallback = extractFallbackInfo(context, uri, inputPath, actualSize, usedPfd)
+        val fallback = extractFallbackInfo(context, uri, inputPath, actualSize, null)
         val finalProbe = (probed ?: fallback.probe).let {
             if (it.sizeBytes <= 0L && actualSize > 0L) it.copy(sizeBytes = actualSize) else it
         }
-        PickedVideo(displayName, inputPath, finalProbe, fallback.thumbnail, usedFallbackProbe = probed == null, pfd = usedPfd)
+        PickedVideo(displayName, inputPath, finalProbe, fallback.thumbnail, usedFallbackProbe = probed == null, pfd = null)
     }
+
+    private fun resolveRealPath(context: Context, uri: Uri): String? {
+        if (uri.scheme.equals("file", ignoreCase = true)) return uri.path
+        if (android.provider.DocumentsContract.isDocumentUri(context, uri)) {
+            val docId = android.provider.DocumentsContract.getDocumentId(uri)
+            when (uri.authority) {
+                "com.android.externalstorage.documents" -> {
+                    val split = docId.split(":")
+                    if (split.size >= 2 && split[0].equals("primary", ignoreCase = true)) {
+                        return "${Environment.getExternalStorageDirectory().absolutePath}/${split[1]}"
+                    }
+                }
+                "com.android.providers.media.documents" -> {
+                    val split = docId.split(":")
+                    val id = split.getOrNull(1) ?: return null
+                    val contentUri = when (split[0]) {
+                        "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                        "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                        "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                        else -> return null
+                    }
+                    return queryDataColumn(context, contentUri, "_id=?", arrayOf(id))
+                }
+            }
+        }
+        return queryDataColumn(context, uri, null, null)
+    }
+
+    private fun queryDataColumn(context: Context, uri: Uri, selection: String?, selectionArgs: Array<String>?): String? =
+        runCatching {
+            @Suppress("DEPRECATION")
+            val column = MediaStore.MediaColumns.DATA
+            context.contentResolver.query(uri, arrayOf(column), selection, selectionArgs, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(column)
+                    if (idx >= 0 && !c.isNull(idx)) c.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()
 
     private data class FallbackProbeResult(val probe: MediaProbe, val thumbnail: Bitmap?)
 

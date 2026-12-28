@@ -293,6 +293,22 @@
     <string name="out_encoder_refinement_sub">Fine-tune motion estimation for software encoders.</string>
     <string name="out_copy_title">Stream copy is active.</string>
     <string name="out_copy_sub">Video output processing and encoder settings are unavailable while the original video stream is copied. Container and audio settings remain available.</string>
+
+    <!-- In-App Glass Media Picker Bottom Sheet -->
+    <string name="picker_title_video">Select Video</string>
+    <string name="picker_title_photo">Select Photo</string>
+    <string name="picker_title_audio">Select Audio</string>
+    <string name="picker_browse_files">Files</string>
+    <string name="picker_folder_all">All</string>
+    <string name="picker_items_count_fmt">%1$d items</string>
+    <string name="picker_empty_video">No videos found</string>
+    <string name="picker_empty_photo">No photos found</string>
+    <string name="picker_empty_audio">No audio found</string>
+    <string name="picker_perm_denied">Storage permission is required to browse media.</string>
+
+    <!-- Audio Replace Split Buttons -->
+    <string name="general_audio_from_audio">From Audio</string>
+    <string name="general_audio_from_video">From Video</string>
 </resources>
 
 

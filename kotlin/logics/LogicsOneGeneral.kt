@@ -161,7 +161,8 @@ class AudioTrackState(private val context: Context, private val haptic: HapticFe
     var dspConfig by mutableStateOf(AudioDspConfig()); private set
 
     private var baselineSnapshot: AudioBaselineSnapshot? = null
-    private var launchAudioPicker: (() -> Unit)? = null
+    private var launchAudioPicker: ((MediaPickerMode) -> Unit)? = null
+    var activePickerMode by mutableStateOf<MediaPickerMode?>(null); private set
 
     init { baselineSnapshot = currentSnapshot() }
 
@@ -193,8 +194,12 @@ class AudioTrackState(private val context: Context, private val haptic: HapticFe
     fun resolvedEnableEq() = canEditAudioDsp && enableEq
     fun resolvedPadAudioToVideo(videoDurationMs: Long) = padAudioToVideo && resolvedAudioMode == "replace" && selectedCodec != AudioCodecOption.COPY && videoDurationMs > 0L
 
-    internal fun attachAudioPicker(launcher: () -> Unit) { launchAudioPicker = launcher }
-    fun openAudioPicker() { launchAudioPicker?.invoke() }
+    internal fun attachAudioPicker(launcher: (MediaPickerMode) -> Unit) { launchAudioPicker = launcher }
+    fun openAudioPicker() { openAudioOnlyPicker() }
+    fun openAudioOnlyPicker() { launchAudioPicker?.invoke(MediaPickerMode.AUDIO) }
+    fun openVideoAudioPicker() { launchAudioPicker?.invoke(MediaPickerMode.VIDEO) }
+    fun showMediaPickerSheet(mode: MediaPickerMode) { activePickerMode = mode }
+    fun dismissMediaPickerSheet() { activePickerMode = null }
     private fun tick() = haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     private fun currentSnapshot() = AudioBaselineSnapshot(sampleRate, useSoxr, soxrPrecision, soxrDither, soxrPhase, soxrCutoff, soxrCheby, outputSampleFmt, channels, fdkAfterburner, opusApplication, opusCompressionLevel, opusFrameDurationMs, flacCompressionLevel, padAudioToVideo, allowDspOnLossless, enableEq, audioCustomParams?.trim()?.takeIf { it.isNotEmpty() }, dspConfig)
     private fun mutateDirty(block: () -> Unit) { block(); syncAudioDirty(); tick() }
@@ -340,8 +345,50 @@ class AudioTrackState(private val context: Context, private val haptic: HapticFe
 fun rememberAudioTrackState(): AudioTrackState {
     val ctx = LocalContext.current; val hap = LocalHapticFeedback.current; val scope = rememberCoroutineScope()
     val state = remember(ctx, hap, scope) { AudioTrackState(ctx, hap, scope) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { state.handleAudioPicked(it) }
-    SideEffect { state.attachAudioPicker { picker.launch(arrayOf("audio/*", "video/*")) } }
+    var pendingMode by remember { mutableStateOf<MediaPickerMode?>(null) }
+    var browseMode by remember { mutableStateOf(MediaPickerMode.AUDIO) }
+
+    val fallbackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { state.handleAudioPicked(it) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        val mode = pendingMode
+        pendingMode = null
+        if (mode != null) {
+            if (results.values.all { it }) {
+                state.showMediaPickerSheet(mode)
+            } else {
+                Toast.makeText(ctx, ctx.getString(R.string.picker_perm_denied), Toast.LENGTH_SHORT).show()
+                browseMode = mode
+                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("audio/*"))
+            }
+        }
+    }
+
+    SideEffect {
+        state.attachAudioPicker { mode ->
+            if (AeroshiMediaPickerHelper.hasPermission(ctx, mode)) {
+                state.showMediaPickerSheet(mode)
+            } else {
+                pendingMode = mode
+                permLauncher.launch(AeroshiMediaPickerHelper.requiredPermissionsFor(mode))
+            }
+        }
+    }
+
+    state.activePickerMode?.let { mode ->
+        AeroshiMediaPickerSheet(
+            mode = mode,
+            onSelect = { item ->
+                state.dismissMediaPickerSheet()
+                state.handleAudioPicked(item.contentUri)
+            },
+            onBrowseFiles = {
+                browseMode = mode
+                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("audio/*"))
+            },
+            onDismiss = { state.dismissMediaPickerSheet() },
+        )
+    }
+
     return state
 }
 
