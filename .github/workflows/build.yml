@@ -12,6 +12,8 @@ permissions:
 env:
   ANDROID_PLATFORM: "android-37.1"
   BUILD_TOOLS: "37.0.0"
+  NDK_VERSION: "27.2.12479018"
+  CMAKE_VERSION: "3.22.1"
   GRADLE_VERSION: "9.9.4"
   DOWNLOAD_FFMPEG: "yes"
 
@@ -81,7 +83,7 @@ jobs:
           chmod +x gradlew
 
       # ==========================================
-      # ANDROID SDK CACHE
+      # ANDROID SDK + NDK + CMAKE CACHE
       # ==========================================
 
       - name: Cache Android SDK
@@ -91,9 +93,11 @@ jobs:
           path: |
             /usr/local/lib/android/sdk/platforms/${{ env.ANDROID_PLATFORM }}
             /usr/local/lib/android/sdk/build-tools/${{ env.BUILD_TOOLS }}
-          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}
+            /usr/local/lib/android/sdk/ndk/${{ env.NDK_VERSION }}
+            /usr/local/lib/android/sdk/cmake/${{ env.CMAKE_VERSION }}
+          key: android-sdk-${{ runner.os }}-${{ env.ANDROID_PLATFORM }}-${{ env.BUILD_TOOLS }}-${{ env.NDK_VERSION }}-${{ env.CMAKE_VERSION }}
 
-      - name: Install Android SDK
+      - name: Install Android SDK & NDK
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -116,9 +120,11 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
           if [ -d "$SDK_ROOT/platforms/$ANDROID_PLATFORM" ] && \
-             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ]; then
+             [ -d "$SDK_ROOT/build-tools/$BUILD_TOOLS" ] && \
+             [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ] && \
+             [ -d "$SDK_ROOT/cmake/$CMAKE_VERSION" ]; then
 
-            echo "Android SDK ditemukan di cache."
+            echo "Android SDK, NDK, dan CMake ditemukan di cache."
 
           else
 
@@ -127,9 +133,102 @@ jobs:
             "$SDKMANAGER" --install \
               "platform-tools" \
               "platforms;$ANDROID_PLATFORM" \
-              "build-tools;$BUILD_TOOLS"
+              "build-tools;$BUILD_TOOLS" \
+              "ndk;$NDK_VERSION" \
+              "cmake;$CMAKE_VERSION"
 
           fi
+
+      # ==========================================
+      # FFMPEG DECODER-ONLY CACHE & BUILD
+      # ==========================================
+
+      - name: Cache FFmpeg Decoder-Only (arm64-v8a)
+        id: cache-ffmpeg-dec
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-dec/out/arm64-v8a
+          key: ffmpeg-dec-7.0-arm64-${{ env.NDK_VERSION }}
+
+      - name: Build FFmpeg Decoder-Only (arm64-v8a)
+        if: steps.cache-ffmpeg-dec.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq make yasm nasm pkg-config
+
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          TOOLCHAIN="$SDK_ROOT/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64"
+          API=24
+          OUT="$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
+
+          mkdir -p "$RUNNER_TEMP/ffmpeg-dec"
+          git clone --depth 1 --branch release/7.0 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffmpeg-dec/src"
+          cd "$RUNNER_TEMP/ffmpeg-dec/src"
+
+          ./configure \
+            --prefix="$OUT" \
+            --enable-cross-compile \
+            --target-os=android \
+            --arch=aarch64 \
+            --cpu=armv8-a \
+            --cc="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang" \
+            --cxx="$TOOLCHAIN/bin/aarch64-linux-android${API}-clang++" \
+            --strip="$TOOLCHAIN/bin/llvm-strip" \
+            --enable-shared \
+            --disable-static \
+            --disable-programs \
+            --disable-doc \
+            --disable-everything \
+            --disable-avdevice \
+            --disable-avfilter \
+            --disable-postproc \
+            --disable-network \
+            --enable-avcodec \
+            --enable-avutil \
+            --enable-swscale \
+            --enable-avformat \
+            --enable-demuxer=mov,matroska,webm,ogg,wav,flac,avi,mpegts \
+            --enable-parser=hevc,h264,vp9,vp8,av1,aac,ac3,opus,flac \
+            --enable-decoder=hevc,h264,vp9,vp8,av1,aac,ac3,eac3,flac,alac,opus,vorbis,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le \
+            --enable-small \
+            --extra-cflags="-Os -fPIC" \
+            --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,-s"
+
+          make -j"$(nproc)"
+          make install
+
+      # ==========================================
+      # BUILD AEROSHI SW DECODER JNI BRIDGE
+      # ==========================================
+
+      - name: Build libaeroshiswdec.so (arm64-v8a)
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_DIR="$SDK_ROOT/ndk/$NDK_VERSION"
+          CMAKE_BIN="$SDK_ROOT/cmake/$CMAKE_VERSION/bin/cmake"
+          NINJA_BIN="$SDK_ROOT/cmake/$CMAKE_VERSION/bin/ninja"
+          FFMPEG_DEC_DIR="$RUNNER_TEMP/ffmpeg-dec/out/arm64-v8a"
+          BUILD_DIR="$RUNNER_TEMP/aeroshi-swdec-build"
+
+          "$CMAKE_BIN" -S cpp -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-24 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFFMPEG_DEC_DIR="$FFMPEG_DEC_DIR"
+
+          "$CMAKE_BIN" --build "$BUILD_DIR" --parallel
+
+          mkdir -p jniLibs/arm64-v8a
+          cp -f "$BUILD_DIR/libaeroshiswdec.so" jniLibs/arm64-v8a/
+          cp -f "$FFMPEG_DEC_DIR/lib/"*.so jniLibs/arm64-v8a/
+          chmod 755 jniLibs/arm64-v8a/*.so
+
+          echo "Built SW decoder libs:"
+          ls -lh jniLibs/arm64-v8a/
 
       # ==========================================
       # DAV1D CACHE

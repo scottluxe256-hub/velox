@@ -317,12 +317,9 @@ private fun buildPreviewPlayer(
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink =
             DefaultAudioSink.Builder(context)
-                // Matikan passthrough AC3/EAC3 & paksa ke jalur PCM 16-bit aman
-                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                .setEnableFloatOutput(false)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(arrayOf(To16BitPcmAudioProcessor()))
-                .build()
+              .setEnableFloatOutput(false)
+              .setAudioProcessors(arrayOf(To16BitPcmAudioProcessor()))
+              .build()
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(forceSoftwareVideo))
         // PREFER agar media3-decoder-ffmpeg otomatis dipakai untuk audio (AC3, EAC3, FLAC, ALAC, PCM 24/32-bit, dll.)
