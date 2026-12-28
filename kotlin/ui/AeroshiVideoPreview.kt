@@ -91,15 +91,15 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                             else state.seekBy(10_000L)
                         },
                         onLongPress = {
-                            state.setSpeed2x(true)
+                          state.toggleSpeed2x(true)
                         },
                         onPress = {
-                            try {
-                                awaitRelease()
-                            } finally {
-                                if (state.isSpeed2x) state.setSpeed2x(false)
-                            }
-                        },
+                          try {
+                          awaitRelease()
+                          } finally {
+                           if (state.isSpeed2x) state.toggleSpeed2x(false)
+                          }
+                       },
                     )
                 },
             contentAlignment = Alignment.Center,

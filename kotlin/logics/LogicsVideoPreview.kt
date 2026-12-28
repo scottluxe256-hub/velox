@@ -131,7 +131,7 @@ class VideoPreviewState(
         seekFeedbackDir = 0
     }
 
-    fun setSpeed2x(enabled: Boolean) {
+    fun toggleSpeed2x(enabled: Boolean) {
         if (isSpeed2x == enabled) return
         isSpeed2x = enabled
         if (enabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
