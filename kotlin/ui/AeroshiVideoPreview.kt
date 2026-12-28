@@ -71,12 +71,6 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(AeroshiColors.PreviewBg).statusBarsPadding()) {
-        Column(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).padding(16.dp, 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-            Spacer(Modifier.height(2.dp))
-            Text(meta, color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
         Box(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).padding(16.dp, 10.dp)) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.preview_title), color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -142,6 +136,7 @@ private fun AeroshiVideoPreviewScreen(state: VideoPreviewState) {
                         modifier = videoMod,
                         factory = { ctx ->
                             android.view.SurfaceView(ctx).apply {
+                                setZOrderMediaOverlay(true)
                                 holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                     override fun surfaceCreated(holder: android.view.SurfaceHolder) {
                                         AeroshiSwDecoderBridge.nativeStart(res.tempFile.absolutePath, holder.surface)
