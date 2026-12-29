@@ -108,10 +108,11 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
 
-    val media3Version = "1.11.1"
+    val media3Version = "1.5.0"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-decoder:$media3Version")
+    implementation("io.github.anilbeesetti:nextlib-media3ext:1.5.0-0.9.0")
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("com.composables:icons-lucide-cmp:2.2.1")
 

@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.scott.aeroshi.R
 import com.scott.aeroshi.ui.AeroshiMediaFolder
 import com.scott.aeroshi.ui.AeroshiMediaHelper
@@ -337,7 +338,7 @@ private fun buildPreviewPlayer(
     startPositionMs: Long = 0L,
     autoPlay: Boolean = false,
 ): ExoPlayer {
-    val renderersFactory = object : DefaultRenderersFactory(context) {
+    val renderersFactory = object : NextRenderersFactory(context) {
         override fun buildAudioSink(
             context: Context,
             enableFloatOutput: Boolean,
@@ -373,34 +374,12 @@ private fun buildPreviewPlayer(
                 out,
             )
         }
-
-        override fun buildVideoRenderers(
-            context: Context,
-            extensionRendererMode: Int,
-            mediaCodecSelector: MediaCodecSelector,
-            enableDecoderFallback: Boolean,
-            eventHandler: android.os.Handler,
-            eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
-            allowedVideoJoiningTimeMs: Long,
-            out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
-        ) {
-            // Prioritaskan libdav1d.so untuk AV1 (.mp4 & .webm)
-            out.add(Dav1dVideoRenderer(eventHandler, eventListener))
-            // Lanjutkan dengan HW decoder untuk H.264/H.265/dll.
-            super.buildVideoRenderers(
-                context,
-                extensionRendererMode,
-                mediaCodecSelector,
-                enableDecoderFallback,
-                eventHandler,
-                eventListener,
-                allowedVideoJoiningTimeMs,
-                out,
-            )
-        }
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(report, forceSoftwareVideo))
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setExtensionRendererMode(
+            if (forceSoftwareVideo) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        )
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
