@@ -375,10 +375,7 @@ private fun buildPreviewPlayer(
         }
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(report, forceSoftwareVideo))
-        .setExtensionRendererMode(
-            if (forceSoftwareVideo) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-            else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-        )
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
         .setEnableDecoderFallback(true)
 
     return ExoPlayer.Builder(context, renderersFactory)
