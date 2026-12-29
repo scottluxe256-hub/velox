@@ -18,14 +18,7 @@ android {
         version = release(37) {
             minorApiLevel = 1
         }
-
-    externalNativeBuild {
-        cmake {
-            path = file("cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
     }
-}
 
     defaultConfig {
         applicationId = "com.scott.aeroshi"
