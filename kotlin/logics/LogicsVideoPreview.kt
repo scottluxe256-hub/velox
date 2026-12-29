@@ -27,7 +27,6 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
-import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.scott.aeroshi.R
 import com.scott.aeroshi.ui.AeroshiMediaFolder
 import com.scott.aeroshi.ui.AeroshiMediaHelper
@@ -338,7 +337,7 @@ private fun buildPreviewPlayer(
     startPositionMs: Long = 0L,
     autoPlay: Boolean = false,
 ): ExoPlayer {
-    val renderersFactory = object : NextRenderersFactory(context) {
+    val renderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
             context: Context,
             enableFloatOutput: Boolean,

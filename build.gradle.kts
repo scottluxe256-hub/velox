@@ -112,7 +112,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-decoder:$media3Version")
-    implementation("io.github.anilbeesetti:nextlib-media3ext:1.5.0-0.9.0")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("com.composables:icons-lucide-cmp:2.2.1")
 
