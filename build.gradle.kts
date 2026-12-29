@@ -18,7 +18,14 @@ android {
         version = release(37) {
             minorApiLevel = 1
         }
+
+    externalNativeBuild {
+        cmake {
+            path = file("cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
+}
 
     defaultConfig {
         applicationId = "com.scott.aeroshi"
@@ -112,7 +119,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-decoder:$media3Version")
-    implementation("androidx.media3:media3-decoder-av1:$media3Version")
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
     implementation("com.composables:icons-lucide-cmp:2.2.1")
 
