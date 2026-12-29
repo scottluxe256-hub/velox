@@ -373,6 +373,31 @@ private fun buildPreviewPlayer(
                 out,
             )
         }
+
+        override fun buildVideoRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            eventHandler: android.os.Handler,
+            eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+            allowedVideoJoiningTimeMs: Long,
+            out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+        ) {
+            // Prioritaskan libdav1d.so untuk AV1 (.mp4 & .webm)
+            out.add(Dav1dVideoRenderer(eventHandler, eventListener))
+            // Lanjutkan dengan HW decoder untuk H.264/H.265/dll.
+            super.buildVideoRenderers(
+                context,
+                extensionRendererMode,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                eventHandler,
+                eventListener,
+                allowedVideoJoiningTimeMs,
+                out,
+            )
+        }
     }
         .setMediaCodecSelector(createFlexibleCodecSelector(report, forceSoftwareVideo))
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
