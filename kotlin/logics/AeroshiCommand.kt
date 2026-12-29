@@ -403,6 +403,7 @@ object AeroshiCommand {
             passes += FfmpegPass("trim_hw", trimArgs)
         }
         return AeroshiResult.Ok(passes)
+    }
 
     private fun appendMetadataAndTitle(args: MutableList<String>, cfg: PresetConfig) {
         if (cfg.stripMetadata) args += listOf("-map_metadata", "-1", "-map_chapters", "-1")
