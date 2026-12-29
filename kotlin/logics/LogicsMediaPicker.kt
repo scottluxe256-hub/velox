@@ -96,7 +96,7 @@ object AeroshiMediaPickerHelper {
 
         val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
 
-        runCatching {
+        try {
             context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { c ->
                 val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameIdx = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
@@ -140,7 +140,7 @@ object AeroshiMediaPickerHelper {
                     )
                 }
             }
-        }
+        } catch (_: Throwable) { }
         results
     }
 

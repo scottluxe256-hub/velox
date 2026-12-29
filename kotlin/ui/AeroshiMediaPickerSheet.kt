@@ -44,6 +44,7 @@ fun AeroshiMediaPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    @Suppress("DEPRECATION")
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val allLabel = stringResource(R.string.picker_folder_all)
 

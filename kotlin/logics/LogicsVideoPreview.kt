@@ -344,7 +344,6 @@ private fun buildPreviewPlayer(
             enableAudioTrackPlaybackParams: Boolean,
         ): AudioSink =
             DefaultAudioSink.Builder(context)
-                .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
                 .setEnableFloatOutput(false)
                 .setEnableAudioTrackPlaybackParams(true)
                 .setAudioProcessors(

@@ -290,6 +290,13 @@ private fun cleanupHwPadTemps(tempDir: String) {
     }
 }
 
+private fun cleanupHeicTemps(tempDir: String) {
+    if (tempDir.isBlank()) return
+    val dir = File(tempDir)
+    deleteQuietly(File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME))
+    deleteQuietly(File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME))
+}
+
     private fun parseDurationMs(raw: String): Long {
         val p = raw.split(':'); if (p.size != 3) return 0L
         fun num(s: String) = s.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
