@@ -44,7 +44,22 @@ object AeroshiRunner {
                 return built
             }
         }
-        return runCompression(ffmpegPath, passes, resolved, onProgress)
+        val firstAttempt = runCompression(ffmpegPath, passes, resolved, onProgress)
+
+        // Fallback otomatis ke CPU decoder bila HW decoder (av1/vp9/h264/h265) gagal atau 0 frame
+        if (firstAttempt is AeroshiResult.Err &&
+            firstAttempt.error.code == "ERR_FFMPEG_FAILED" &&
+            !resolved.hwDecoderCodec.isNullOrBlank()
+        ) {
+            Log.w(RUNNER_TAG, "HW decoder '${resolved.hwDecoderCodec}' gagal, fallback ke CPU decoder...")
+            val cpuRequest = resolved.copy(hwDecoderCodec = null)
+            val cpuPasses = when (val built = AeroshiCommand.buildPasses(cpuRequest)) {
+                is AeroshiResult.Ok -> built.value
+                is AeroshiResult.Err -> return firstAttempt
+            }
+            return runCompression(ffmpegPath, cpuPasses, cpuRequest, onProgress)
+        }
+        return firstAttempt
     }
 
     fun probeVideo(ffmpegPath: String, inputPath: String): AeroshiResult<MediaProbe> {
@@ -242,6 +257,7 @@ try {
             return AeroshiResult.Ok(request.outputPath)
         } finally {
             if (isMultiPass) cleanupTwoPassLogs(request.tempDir)
+            if (isMultiPass) cleanupHwPadTemps(request.tempDir)
             if (isHeic) cleanupHeicTemps(request.tempDir)
         }
     }
@@ -267,11 +283,11 @@ private fun cleanupTwoPassLogs(tempDir: String) {
     }
 }
 
-private fun cleanupHeicTemps(tempDir: String) {
+private fun cleanupHwPadTemps(tempDir: String) {
     if (tempDir.isBlank()) return
-    val dir = File(tempDir)
-    deleteQuietly(File(dir, HeicMuxer.HEIC_COLOR_TEMP_NAME))
-    deleteQuietly(File(dir, HeicMuxer.HEIC_ALPHA_TEMP_NAME))
+    File(tempDir).listFiles()?.forEach {
+        if (it.name.startsWith("aeroshi_hw_pad_")) deleteQuietly(it)
+    }
 }
 
     private fun parseDurationMs(raw: String): Long {

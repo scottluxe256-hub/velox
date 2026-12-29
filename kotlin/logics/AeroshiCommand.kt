@@ -308,7 +308,7 @@ object AeroshiCommand {
             val forceCfr = filterPlan.forceCfr || (rc == RateControl.CBR && rawVideoCodec in X26X_CODECS)
             val widthHint = cfg.width ?: cfg.shortSide
             val hwVf = if (useHwPadTrim) {
-                val padFilter = "tpad=start_duration=1:start_mode=clone"
+                val padFilter = "tpad=start_duration=2:start_mode=clone"
                 filterPlan.vf?.let { "$it,$padFilter" } ?: padFilter
             } else {
                 filterPlan.vf
@@ -379,7 +379,18 @@ object AeroshiCommand {
             ),
         ).getOrThrow()
 
-        args += audioPlan.args
+        if (hwTrimTempPath != null && audioMode == "encode") {
+            val delayedAudioArgs = audioPlan.args.toMutableList()
+            val afIdx = delayedAudioArgs.indexOf("-af")
+            if (afIdx >= 0 && afIdx + 1 < delayedAudioArgs.size) {
+                delayedAudioArgs[afIdx + 1] = "adelay=2000:all=1,${delayedAudioArgs[afIdx + 1]}"
+            } else {
+                delayedAudioArgs.addAll(listOf("-af", "adelay=2000:all=1"))
+            }
+            args += delayedAudioArgs
+        } else {
+            args += audioPlan.args
+        }
         if (audioPlan.needShortest) args += "-shortest"
 
         appendMetadataAndTitle(args, cfg)
@@ -393,7 +404,7 @@ object AeroshiCommand {
         if (hwTrimTempPath != null) {
             val trimArgs = mutableListOf(
                 "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
-                "-ss", "1",
+                "-ss", "2",
                 "-i", hwTrimTempPath,
                 "-c", "copy",
             )
