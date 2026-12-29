@@ -477,7 +477,13 @@ fun rememberVideoPreviewState(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                var hasVideoGroup = false
+                var hasSupportedVideo = false
                 for (group in tracks.groups) {
+                    if (group.type == C.TRACK_TYPE_VIDEO) {
+                        hasVideoGroup = true
+                        if (group.isSupported) hasSupportedVideo = true
+                    }
                     if (!group.isSelected) continue
                     for (i in 0 until group.length) {
                         if (!group.isTrackSelected(i)) continue
@@ -487,6 +493,27 @@ fun rememberVideoPreviewState(
                         } else if (group.type == C.TRACK_TYPE_AUDIO && state.detectedAudioCodec.isBlank()) {
                             state.detectedAudioCodec = formatCodecShortLabel(fmt.sampleMimeType, isAudio = true)
                         }
+                    }
+                }
+                if (!state.isAudio && hasVideoGroup && !hasSupportedVideo && !state.isClosingNow) {
+                    if (!state.usingSoftwareFallback) {
+                        val resumePos = activePlayer.currentPosition.coerceAtLeast(0L)
+                        val shouldResume = activePlayer.playWhenReady
+                        state.usingSoftwareFallback = true
+                        state.positionMs = resumePos
+                        state.player = buildPreviewPlayer(
+                            context = context,
+                            file = result.tempFile,
+                            report = codecReport,
+                            useSpeakerProfile = currentSpeakerRoute,
+                            forceSoftwareVideo = true,
+                            startPositionMs = resumePos,
+                            autoPlay = shouldResume,
+                        )
+                    } else {
+                        state.isPlaying = false
+                        state.isUnsupported = true
+                        state.unsupportedMessage = context.getString(R.string.preview_unsupported_hw_sub)
                     }
                 }
             }

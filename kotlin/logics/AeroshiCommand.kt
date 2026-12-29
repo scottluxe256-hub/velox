@@ -287,11 +287,13 @@ object AeroshiCommand {
         }
 
         val passes = mutableListOf<FfmpegPass>()
+        var hwTrimTempPath: String? = null
         if (isVideoCopy) {
             args += listOf("-c:v", "copy")
         } else {
             val codec = parseVideoCodec(rawVideoCodec)
                 ?: return invalidConfig("video_codec '$rawVideoCodec' tidak didukung")
+            val useHwPadTrim = codec.isMediaCodec
             val rc = RateControl.parse(cfg.rateControl)
             val useTwoPass = cfg.twoPass && rc == RateControl.VBR && rawVideoCodec in TWO_PASS_CODECS
             val fpsHint = (cfg.targetFps ?: request.sourceFps?.roundToInt())?.takeIf { it > 0 }
@@ -305,9 +307,19 @@ object AeroshiCommand {
             }
             val forceCfr = filterPlan.forceCfr || (rc == RateControl.CBR && rawVideoCodec in X26X_CODECS)
             val widthHint = cfg.width ?: cfg.shortSide
+            val hwVf = if (useHwPadTrim) {
+                val padFilter = "tpad=start_duration=1:start_mode=clone"
+                filterPlan.vf?.let { "$it,$padFilter" } ?: padFilter
+            } else {
+                filterPlan.vf
+            }
+
+            if (useHwPadTrim) {
+                hwTrimTempPath = File(request.tempDir, "aeroshi_hw_pad_${System.currentTimeMillis()}.${ext.ifBlank { "mp4" }}").path
+            }
 
             fun pushVideoArgs(target: MutableList<String>, pass: VideoPass?) {
-                filterPlan.vf?.let { target += listOf("-vf", it) }
+                hwVf?.let { target += listOf("-vf", it) }
                 if (forceCfr) {
                     target += listOf("-fps_mode", "cfr")
                     (filterPlan.outputRate ?: filterPlan.effectiveFps?.toString())?.let { target += listOf("-r", it) }
@@ -373,11 +385,24 @@ object AeroshiCommand {
         appendMetadataAndTitle(args, cfg)
         if (isMp4) args += listOf("-movflags", "+faststart")
         args += listOf("-avoid_negative_ts", "make_zero")
-        args += request.outputPath
+        val finalTarget = hwTrimTempPath ?: request.outputPath
+        args += finalTarget
 
         passes += FfmpegPass(if (passes.isEmpty()) "encoding" else "pass2", args)
+
+        if (hwTrimTempPath != null) {
+            val trimArgs = mutableListOf(
+                "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
+                "-ss", "1",
+                "-i", hwTrimTempPath,
+                "-c", "copy",
+            )
+            appendMetadataAndTitle(trimArgs, cfg)
+            if (isMp4) trimArgs += listOf("-movflags", "+faststart")
+            trimArgs += listOf("-avoid_negative_ts", "make_zero", request.outputPath)
+            passes += FfmpegPass("trim_hw", trimArgs)
+        }
         return AeroshiResult.Ok(passes)
-    }
 
     private fun appendMetadataAndTitle(args: MutableList<String>, cfg: PresetConfig) {
         if (cfg.stripMetadata) args += listOf("-map_metadata", "-1", "-map_chapters", "-1")
@@ -421,7 +446,6 @@ object AeroshiCommand {
                     "-b:v", "${br}k",
                     "-g", "$gop",
                     "-force_key_frames", "0",
-                    "-bf", "0",
                 ),
             )
             if (isProfileAllowed(codec, p.profile)) {

@@ -95,39 +95,18 @@ class PreviewAudioBooster(context: Context) {
             try {
                 val config = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,
-                    2,        // Stereo-safe
-                    true, 3,  // Pre-EQ 3-band aktif (contour ringan speaker HP)
-                    true, 3,  // MBC 3-band aktif (kompresi halus ala YouTube/MLBB)
-                    false, 0, // Post-EQ off
-                    true,     // Limiter pengaman on
+                    2,         // Stereo-safe
+                    false, 0,  // Pre-EQ off (hindari sember/pecah)
+                    false, 0,  // MBC off (hindari pumping & over-gain)
+                    false, 0,  // Post-EQ off
+                    true,      // Limiter pengaman on
                 ).build()
 
                 val dp = DynamicsProcessing(0, sessionId, config)
                 createdDp = dp
                 dp.setInputGainAllChannelsTo(TARGET_GAIN_DB)
 
-                // MBC 3-band: sedikit diturunkan dari racikan AudioBoosterService (+12dB)
-                // supaya tetap lantang setara VLC/YouTube tapi tidak terasa over.
-                val thresholds = floatArrayOf(-20.0f, -22.0f, -20.0f)
-                val ratios     = floatArrayOf(2.8f,   3.0f,   2.5f)
-                val postGains  = floatArrayOf(3.5f,   4.0f,   3.0f)
-
-                val mbc = config.getMbcByChannelIndex(0)
-                mbc.setEnabled(true)
-                for (band in 0 until 3) {
-                    mbc.getBand(band).apply {
-                        isEnabled = true
-                        attackTime = 3.0f
-                        releaseTime = 70.0f
-                        threshold = thresholds[band]
-                        ratio = ratios[band]
-                        kneeWidth = 6.0f
-                        postGain = postGains[band]
-                    }
-                }
-                dp.setMbcAllChannelsTo(mbc)
-
-                // Limiter pengaman di -0.3 dBFS dengan release cepat (35 ms)
+                // Limiter pengaman di -0.5 dBFS biar kencang +8 dB tetap bulat tanpa sember
                 val limiter = config.getLimiterByChannelIndex(0)
                 limiter.setEnabled(true)
                 limiter.setAttackTime(1.0f)
@@ -234,8 +213,8 @@ class PreviewAudioBooster(context: Context) {
     companion object {
         private const val TARGET_GAIN_DB = 9.0f
         private const val TARGET_GAIN_MB = 800
-        private const val LIMITER_THRESHOLD_DB = -0.3f
-        private const val LIMITER_RELEASE_MS = 35.0f
+        private const val LIMITER_THRESHOLD_DB = -0.5f
+        private const val LIMITER_RELEASE_MS = 40.0f
 
         fun isBuiltInSpeaker(context: Context): Boolean {
             val manager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
