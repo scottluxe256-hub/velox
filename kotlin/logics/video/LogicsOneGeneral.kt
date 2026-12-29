@@ -431,6 +431,7 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     val isModifiedFromPreset: Boolean get() = isCustom && sourcePresetName != null
     val canResetToSource: Boolean get() = isCustom && ((sourcePresetId != null && oneTopState.presets.any { it.tuneProfile == sourcePresetId }) || baselineSnapshot != null)
     val activeHwCapability: HardwareCodecCapability? get() = if (videoCodec.isHw) codecReport.getHwEncoder(videoCodec.id) else null
+    val availableRateControlModes: List<VideoRateControlMode> get() = if (videoCodec.isHw) listOf(VideoRateControlMode.VBR, VideoRateControlMode.CBR) else VideoRateControlMode.entries
     val showPrecisionPass: Boolean get() = rateControl == VideoRateControlMode.VBR && videoCodec.supportsTwoPassVbr
     val bitrateRangeKbps: IntRange get() = activeHwCapability?.let { val lo = it.minBitrateKbps.coerceAtLeast(50); lo..it.maxBitrateKbps.coerceAtLeast(lo) } ?: 200..50_000
 
@@ -590,7 +591,8 @@ class OneGeneralState(private val context: Context, private val haptic: HapticFe
     }
 
     private fun enforceHwLimits() {
-        val hw = activeHwCapability ?: return; pixFmt = if ("10" in pixFmt && hw.supports10Bit) "p010le" else "nv12"; videoBitrateKbps = videoBitrateKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
+        val hw = activeHwCapability ?: return; if (rateControl == VideoRateControlMode.CRF) rateControl = VideoRateControlMode.VBR
+        pixFmt = if ("10" in pixFmt && hw.supports10Bit) "p010le" else "nv12"; videoBitrateKbps = videoBitrateKbps.coerceIn(bitrateRangeKbps.first, bitrateRangeKbps.last)
         if (!isResolutionSupported(shortSide)) { val ps = oneTopState.pickedVideo?.probe?.let { min(it.width, it.height) }; shortSide = hw.supportedShortSides.filter { ps == null || ps <= 0 || it <= ps }.maxOrNull() ?: hw.supportedShortSides.firstOrNull() }
         enforceHwFpsOnly()
     }

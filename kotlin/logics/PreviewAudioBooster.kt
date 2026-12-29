@@ -106,79 +106,33 @@ class PreviewAudioBooster(context: Context) {
                 createdDp = dp
                 dp.setInputGainAllChannelsTo(TARGET_GAIN_DB)
 
-                // Pre-EQ: kurangi sub-bass <85 Hz yang bikin speaker HP mendem, jaga vokal tetap jernih
-                val preEq = config.getPreEqByChannelIndex(0)
-                preEq.setEnabled(true)
-                preEq.getBand(0).apply {
-                    isEnabled = true
-                    cutoffFrequency = 85.0f
-                    gain = -3.0f
-                }
-                preEq.getBand(1).apply {
-                    isEnabled = true
-                    cutoffFrequency = 1200.0f
-                    gain = 1.5f
-                }
-                preEq.getBand(2).apply {
-                    isEnabled = true
-                    cutoffFrequency = 4500.0f
-                    gain = 1.0f
-                }
-                dp.setPreEqAllChannelsTo(preEq)
+                // MBC 3-band: sedikit diturunkan dari racikan AudioBoosterService (+12dB)
+                // supaya tetap lantang setara VLC/YouTube tapi tidak terasa over.
+                val thresholds = floatArrayOf(-20.0f, -22.0f, -20.0f)
+                val ratios     = floatArrayOf(2.8f,   3.0f,   2.5f)
+                val postGains  = floatArrayOf(3.5f,   4.0f,   3.0f)
 
-                // MBC 3-band: bikin dinamika tebal, lantang, dan lembut di volume sama
                 val mbc = config.getMbcByChannelIndex(0)
                 mbc.setEnabled(true)
-                // Band 0: Low (0 - 250 Hz)
-                mbc.getBand(0).apply {
-                    isEnabled = true
-                    cutoffFrequency = 250.0f
-                    attackTime = 8.0f
-                    releaseTime = 80.0f
-                    ratio = 2.5f
-                    threshold = -14.0f
-                    kneeWidth = 4.0f
-                    noiseGateThreshold = -70.0f
-                    expanderRatio = 1.0f
-                    preGain = 1.0f
-                    postGain = 2.0f
-                }
-                // Band 1: Mid (250 - 3000 Hz) -> area vokal & efek game
-                mbc.getBand(1).apply {
-                    isEnabled = true
-                    cutoffFrequency = 3000.0f
-                    attackTime = 5.0f
-                    releaseTime = 60.0f
-                    ratio = 2.2f
-                    threshold = -16.0f
-                    kneeWidth = 4.0f
-                    noiseGateThreshold = -70.0f
-                    expanderRatio = 1.0f
-                    preGain = 1.5f
-                    postGain = 2.5f
-                }
-                // Band 2: High (3000 Hz ke atas) -> jaga kejelasan tanpa menusuk telinga
-                mbc.getBand(2).apply {
-                    isEnabled = true
-                    cutoffFrequency = 12000.0f
-                    attackTime = 4.0f
-                    releaseTime = 50.0f
-                    ratio = 2.0f
-                    threshold = -15.0f
-                    kneeWidth = 4.0f
-                    noiseGateThreshold = -70.0f
-                    expanderRatio = 1.0f
-                    preGain = 1.0f
-                    postGain = 2.0f
+                for (band in 0 until 3) {
+                    mbc.getBand(band).apply {
+                        isEnabled = true
+                        attackTime = 3.0f
+                        releaseTime = 70.0f
+                        threshold = thresholds[band]
+                        ratio = ratios[band]
+                        kneeWidth = 6.0f
+                        postGain = postGains[band]
+                    }
                 }
                 dp.setMbcAllChannelsTo(mbc)
 
-                // Limiter pengaman dengan release cepat (40 ms) supaya tidak terasa drop
+                // Limiter pengaman di -0.3 dBFS dengan release cepat (35 ms)
                 val limiter = config.getLimiterByChannelIndex(0)
                 limiter.setEnabled(true)
                 limiter.setAttackTime(1.0f)
                 limiter.setReleaseTime(LIMITER_RELEASE_MS)
-                limiter.setRatio(8.0f)
+                limiter.setRatio(10.0f)
                 limiter.setThreshold(LIMITER_THRESHOLD_DB)
                 limiter.setPostGain(0.0f)
                 dp.setLimiterAllChannelsTo(limiter)
@@ -278,10 +232,10 @@ class PreviewAudioBooster(context: Context) {
     }
 
     companion object {
-        private const val TARGET_GAIN_DB = 4.5f
+        private const val TARGET_GAIN_DB = 9.0f
         private const val TARGET_GAIN_MB = 800
-        private const val LIMITER_THRESHOLD_DB = -0.5f
-        private const val LIMITER_RELEASE_MS = 40.0f
+        private const val LIMITER_THRESHOLD_DB = -0.3f
+        private const val LIMITER_RELEASE_MS = 35.0f
 
         fun isBuiltInSpeaker(context: Context): Boolean {
             val manager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager

@@ -372,6 +372,7 @@ object AeroshiCommand {
 
         appendMetadataAndTitle(args, cfg)
         if (isMp4) args += listOf("-movflags", "+faststart")
+        args += listOf("-avoid_negative_ts", "make_zero")
         args += request.outputPath
 
         passes += FfmpegPass(if (passes.isEmpty()) "encoding" else "pass2", args)
@@ -407,10 +408,22 @@ object AeroshiCommand {
         val fpsScale = ((fpsHint ?: 30).coerceAtLeast(1) / 30.0).pow(0.65).coerceIn(0.12, 3.8)
         val br = cfg.videoBitrateKbps?.takeIf { it > 0 }?.coerceIn(50, 150_000)
             ?: (base * resScale * crfScale * fpsScale).roundToInt().coerceIn(100, 80_000)
-        val gop = p.gopSize?.takeIf { it > 0 } ?: p.preset.defaultGop(fpsHint).first
+         val maxHwGop = (fpsHint ?: 30).coerceIn(15, 60)
+        val gop = (p.gopSize?.takeIf { it > 0 } ?: p.preset.defaultGop(fpsHint).first).coerceAtMost(maxHwGop)
 
         return buildList {
-            addAll(listOf("-c:v", codec.encoder, "-ndk_codec", "1", "-pix_fmt", pixFmt, "-bitrate_mode", mode, "-b:v", "${br}k", "-g", "$gop"))
+            addAll(
+                listOf(
+                    "-c:v", codec.encoder,
+                    "-ndk_codec", "1",
+                    "-pix_fmt", pixFmt,
+                    "-bitrate_mode", mode,
+                    "-b:v", "${br}k",
+                    "-g", "$gop",
+                    "-force_key_frames", "0",
+                    "-bf", "0",
+                ),
+            )
             if (isProfileAllowed(codec, p.profile)) {
                 p.profile.wire?.let { addAll(listOf("-profile:v", it)) }
             }

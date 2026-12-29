@@ -41,7 +41,7 @@ fun AeroshiOneGeneralSection(state: OneGeneralState, horizontalPad: Dp, modifier
                         Text(stringResource(R.string.general_rate_control), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(when (state.rateControl) { VideoRateControlMode.CRF -> R.string.general_rc_tag_crf; VideoRateControlMode.VBR -> R.string.general_rc_tag_vbr; VideoRateControlMode.CBR -> R.string.general_rc_tag_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp)
                     }
-                    AeroshiPillSelector(VideoRateControlMode.entries.map { it to it.label }, state.rateControl, enabled, state::onSelectRateControl)
+                    AeroshiPillSelector(state.availableRateControlModes.map { it to it.label }, state.rateControl, enabled, state::onSelectRateControl)
                     Text(stringResource(when { state.videoCodec.isHw && state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_hw_crf; state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_crf; state.rateControl == VideoRateControlMode.VBR -> R.string.general_rc_desc_vbr; else -> R.string.general_rc_desc_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 AeroshiDivider()
