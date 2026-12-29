@@ -41,7 +41,11 @@ class Dav1dVideoRenderer(
         isEnded = false
     }
 
-    override fun onPositionReset(positionUs: Long, joining: Boolean) {
+    override fun onPositionReset(
+        positionUs: Long,
+        joining: Boolean,
+        sampleStreamIsResetToKeyFrame: Boolean,
+    ) {
         decoder?.flush()
         isEnded = false
     }
