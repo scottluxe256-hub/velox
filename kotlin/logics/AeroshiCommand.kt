@@ -404,7 +404,7 @@ object AeroshiCommand {
         if (hwTrimTempPath != null) {
             val trimArgs = mutableListOf(
                 "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
-                "-ss", "2",
+                "-ss", "2.05",
                 "-i", hwTrimTempPath,
                 "-c", "copy",
             )
@@ -457,7 +457,7 @@ object AeroshiCommand {
                     "-bitrate_mode", mode,
                     "-b:v", "${br}k",
                     "-g", "$gop",
-                    "-force_key_frames", "0",
+                    "-force_key_frames", "0,2",
                 ),
             )
             if (isProfileAllowed(codec, p.profile)) {
