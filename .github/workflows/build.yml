@@ -141,23 +141,12 @@ jobs:
           fi
 
       # ==========================================
-      # DAV1D CACHE
-      # ==========================================
-
-      - name: Cache libdav1d
-        uses: actions/cache@v4
-        with:
-          path: jniLibs/arm64-v8a/libdav1d.so
-          key: libdav1d-arm64-1.1.0
-
-      # ==========================================
       # NATIVE LIBRARIES
       # ==========================================
 
       - name: Download Native Libraries
         env:
           FFMPEG_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so
-          DAV1D_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/1.1.0/libdav1d.so
         shell: bash
         run: |
           mkdir -p jniLibs/arm64-v8a
@@ -175,18 +164,7 @@ jobs:
             rm -f jniLibs/arm64-v8a/libffmpeg.so
 
           fi
-
-          if [ ! -s jniLibs/arm64-v8a/libdav1d.so ]; then
-
-            echo "Downloading dav1d..."
-
-            curl -fL "$DAV1D_URL" \
-              -o jniLibs/arm64-v8a/libdav1d.so
-
-            chmod 755 jniLibs/arm64-v8a/libdav1d.so
-
-          fi
-
+          
           ls -lh jniLibs/arm64-v8a/
           file jniLibs/arm64-v8a/*.so
           
