@@ -115,7 +115,7 @@ object AeroshiCommand {
     private val MP4_EXTS = setOf("mp4", "mov", "m4v")
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "gif", "bmp", "tiff")
     private val AUDIO_EXTS = setOf("m4a", "opus", "ogg", "flac", "wav", "ac3", "eac3", "mp3")
-    private val HW_DECODERS = setOf("h264_mediacodec", "hevc_mediacodec", "av1_mediacodec", "vp9_mediacodec")
+    private val HW_DECODERS = setOf("h264_mediacodec", "hevc_mediacodec")
     private val TWO_PASS_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc", "vp9", "libvpx-vp9")
     private val X26X_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc")
     private val VALID_MC_PIX_FMTS = setOf("nv12", "yuv420p", "p010le", "yuv420p10le")
