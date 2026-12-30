@@ -6,6 +6,7 @@ import java.io.File
 object HeicMuxer {
     const val HEIC_COLOR_TEMP_NAME = "aeroshi_heic_color.h265"
     const val HEIC_ALPHA_TEMP_NAME = "aeroshi_heic_alpha.h265"
+    const val TILE_SIZE = 512
     private const val MAX_U32 = 0xFFFF_FFFFL
     private const val MAX_U16 = 0xFFFF
 
@@ -90,7 +91,10 @@ object HeicMuxer {
         }
     }.toByteArray()
 
-    private fun trimZeros(n: ByteArray): ByteArray { var e = n.size; while (e > 2 && n[e - 1] == 0.toByte()) e--; return if (e == n.size) n else n.copyOfRange(0, e) }
+    private fun trimZeros(n: ByteArray): ByteArray {
+        var e = n.size; while (e > 2 && n[e - 1] == 0.toByte()) e--
+        return if (e == n.size) n else n.copyOfRange(0, e)
+    }
 
     private fun parseSps(nal: ByteArray): SpsInfo {
         if (nal.size <= 2) fail("NALU SPS HEVC terlalu pendek.")
@@ -147,10 +151,28 @@ object HeicMuxer {
         return ByteArrayOutputStream().apply { box("hvcC", pay.toByteArray()) }.toByteArray()
     }
 
-    private fun infeV2(id: Int, flags: Int, name: String) = ByteArrayOutputStream().apply {
-        fullBox("infe", 2, flags, ByteArrayOutputStream().u16(id).u16(0).ascii("hvc1").raw(name.toByteArray(Charsets.UTF_8)).u8(0).toByteArray())
+    private fun infeV2(id: Int, flags: Int, itemType: String, name: String) = ByteArrayOutputStream().apply {
+        fullBox("infe", 2, flags, ByteArrayOutputStream().u16(id).u16(0).ascii(itemType).raw(name.toByteArray(Charsets.UTF_8)).u8(0).toByteArray())
     }.toByteArray()
 
+    private fun buildGridDescriptor(rows: Int, cols: Int, width: Long, height: Long): ByteArray {
+        val use32Bit = width > MAX_U16 || height > MAX_U16
+        return ByteArrayOutputStream().apply {
+            u8(0) // version
+            u8(if (use32Bit) 1 else 0) // flags: 1 = 32-bit width/height
+            u8((rows - 1) and 0xFF)
+            u8((cols - 1) and 0xFF)
+            if (use32Bit) {
+                u32(width).u32(height)
+            } else {
+                u16(width.toInt()).u16(height.toInt())
+            }
+        }.toByteArray()
+    }
+
+    /**
+     * Mux single-frame HEIC (legacy, tetap tersedia kalau resolusi <= 512px).
+     */
     fun muxHeic(colorHevc: ByteArray, alphaHevc: ByteArray?): Result<ByteArray> = runCatching {
         val color = parseHevc(colorHevc); val alpha = alphaHevc?.let(::parseHevc); val s = color.info
         val isMain8 = (s.generalProfileIdc == 1 || s.generalProfileIdc == 3) && s.bitDepthLumaMinus8 == 0 && s.bitDepthChromaMinus8 == 0 && s.chromaFormatIdc == 1
@@ -165,8 +187,8 @@ object HeicMuxer {
         metaPay.fullBox("pitm", 0, 0, ByteArrayOutputStream(2).u16(1).toByteArray())
 
         val count = if (alpha != null) 2 else 1
-        metaPay.fullBox("iinf", 0, 0, ByteArrayOutputStream().u16(count).raw(infeV2(1, 0, "Color"))
-            .apply { alpha?.let { raw(infeV2(2, 1, "Alpha")) } }.toByteArray())
+        metaPay.fullBox("iinf", 0, 0, ByteArrayOutputStream().u16(count).raw(infeV2(1, 0, "hvc1", "Color"))
+            .apply { alpha?.let { raw(infeV2(2, 1, "hvc1", "Alpha")) } }.toByteArray())
 
         if (alpha != null) {
             val iref = ByteArrayOutputStream().apply { box("auxl", ByteArrayOutputStream(6).u16(2).u16(1).u16(1).toByteArray()) }
@@ -184,8 +206,8 @@ object HeicMuxer {
                 fullBox("auxC", 0, 0, "urn:mpeg:hevc:2015:auxid:1\u0000".toByteArray(Charsets.UTF_8))
             }
         }
-        val ipma = ByteArrayOutputStream().u32(count.toLong()).u16(1).u8(4).raw(byteArrayOf(0x81.toByte(), 2, 3, 4))
-            .apply { if (alpha != null) u16(2).u8(3).raw(byteArrayOf(0x85.toByte(), 2, 0x86.toByte())) }
+        val ipma = ByteArrayOutputStream().u32(count.toLong()).u16(1).u8(4).raw(byteArrayOf(0x81.toByte(), 0x82.toByte(), 3, 4))
+            .apply { if (alpha != null) u16(2).u8(3).raw(byteArrayOf(0x85.toByte(), 0x82.toByte(), 0x86.toByte())) }
         val iprp = ByteArrayOutputStream().apply { box("ipco", ipco.toByteArray()); fullBox("ipma", 0, 0, ipma.toByteArray()) }
         metaPay.box("iprp", iprp.toByteArray())
 
@@ -200,12 +222,124 @@ object HeicMuxer {
         val meta = ByteArrayOutputStream().apply { fullBox("meta", 0, 0, metaPay.toByteArray()) }.toByteArray()
         val mdatTotal = 8L + cLen + (aLen ?: 0L); val mdatStart = ftyp.size.toLong() + meta.size.toLong() + 8L
         if (mdatTotal > MAX_U32 || mdatStart > MAX_U32 || (aLen != null && mdatStart + cLen > MAX_U32)) fail("Ukuran file HEIC melebihi 4 GB.")
-        // 12 (meta fullBox header) + ilocOffsetInMetaPay + 12 (iloc fullBox header) + cOffPos
         patchU32(meta, 12 + ilocOffsetInMetaPay + 12 + cOffPos, mdatStart)
         if (aOffPos != null) patchU32(meta, 12 + ilocOffsetInMetaPay + 12 + aOffPos, mdatStart + cLen)
 
         ByteArrayOutputStream((ftyp.size.toLong() + meta.size.toLong() + mdatTotal).toInt())
             .raw(ftyp).raw(meta).u32(mdatTotal).ascii("mdat").raw(color.mdat).apply { alpha?.let { raw(it.mdat) } }.toByteArray()
+    }
+
+    /**
+     * Mux Grid-Tiled HEIC (standar iPhone, wajib agar Google Photos & WhatsApp mau buka resolusi besar).
+     * Urutan [tilesHevc] harus row-major: baris 0 (kiri -> kanan), baris 1 (kiri -> kanan), dst.
+     */
+    fun muxHeicGrid(
+        tilesHevc: List<ByteArray>,
+        rows: Int,
+        cols: Int,
+        outputWidth: Long,
+        outputHeight: Long,
+    ): Result<ByteArray> = runCatching {
+        if (rows < 1 || cols < 1 || tilesHevc.size != rows * cols) {
+            fail("Jumlah tile HEIC (${tilesHevc.size}) tidak cocok dengan grid ${rows}x${cols}.")
+        }
+        if (tilesHevc.size == 1 && outputWidth <= TILE_SIZE && outputHeight <= TILE_SIZE) {
+            return muxHeic(tilesHevc[0], null)
+        }
+
+        val parsedTiles = tilesHevc.map(::parseHevc)
+        val first = parsedTiles[0]
+        val s = first.info
+        val isMain8 = (s.generalProfileIdc == 1 || s.generalProfileIdc == 3) &&
+            s.bitDepthLumaMinus8 == 0 && s.bitDepthChromaMinus8 == 0 && s.chromaFormatIdc == 1
+        val brand = if (isMain8) "heic" else "heix"
+
+        val ftyp = ByteArrayOutputStream().apply {
+            box("ftyp", ByteArrayOutputStream(16).ascii(brand).u32(0).ascii("mif1").ascii(brand).toByteArray())
+        }.toByteArray()
+
+        val gridItemId = 1
+        val totalItems = 1 + parsedTiles.size // item 1 = grid, item 2..N = hvc1 tiles
+
+        val metaPay = ByteArrayOutputStream()
+        metaPay.fullBox("hdlr", 0, 0, ByteArrayOutputStream(21).u32(0).ascii("pict").raw(ByteArray(12)).u8(0).toByteArray())
+        metaPay.fullBox("pitm", 0, 0, ByteArrayOutputStream(2).u16(gridItemId).toByteArray())
+
+        val iinfPay = ByteArrayOutputStream().u16(totalItems)
+        iinfPay.raw(infeV2(gridItemId, 0, "grid", "Color"))
+        for (i in parsedTiles.indices) {
+            iinfPay.raw(infeV2(gridItemId + 1 + i, 1, "hvc1", "Tile${i + 1}"))
+        }
+        metaPay.fullBox("iinf", 0, 0, iinfPay.toByteArray())
+
+        // iref dimg: item 1 (grid) mereferensikan semua tile (2..N)
+        val dimgPay = ByteArrayOutputStream().u16(gridItemId).u16(parsedTiles.size)
+        for (i in parsedTiles.indices) dimgPay.u16(gridItemId + 1 + i)
+        val irefPay = ByteArrayOutputStream().apply { box("dimg", dimgPay.toByteArray()) }
+        metaPay.fullBox("iref", 0, 0, irefPay.toByteArray())
+
+        val bdL = (8 + s.bitDepthLumaMinus8).coerceAtMost(255).toByte()
+        val bdC = (8 + s.bitDepthChromaMinus8).coerceAtMost(255).toByte()
+        val ipco = ByteArrayOutputStream().apply {
+            raw(hvccBox(first))                                                                          // #1: hvcC (tiles)
+            fullBox("ispe", 0, 0, ByteArrayOutputStream(8).u32(s.w).u32(s.h).toByteArray())              // #2: ispe (tile size)
+            fullBox("ispe", 0, 0, ByteArrayOutputStream(8).u32(outputWidth).u32(outputHeight).toByteArray()) // #3: ispe (full grid)
+            box("colr", ByteArrayOutputStream(11).ascii("nclx").u16(1).u16(1).u16(1).u8(0x80).toByteArray()) // #4: colr
+            fullBox("pixi", 0, 0, byteArrayOf(3, bdL, bdC, bdC))                                         // #5: pixi
+        }
+        val ipma = ByteArrayOutputStream().u32(totalItems.toLong())
+        // Grid item: #3 ispe (full), #4 colr, #5 pixi
+        ipma.u16(gridItemId).u8(3).raw(byteArrayOf(0x83.toByte(), 4, 5))
+        // Setiap tile item: #1 hvcC (essential), #2 ispe (tile, essential)
+        for (i in parsedTiles.indices) {
+            ipma.u16(gridItemId + 1 + i).u8(2).raw(byteArrayOf(0x81.toByte(), 0x82.toByte()))
+        }
+        val iprp = ByteArrayOutputStream().apply {
+            box("ipco", ipco.toByteArray())
+            fullBox("ipma", 0, 0, ipma.toByteArray())
+        }
+        metaPay.box("iprp", iprp.toByteArray())
+
+        // Data descriptor untuk item grid disimpan di dalam mdat tepat sebelum tile pertama
+        val gridDesc = buildGridDescriptor(rows, cols, outputWidth, outputHeight)
+        val iloc = ByteArrayOutputStream().u8(0x44).u8(0).u16(totalItems)
+        val patchPositions = IntArray(totalItems)
+
+        // Entry grid item (id=1)
+        iloc.u16(gridItemId).u16(0).u16(1)
+        patchPositions[0] = iloc.size()
+        iloc.u32(0).u32(gridDesc.size.toLong())
+
+        // Entry tile items (id=2..N)
+        for (i in parsedTiles.indices) {
+            iloc.u16(gridItemId + 1 + i).u16(0).u16(1)
+            patchPositions[i + 1] = iloc.size()
+            iloc.u32(0).u32(parsedTiles[i].mdat.size.toLong())
+        }
+
+        val ilocOffsetInMetaPay = metaPay.size()
+        metaPay.fullBox("iloc", 0, 0, iloc.toByteArray())
+
+        val meta = ByteArrayOutputStream().apply { fullBox("meta", 0, 0, metaPay.toByteArray()) }.toByteArray()
+        val mdatPayloadLen = gridDesc.size.toLong() + parsedTiles.sumOf { it.mdat.size.toLong() }
+        val mdatTotal = 8L + mdatPayloadLen
+        val mdatStart = ftyp.size.toLong() + meta.size.toLong() + 8L
+        if (mdatTotal > MAX_U32 || mdatStart > MAX_U32) fail("Ukuran file HEIC melebihi 4 GB.")
+
+        var cursor = mdatStart
+        val baseIlocOff = 12 + ilocOffsetInMetaPay + 12
+        patchU32(meta, baseIlocOff + patchPositions[0], cursor)
+        cursor += gridDesc.size.toLong()
+        for (i in parsedTiles.indices) {
+            patchU32(meta, baseIlocOff + patchPositions[i + 1], cursor)
+            cursor += parsedTiles[i].mdat.size.toLong()
+        }
+
+        ByteArrayOutputStream((ftyp.size.toLong() + meta.size.toLong() + mdatTotal).toInt())
+            .raw(ftyp).raw(meta).u32(mdatTotal).ascii("mdat")
+            .raw(gridDesc)
+            .apply { parsedTiles.forEach { raw(it.mdat) } }
+            .toByteArray()
     }
 
     fun muxHeicFiles(colorPath: File, alphaPath: File?, outputPath: File): Result<Unit> {
@@ -219,5 +353,25 @@ object HeicMuxer {
         }
         return runCatching { outputPath.writeBytes(bytes) }
             .recoverCatching { throw IllegalStateException("Gagal menulis file HEIC: ${it.message}", it) }
+    }
+
+    fun muxHeicGridFiles(
+        tilePaths: List<File>,
+        rows: Int,
+        cols: Int,
+        outputWidth: Long,
+        outputHeight: Long,
+        outputPath: File,
+    ): Result<Unit> {
+        val bytes = try {
+            muxHeicGrid(tilePaths.map { it.readBytes() }, rows, cols, outputWidth, outputHeight)
+                .getOrElse { return Result.failure(it) }
+        } catch (e: Exception) {
+            return Result.failure(IllegalStateException("Gagal membaca temp tile HEVC: ${e.message}", e))
+        } finally {
+            tilePaths.forEach { try { it.delete() } catch (_: Throwable) {} }
+        }
+        return runCatching { outputPath.writeBytes(bytes) }
+            .recoverCatching { throw IllegalStateException("Gagal menulis file HEIC grid: ${it.message}", it) }
     }
 }
