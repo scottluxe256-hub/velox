@@ -30,6 +30,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.nio.ByteBuffer
+import org.aomedia.avif.android.AvifDecoder
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -296,8 +298,23 @@ object AeroshiDraftStore {
         context.startActivity(viewIntent)
     }
 
+    fun decodeAvifToBitmap(file: File): Bitmap? = runCatching {
+        val bytes = file.readBytes()
+        val buffer = ByteBuffer.allocateDirect(bytes.size).apply {
+            put(bytes)
+            flip()
+        }
+        val info = AvifDecoder.Info()
+        if (!AvifDecoder.getInfo(buffer, bytes.size, info)) return null
+        val bmp = Bitmap.createBitmap(info.width, info.height, Bitmap.Config.ARGB_8888)
+        if (AvifDecoder.decode(buffer, bytes.size, bmp)) bmp else null
+    }.getOrNull()
+
     fun decodeSampledBitmap(file: File, maxSidePx: Int): Bitmap? {
         if (!file.isFile) return null
+        if (file.extension.equals("avif", ignoreCase = true)) {
+            decodeAvifToBitmap(file)?.let { return it }
+        }
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->

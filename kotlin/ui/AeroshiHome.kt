@@ -31,6 +31,10 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
+import android.graphics.Bitmap
+import org.aomedia.avif.android.AvifDecoder
+import java.io.File
+import java.nio.ByteBuffer
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced), OUTPUT(R.string.tab_output),
@@ -408,47 +412,15 @@ private fun PhotoCompressPreviewDialog(
 
     val bmp by produceState<android.graphics.Bitmap?>(null, result.tempFile.absolutePath) {
         value = withContext(Dispatchers.IO) {
+            val isAvif = result.outputExt.equals("avif", ignoreCase = true)
+            if (isAvif) {
+                val avifBmp = AeroshiDraftStore.decodeAvifToBitmap(result.tempFile)
+                if (avifBmp != null) return@withContext avifBmp
+            }
             val direct = AeroshiDraftStore.decodeSampledBitmap(result.tempFile, 2048)
             if (direct != null) return@withContext direct
-
-            // Fallback decode pakai FFmpeg (libdav1d / libx265) untuk AVIF/HEIC > 512p atau 10-bit
-            val ffmpegPath = ctx.applicationInfo.nativeLibraryDir
-                ?.let { java.io.File(it, "libffmpeg.so").absolutePath }
-                .orEmpty()
-            if (!java.io.File(ffmpegPath).isFile) return@withContext null
-
-            val tmpPng = java.io.File(ctx.cacheDir, "preview_fallback_${System.currentTimeMillis()}.png")
-            val ok = runCatching {
-                val isAvif = result.outputExt.equals("avif", ignoreCase = true)
-                val cmd = buildList {
-                    add(ffmpegPath)
-                    addAll(listOf("-nostdin", "-hide_banner", "-y"))
-                    if (isAvif) addAll(listOf("-c:v", "libdav1d"))
-                    addAll(listOf("-i", result.tempFile.absolutePath))
-                    addAll(listOf("-map", "0:v:0", "-frames:v", "1"))
-                    addAll(listOf("-vf", "scale='min(2048,iw)':-1"))
-                    add(tmpPng.absolutePath)
-                }
-                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-                val log = proc.inputStream.bufferedReader().use { it.readText() }
-                val code = proc.waitFor()
-                val success = code == 0 && tmpPng.isFile && tmpPng.length() > 0L
-                if (!success) {
-                    decodeError = "Exit $code:\n${log.takeLast(800)}"
-                }
-                success
-            }.getOrElse { e ->
-                decodeError = e.message ?: e::class.java.simpleName
-                false
-            }
-
-            if (ok) {
-                fallbackPngFile = tmpPng
-                AeroshiDraftStore.decodeSampledBitmap(tmpPng, 2048)
-            } else {
-                try { tmpPng.delete() } catch (_: Throwable) {}
-                null
-            }
+            decodeError = "Gagal decode preview ${result.outputExt.uppercase()}"
+            null
         }
     }
 
