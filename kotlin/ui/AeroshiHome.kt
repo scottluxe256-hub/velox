@@ -401,10 +401,89 @@ private fun PhotoCompressPreviewDialog(
     var isSaved by remember { mutableStateOf(false) }
     var isDrafting by remember { mutableStateOf(false) }
     var isDrafted by remember { mutableStateOf(false) }
+    var isClosing by remember { mutableStateOf(false) }
+
+    var fallbackPngFile by remember { mutableStateOf<java.io.File?>(null) }
 
     val bmp by produceState<android.graphics.Bitmap?>(null, result.tempFile.absolutePath) {
         value = withContext(Dispatchers.IO) {
-            AeroshiDraftStore.decodeSampledBitmap(result.tempFile, 2048)
+            val direct = AeroshiDraftStore.decodeSampledBitmap(result.tempFile, 2048)
+            if (direct != null) return@withContext direct
+
+            // Fallback decode pakai FFmpeg (libdav1d / libx265) untuk AVIF/HEIC > 512p atau 10-bit
+            val ffmpegPath = ctx.applicationInfo.nativeLibraryDir
+                ?.let { java.io.File(it, "libffmpeg.so").absolutePath }
+                .orEmpty()
+            if (!java.io.File(ffmpegPath).isFile) return@withContext null
+
+            val tmpPng = java.io.File(ctx.cacheDir, "preview_fallback_${System.currentTimeMillis()}.png")
+            val ok = runCatching {
+                val proc = ProcessBuilder(
+                    ffmpegPath, "-nostdin", "-hide_banner", "-y",
+                    "-i", result.tempFile.absolutePath,
+                    "-frames:v", "1",
+                    "-vf", "scale='min(2048,iw)':-2",
+                    tmpPng.absolutePath,
+                ).start()
+                proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L
+            }.getOrDefault(false)
+
+            if (ok) {
+                fallbackPngFile = tmpPng
+                AeroshiDraftStore.decodeSampledBitmap(tmpPng, 2048)
+            } else {
+                try { tmpPng.delete() } catch (_: Throwable) {}
+                null
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            fallbackPngFile?.let { f ->
+                try { if (f.exists()) f.delete() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    val handleClose: () -> Unit = {
+        if (!isSaving && !isDrafting && !isClosing) {
+            val appContext = ctx.applicationContext
+            val outFile = result.tempFile
+            val pngTmp = fallbackPngFile
+
+            if (isSaved || isDrafted) {
+                // Sudah Save / Draft: langsung hapus output temp + png fallback
+                isClosing = true
+                CoroutineScope(NonCancellable + Dispatchers.IO).launch {
+                    try { if (outFile.exists()) outFile.delete() } catch (_: Throwable) {}
+                    try { pngTmp?.let { if (it.exists()) it.delete() } } catch (_: Throwable) {}
+                }
+                onClose()
+            } else {
+                // Belum Save / Draft: otomatis masuk filesDir (Draft Photo 7 hari) + hapus cache input & output
+                isClosing = true
+                isDrafting = true
+                CoroutineScope(NonCancellable + Dispatchers.IO).launch {
+                    val saved = AeroshiDraftStore.savePhotoDraft(appContext, result)
+                    if (saved.isSuccess) {
+                        try { if (outFile.exists()) outFile.delete() } catch (_: Throwable) {}
+                    }
+                    try { pngTmp?.let { if (it.exists()) it.delete() } } catch (_: Throwable) {}
+                    withContext(Dispatchers.Main) {
+                        isDrafting = false
+                        saved.onSuccess {
+                            onClearInput()
+                            onDraftSaved()
+                            Toast.makeText(appContext, appContext.getString(R.string.preview_toast_auto_drafted), Toast.LENGTH_SHORT).show()
+                            onClose()
+                        }.onFailure { err ->
+                            isClosing = false
+                            Toast.makeText(appContext, err.message ?: appContext.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -418,13 +497,13 @@ private fun PhotoCompressPreviewDialog(
     }
 
     androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
+        onDismissRequest = handleClose,
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
         ),
     ) {
-        androidx.activity.compose.BackHandler(onBack = onClose)
+        androidx.activity.compose.BackHandler(onBack = handleClose)
         Column(
             Modifier
                 .fillMaxSize()
@@ -505,7 +584,7 @@ private fun PhotoCompressPreviewDialog(
                         ),
                         icon = if (isSaved) Lucide.Check else Lucide.Download,
                         onClick = {
-                            if (isSaving || isSaved || isDrafting) return@AeroshiGlassButton
+                            if (isSaving || isSaved || isDrafting || isClosing) return@AeroshiGlassButton
                             isSaving = true
                             val app = ctx.applicationContext
                             scope.launch {
@@ -529,7 +608,7 @@ private fun PhotoCompressPreviewDialog(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        enabled = !isSaving && !isSaved && !isDrafting,
+                        enabled = !isSaving && !isSaved && !isDrafting && !isClosing,
                         height = 48.dp,
                         cornerRadius = 14.dp,
                         fontSize = 13.5.sp,
@@ -545,7 +624,7 @@ private fun PhotoCompressPreviewDialog(
                         ),
                         icon = if (isDrafted) Lucide.Check else Lucide.History,
                         onClick = {
-                            if (isSaving || isDrafting || isDrafted || isSaved) return@AeroshiGlassButton
+                            if (isSaving || isDrafting || isDrafted || isSaved || isClosing) return@AeroshiGlassButton
                             isDrafting = true
                             val app = ctx.applicationContext
                             scope.launch {
@@ -564,7 +643,7 @@ private fun PhotoCompressPreviewDialog(
                             }
                         },
                         modifier = Modifier.weight(1f),
-                        enabled = !isSaving && !isDrafting && !isDrafted && !isSaved,
+                        enabled = !isSaving && !isDrafting && !isDrafted && !isSaved && !isClosing,
                         height = 48.dp,
                         cornerRadius = 14.dp,
                         fontSize = 13.5.sp,
@@ -577,12 +656,12 @@ private fun PhotoCompressPreviewDialog(
                         .fillMaxWidth()
                         .height(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(!isSaving && !isDrafting, role = Role.Button, onClick = onClose),
+                        .clickable(!isSaving && !isDrafting && !isClosing, role = Role.Button, onClick = handleClose),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         stringResource(R.string.preview_close),
-                        color = if (isSaving || isDrafting) AeroshiColors.TextMuted.copy(0.45f) else AeroshiColors.TextActiveTab,
+                        color = if (isSaving || isDrafting || isClosing) AeroshiColors.TextMuted.copy(0.45f) else AeroshiColors.TextActiveTab,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
