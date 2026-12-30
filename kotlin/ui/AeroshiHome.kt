@@ -426,13 +426,16 @@ fun AeroshiPhotoHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PhotoConfigTab.entries.forEach { tab ->
+                    PhotoConfigTab.entries.forEachIndexed { idx, tab ->
                         val sel = tab == activeTab
                         val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(180, easing = AeroshiMotion.Easing), label = "pTabTxt")
                         val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(180, easing = AeroshiMotion.Easing), label = "pTabLine")
                         val lineW by androidx.compose.animation.core.animateDpAsState(if (sel) 24.dp else 0.dp, tween(200, easing = AeroshiMotion.Easing), label = "pTabLineW")
                         Column(
-                            Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }.padding(vertical = 4.dp),
+                            Modifier
+                                .aeroshiEnter(delayMs = idx * AeroshiMotion.STAGGER_STEP_MS, offsetY = 8.dp, durationMs = 260)
+                                .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }
+                                .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
@@ -493,7 +496,11 @@ fun AeroshiPhotoHomeScreen(
             }
             Spacer(Modifier.height(10.dp))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = hPad).heightIn(min = 28.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad)
+                    .heightIn(min = 28.dp)
+                    .aeroshiEnter(delayMs = 80, offsetY = 8.dp, durationMs = 260),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

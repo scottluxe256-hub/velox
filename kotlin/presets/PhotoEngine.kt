@@ -227,12 +227,14 @@ private fun buildHeic(opts: ImageOptions, algo: String): Result<ImagePlan> {
     val crf = if (lossless) 0 else opts.quality?.let { mapQuality(it, 51f) } ?: def.defaultCrf
     val preset = effortToHeicPreset(opts.effort ?: def.defaultEffort)
     val preserveAlpha = opts.keepAlpha && opts.inputHasAlpha
-    val scale = buildScaleFilter(opts.shortSide, algo, pixFmt.startsWith("yuv420") || pixFmt.startsWith("yuv422") || preserveAlpha)
+    val needEven = pixFmt.startsWith("yuv420") || pixFmt.startsWith("yuv422") || preserveAlpha
+    val scale = buildScaleFilter(opts.shortSide, algo, needEven)
+    val evenPad = if (needEven) "pad=ceil(iw/2)*2:ceil(ih/2)*2," else ""
     val args = mutableListOf<String>()
     val explicitMap = if (preserveAlpha) {
         val sc = scale?.let { "$it," }.orEmpty()
         args.addAll(listOf("-filter_complex",
-            "[0:v]format=rgba,${sc}split=2[color_raw][alpha_raw];" +
+            "[0:v]format=rgba,${sc}${evenPad}split=2[color_raw][alpha_raw];" +
                 "[color_raw]scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt[color];" +
                 "[alpha_raw]alphaextract,format=gray,scale=in_range=pc:out_range=pc:flags=$algo,format=yuv420p[a]"))
         args.addHevcStream("[color]", preset, crf, pixFmt, x265, colorTmp)
@@ -240,11 +242,11 @@ private fun buildHeic(opts: ImageOptions, algo: String): Result<ImagePlan> {
         true
     } else {
         val em = if (!opts.keepAlpha && opts.inputHasAlpha) {
-            args.applyScaleOrFlatten(true, scale, opts.bgColor, ",scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt")
+            args.applyScaleOrFlatten(true, scale, opts.bgColor, ",${evenPad}scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt")
                 .getOrElse { return Result.failure(it) }
         } else {
-            val vf = scale?.let { "${it.replace(":flags=$algo", ":out_color_matrix=bt709:out_range=pc:flags=$algo")},format=$pixFmt" }
-                ?: "scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt"
+            val vf = scale?.let { "${it.replace(":flags=$algo", ":out_color_matrix=bt709:out_range=pc:flags=$algo")},${evenPad}format=$pixFmt" }
+                ?: "${evenPad}scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt"
             args.addAll(listOf("-vf", vf)); false
         }
         args.addHevcStream(null, preset, crf, pixFmt, x265, colorTmp); em
