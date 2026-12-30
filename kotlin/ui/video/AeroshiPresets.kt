@@ -347,6 +347,71 @@ object AeroshiMediaHelper {
         deleteDirContents(File(context.cacheDir, "aeroshi_input"))
     }
 
+    fun clearInputPhotoCache(context: Context) {
+        deleteDirContents(File(context.cacheDir, "aeroshi_photo_input"))
+    }
+
+    fun buildPhotoJobRequest(
+        context: Context,
+        photo: PickedPhoto,
+        presetConfig: PresetConfig,
+        outputExt: String,
+    ): Pair<JobRequest, File> {
+        val safeExt = outputExt.trim().trimStart('.').lowercase(Locale.ROOT).ifBlank { "webp" }
+        val outputFile = buildTempOutputFile(context, safeExt)
+        val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
+        val request = JobRequest(
+            inputPath = photo.localPath,
+            outputPath = outputFile.absolutePath,
+            tempDir = tempDir.absolutePath,
+            inputHasAlpha = photo.hasAlpha,
+            preset = presetConfig.copy(jobMode = "image", outputExt = safeExt),
+        )
+        return request to outputFile
+    }
+
+    fun resolveImageMimeType(ext: String): String = when (ext.trim().trimStart('.').lowercase(Locale.ROOT)) {
+        "avif" -> "image/avif"
+        "webp" -> "image/webp"
+        "png" -> "image/png"
+        "heic", "heif" -> "image/heic"
+        else -> "image/jpeg"
+    }
+
+    fun importAndProbePhoto(context: Context, uri: Uri): Result<PickedPhoto> = runCatching {
+        val (displayName, reportedSize) = queryDisplayNameAndSize(context, uri)
+        val ext = displayName.substringAfterLast('.', "jpg").lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }.ifBlank { "jpg" }
+        val realPath = resolveRealPath(context, uri)?.takeIf { File(it).let { f -> f.isFile && f.canRead() } }
+        val (inputPath, actualSize) = if (realPath != null) {
+            val f = File(realPath)
+            realPath to (f.length().takeIf { it > 0L } ?: reportedSize)
+        } else {
+            val dir = File(context.cacheDir, "aeroshi_photo_input").apply {
+                if (isDirectory) listFiles()?.forEach { it.delete() } else mkdirs()
+            }
+            val dest = File(dir, "photo_source.$ext")
+            (context.contentResolver.openInputStream(uri) ?: error("Unable to open selected photo.")).use { src ->
+                dest.outputStream().use { dst -> src.copyTo(dst) }
+            }
+            dest.absolutePath to (dest.length().takeIf { it > 0L } ?: reportedSize)
+        }
+
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(inputPath, bounds)
+        val w = bounds.outWidth.coerceAtLeast(0)
+        val h = bounds.outHeight.coerceAtLeast(0)
+        val mime = bounds.outMimeType ?: resolveImageMimeType(ext)
+
+        val thumbOpts = android.graphics.BitmapFactory.Options().apply {
+            val maxDim = maxOf(w, h)
+            inSampleSize = if (maxDim > 192) (maxDim / 96).coerceAtLeast(1) else 1
+        }
+        val thumb = runCatching { android.graphics.BitmapFactory.decodeFile(inputPath, thumbOpts) }.getOrNull()
+        val hasAlpha = thumb?.hasAlpha() == true || ext in setOf("png", "webp", "avif", "heic", "heif")
+
+        PickedPhoto(displayName, inputPath, w, h, actualSize, hasAlpha, mime, thumb)
+    }
+
     fun clearTempCache(context: Context) {
         deleteDirContents(File(context.cacheDir, "aeroshi_tmp"))
     }
@@ -757,4 +822,55 @@ fun validateAudioForContainer(audioCodec: String, containerExt: String): String?
         "mxf" -> if (!isPcm) "MXF requires PCM audio (48 kHz). Switch container to MKV." else null
         else -> null
     }
+}
+
+enum class PhotoPresetIconKey { SIGNATURE, BALANCED, FAST, ARCHIVE, LOSSLESS, SCREEN, ANIME, PHOTO }
+
+data class PhotoPresetTemplate(
+    val id: String, val title: String, val subtitle: String,
+    val iconKey: PhotoPresetIconKey, val speedLabel: String, val speedBars: Int,
+    val tuneProfile: String,
+    val defaultQuality: Int, val defaultEffortAvif: Int, val defaultEffortWebp: Int,
+    val defaultEffortPng: Int, val defaultEffortHeic: Int,
+    val preferLossless: Boolean = false,
+) {
+    fun badgeTextFor(codec: com.scott.aeroshi.presets.ImageCodec): String = when {
+        preferLossless && codec != com.scott.aeroshi.presets.ImageCodec.JPG -> "Lossless"
+        codec == com.scott.aeroshi.presets.ImageCodec.PNG -> "Lv $defaultEffortPng"
+        else -> "Q $defaultQuality"
+    }
+}
+
+val AEROSHI_PHOTO_PRESETS: List<PhotoPresetTemplate> = listOf(
+    PhotoPresetTemplate("signature", "Signature", "Crisp detail and balanced file size for daily photos.", PhotoPresetIconKey.SIGNATURE, "Medium", 2, "signature", 85, 4, 6, 7, 3),
+    PhotoPresetTemplate("balanced", "Balanced", "Reliable quality for everyday sharing and social.", PhotoPresetIconKey.BALANCED, "Medium", 2, "balanced", 78, 5, 4, 5, 4),
+    PhotoPresetTemplate("fast", "Fast", "Quick mobile encode that keeps thermals cool.", PhotoPresetIconKey.FAST, "Fast", 3, "fast", 75, 6, 1, 1, 6),
+    PhotoPresetTemplate("archive", "Archive", "Tightest compression ratio for long-term backup.", PhotoPresetIconKey.ARCHIVE, "Slow", 1, "archive", 65, 3, 6, 9, 2),
+    PhotoPresetTemplate("lossless", "Lossless", "Bit-exact output with zero visual loss.", PhotoPresetIconKey.LOSSLESS, "Slow", 1, "lossless", 100, 5, 6, 9, 4, preferLossless = true),
+    PhotoPresetTemplate("screen", "Screen", "Razor-sharp UI text and flat edges without halo.", PhotoPresetIconKey.SCREEN, "Medium", 2, "screen", 88, 4, 4, 8, 3),
+    PhotoPresetTemplate("anime", "Anime", "Clean flat cel colors and minimal banding.", PhotoPresetIconKey.ANIME, "Slow", 1, "anime", 90, 4, 6, 8, 3),
+    PhotoPresetTemplate("photo", "Photo", "Preserves natural texture and soft gradients.", PhotoPresetIconKey.PHOTO, "Slow", 1, "photo", 82, 3, 5, 8, 2),
+)
+
+data class PickedPhoto(
+    val displayName: String,
+    val localPath: String,
+    val width: Int,
+    val height: Int,
+    val sizeBytes: Long,
+    val hasAlpha: Boolean,
+    val mimeType: String,
+    val thumbnail: Bitmap?,
+) {
+    val metaLine: String
+        get() {
+            val parts = buildList {
+                if (width > 0 && height > 0) add("${width}×${height}")
+                val fmt = displayName.substringAfterLast('.', "").uppercase(Locale.ROOT)
+                if (fmt.isNotBlank()) add(fmt)
+                if (hasAlpha) add("Alpha")
+                if (sizeBytes > 0L) add(formatFileSize(sizeBytes))
+            }
+            return if (parts.isEmpty()) "Ready to compress" else parts.joinToString(" · ")
+        }
 }

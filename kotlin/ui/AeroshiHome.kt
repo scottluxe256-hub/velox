@@ -264,3 +264,107 @@ private fun AeroshiPresetStatusBar(state: OneGeneralState, modifier: Modifier = 
         )
     }
 }
+
+enum class PhotoConfigTab(@StringRes val labelRes: Int) {
+    GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced),
+}
+
+@Composable
+fun AeroshiPhotoHomeScreen(
+    modifier: Modifier = Modifier,
+    twoTopState: TwoTopState = rememberTwoTopState(),
+    generalState: TwoGeneralState = rememberTwoGeneralState(twoTopState),
+    advancedState: TwoAdvancedState = rememberTwoAdvancedState(generalState),
+) {
+    var activeTab by rememberSaveable { mutableStateOf(PhotoConfigTab.GENERAL) }
+
+    val showPlaceholder = !generalState.hasPhoto && !twoTopState.presetsEnabled && !generalState.hasImportedSnapshot
+    val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
+
+    SideEffect {
+        twoTopState.attachGeneralProviders(
+            cfg = generalState::buildExportSnapshot,
+            sublabel = generalState::buildCompressSublabel,
+            validate = generalState::validateBeforeCompress,
+        )
+    }
+
+    LaunchedEffect(twoTopState.pickedPhoto?.localPath) {
+        generalState.onPhotoPickedChanged()
+    }
+
+    LaunchedEffect(twoTopState.activePresetIndex, twoTopState.presetsEnabled) {
+        val key = twoTopState.activePresetIndex to twoTopState.presetsEnabled
+        if (generalState.lastPresetEffectKey == key) return@LaunchedEffect
+        generalState.lastPresetEffectKey = key
+        if (twoTopState.presetsEnabled) {
+            generalState.applyPreset(twoTopState.activePreset)
+        } else {
+            generalState.onPresetsDisabled()
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val w = maxWidth
+        val hPad = horizontalPadFor(w)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 104.dp)) {
+            AeroshiTwoTopSection(
+                state = twoTopState,
+                containerWidth = w,
+                horizontalPad = hPad,
+                activeImageCodec = if (showPlaceholder) null else generalState.imageCodec,
+                compressSublabelOverride = compressSub,
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = hPad),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PhotoConfigTab.entries.forEach { tab ->
+                    val sel = tab == activeTab
+                    val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(160), label = "pTabTxt")
+                    val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(160), label = "pTabLine")
+                    Column(
+                        Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }.padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.size(if (sel) 24.dp else 0.dp, 2.dp).clip(CircleShape).background(lineColor))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = hPad).heightIn(min = 28.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val srcName = generalState.sourcePresetName
+                val label = when {
+                    generalState.isCustom && srcName != null -> stringResource(R.string.general_modified_from_fmt, srcName)
+                    generalState.isCustom -> stringResource(R.string.general_custom_badge)
+                    srcName != null -> stringResource(R.string.general_preset_active_fmt, srcName)
+                    else -> generalState.activeConfigName
+                }
+                val canReset = generalState.controlsEnabled && generalState.canResetToSource
+                val labelColor by animateColorAsState(if (generalState.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(140), label = "pStatusTxt")
+                val resetTxt by animateColorAsState(if (canReset) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted.copy(0.40f), tween(140), label = "pResetTxt")
+                val resetBdr by animateColorAsState(if (canReset) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(0.40f), tween(140), label = "pResetBdr")
+                Text(label, color = labelColor, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                Text(
+                    stringResource(R.string.general_reset_preset), color = resetTxt, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, resetBdr, RoundedCornerShape(8.dp))
+                        .clickable(enabled = canReset, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = generalState::resetToSourcePreset)
+                        .padding(9.dp, 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            when (activeTab) {
+                PhotoConfigTab.GENERAL -> AeroshiTwoGeneralSection(generalState, hPad)
+                PhotoConfigTab.ADVANCED -> AeroshiTwoAdvancedSection(advancedState, hPad)
+            }
+        }
+    }
+}

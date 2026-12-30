@@ -309,6 +309,88 @@
     <!-- Audio Replace Split Buttons -->
     <string name="general_audio_from_audio">From Audio</string>
     <string name="general_audio_from_video">From Video</string>
+
+    <string name="top_reading_photo">Reading photo…</string>
+    <string name="top_reading_photo_sub">Inspecting dimensions &amp; alpha</string>
+    <string name="top_select_photo">Select Photo</string>
+    <string name="top_select_photo_sub">Tap to pick an image</string>
+    <string name="top_cd_clear_photo">Clear photo</string>
+
+    <!-- Photo General -->
+    <string name="general_pick_photo_hint">Pick a photo to match its format and dimensions automatically.</string>
+    <string name="general_photo_codec">Format / Codec</string>
+    <string name="general_photo_quality">Quality</string>
+    <string name="general_photo_compression_level">Compression Level</string>
+    <string name="general_photo_effort">Effort / Speed</string>
+    <string name="general_photo_lossless">Lossless</string>
+    <string name="general_photo_lossless_sub">Bit-exact output with zero visual loss</string>
+    <string name="general_photo_alpha_bg">Transparency &amp; Background</string>
+    <string name="general_photo_keep_alpha">Keep Alpha</string>
+    <string name="general_photo_keep_alpha_sub">Preserve transparent pixels in output</string>
+    <string name="general_photo_bg_color">Background Color</string>
+    <string name="general_photo_bg_color_sub">Fill color when alpha is flattened</string>
+
+    <!-- Photo Advanced -->
+    <string name="adv_photo_common_group">Common</string>
+    <string name="adv_photo_scale_algo">Scale Algorithm</string>
+    <string name="adv_photo_bit_depth">Bit Depth</string>
+    <string name="adv_photo_chroma">Chroma Subsampling</string>
+    <string name="adv_photo_strip_meta">Strip Metadata</string>
+    <string name="adv_photo_strip_meta_sub">Remove EXIF/GPS tags (locked ON for HEIC)</string>
+
+    <!-- Photo Advanced: AVIF -->
+    <string name="adv_photo_avif_group">AVIF (libaom-av1)</string>
+    <string name="adv_photo_qm">Quantization Matrix (QM)</string>
+    <string name="adv_photo_qm_sub">Adaptive frequency weighting</string>
+    <string name="adv_photo_qm_min">QM Min</string>
+    <string name="adv_photo_qm_max">QM Max</string>
+    <string name="adv_photo_sharpness">Sharpness</string>
+    <string name="adv_photo_cdef">CDEF Filter</string>
+    <string name="adv_photo_cdef_sub">Constrained directional enhancement</string>
+    <string name="adv_photo_restoration">Loop Restoration</string>
+    <string name="adv_photo_restoration_sub">Restores edge detail after deblock</string>
+    <string name="adv_photo_palette">Palette Mode</string>
+    <string name="adv_photo_palette_sub">Helpful for UI &amp; flat colors</string>
+    <string name="adv_photo_intrabc">IntraBC</string>
+    <string name="adv_photo_intrabc_sub">Intra block copy for screen content</string>
+    <string name="adv_photo_aq_mode">AQ Mode</string>
+    <string name="adv_photo_delta_q">Delta-Q Mode</string>
+    <string name="adv_photo_tune">Tune</string>
+    <string name="adv_photo_tune_content">Tune Content</string>
+
+    <!-- Photo Advanced: HEIC -->
+    <string name="adv_photo_heic_group">HEIC (libx265)</string>
+    <string name="adv_photo_rect">Rect</string>
+    <string name="adv_photo_rect_sub">Rectangular motion partitions</string>
+    <string name="adv_photo_amp">AMP</string>
+    <string name="adv_photo_amp_sub">Asymmetric motion partitions</string>
+    <string name="adv_photo_fast_intra">Fast Intra</string>
+    <string name="adv_photo_fast_intra_sub">Faster intra mode prediction</string>
+    <string name="adv_photo_tskip">Transform Skip</string>
+    <string name="adv_photo_tskip_sub">Sharper sharp edges and text</string>
+    <string name="adv_photo_tskip_fast">TSkip Fast</string>
+    <string name="adv_photo_tskip_fast_sub">Quick transform skip decision</string>
+    <string name="adv_photo_rdoq_level">RDOQ Level</string>
+    <string name="adv_photo_tu_intra_depth">TU Intra Depth</string>
+
+    <!-- Photo Advanced: JPG -->
+    <string name="adv_photo_jpg_group">JPG (mjpeg)</string>
+    <string name="adv_photo_qmin">QMin</string>
+    <string name="adv_photo_qmax">QMax</string>
+    <string name="adv_photo_huffman_opt">Optimal Huffman</string>
+    <string name="adv_photo_huffman_opt_sub">Smaller file size with lossless table optimization</string>
+    <string name="adv_photo_mbd">MBD Mode</string>
+
+    <!-- Photo Advanced: PNG -->
+    <string name="adv_photo_png_group">PNG</string>
+    <string name="adv_photo_use_palette">Use Palette (PNG-8)</string>
+    <string name="adv_photo_use_palette_sub">Quantize to indexed colors for much smaller size</string>
+    <string name="adv_photo_reserve_transparent">Reserve Transparent</string>
+    <string name="adv_photo_reserve_transparent_sub">Keep an alpha slot in palette</string>
+    <string name="adv_photo_max_colors">Max Colors</string>
+    <string name="adv_photo_dither">Dither</string>
+    <string name="adv_photo_predictor">Predictor</string>
+    <string name="adv_photo_dpi">DPI</string>
 </resources>
 
 
