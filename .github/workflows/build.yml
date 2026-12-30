@@ -210,8 +210,6 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease \
-            -x lintVitalRelease \
-            -x lintVitalAnalyzeRelease \
             --no-daemon \
             --parallel \
             --build-cache \
