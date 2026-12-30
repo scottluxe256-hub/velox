@@ -7,7 +7,6 @@ import com.scott.aeroshi.presets.ImageCodec
 class TwoAdvancedState(private val generalState: TwoGeneralState) {
     val activeCodec: ImageCodec get() = generalState.imageCodec
     val isAvif: Boolean get() = activeCodec == ImageCodec.AVIF
-    val isHeic: Boolean get() = activeCodec == ImageCodec.HEIC
     val isJpg: Boolean get() = activeCodec == ImageCodec.JPG
     val isPng: Boolean get() = activeCodec == ImageCodec.PNG
     val controlsEnabled: Boolean get() = generalState.controlsEnabled
@@ -32,23 +31,6 @@ class TwoAdvancedState(private val generalState: TwoGeneralState) {
     var avifTune by mutableStateOf("ssim"); private set
     var avifTuneContent by mutableStateOf("default"); private set
 
-    // HEIC
-    var heicSao by mutableStateOf(false); private set
-    var heicStrongIntraSmoothing by mutableStateOf(false); private set
-    var heicRect by mutableStateOf(false); private set
-    var heicAmp by mutableStateOf(false); private set
-    var heicFastIntra by mutableStateOf(false); private set
-    var heicTskip by mutableStateOf(false); private set
-    var heicTskipFast by mutableStateOf(false); private set
-    var heicAqMode by mutableIntStateOf(2); private set
-    var heicAqStrength by mutableFloatStateOf(1.0f); private set
-    var heicPsyRd by mutableFloatStateOf(2.0f); private set
-    var heicPsyRdoq by mutableFloatStateOf(1.0f); private set
-    var heicRdoqLevel by mutableIntStateOf(1); private set
-    var heicDeblockAlpha by mutableIntStateOf(-1); private set
-    var heicDeblockBeta by mutableIntStateOf(-1); private set
-    var heicTuIntraDepth by mutableIntStateOf(1); private set
-
     // JPG
     var jpgQmin by mutableIntStateOf(2); private set
     var jpgQmax by mutableIntStateOf(31); private set
@@ -71,7 +53,7 @@ class TwoAdvancedState(private val generalState: TwoGeneralState) {
     fun onSelectScaleAlgo(v: String) { scaleAlgo = v; markDirty() }
     fun onSelectBitDepth(v: Int) { bitDepth = v; markDirty() }
     fun onSelectChroma(v: String) { chroma = v; markDirty() }
-    fun onStripMetadataToggle(v: Boolean) {
+    fun onStripMetadataToggle(v: Boolean) { stripMetadata = v; markDirty() }
         if (!isHeic) { stripMetadata = v; markDirty() }
     }
 
@@ -88,23 +70,6 @@ class TwoAdvancedState(private val generalState: TwoGeneralState) {
     fun onAvifDeltaQModeChange(v: Int) { avifDeltaQMode = v; markDirty() }
     fun onAvifTuneChange(v: String) { avifTune = v; markDirty() }
     fun onAvifTuneContentChange(v: String) { avifTuneContent = v; markDirty() }
-
-    // HEIC handlers
-    fun onHeicSaoToggle(v: Boolean) { heicSao = v; markDirty() }
-    fun onHeicStrongIntraToggle(v: Boolean) { heicStrongIntraSmoothing = v; markDirty() }
-    fun onHeicRectToggle(v: Boolean) { heicRect = v; markDirty() }
-    fun onHeicAmpToggle(v: Boolean) { heicAmp = v; markDirty() }
-    fun onHeicFastIntraToggle(v: Boolean) { heicFastIntra = v; markDirty() }
-    fun onHeicTskipToggle(v: Boolean) { heicTskip = v; markDirty() }
-    fun onHeicTskipFastToggle(v: Boolean) { heicTskipFast = v; markDirty() }
-    fun onHeicAqModeChange(v: Int) { heicAqMode = v; markDirty() }
-    fun onHeicAqStrengthStepChange(step: Int) { heicAqStrength = step.coerceIn(0, 30) / 10f; markDirty() }
-    fun onHeicPsyRdStepChange(step: Int) { heicPsyRd = step.coerceIn(0, 50) / 10f; markDirty() }
-    fun onHeicPsyRdoqStepChange(step: Int) { heicPsyRdoq = step.coerceIn(0, 50) / 10f; markDirty() }
-    fun onHeicRdoqLevelChange(v: Int) { heicRdoqLevel = v.coerceIn(0, 2); markDirty() }
-    fun onHeicDeblockAlphaChange(v: Int) { heicDeblockAlpha = v.coerceIn(-6, 6); markDirty() }
-    fun onHeicDeblockBetaChange(v: Int) { heicDeblockBeta = v.coerceIn(-6, 6); markDirty() }
-    fun onHeicTuIntraDepthChange(v: Int) { heicTuIntraDepth = v.coerceIn(1, 4); markDirty() }
 
     // JPG handlers
     fun onJpgQminChange(v: Int) { jpgQmin = v.coerceIn(1, jpgQmax); markDirty() }

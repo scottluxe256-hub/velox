@@ -113,9 +113,10 @@ data class FfmpegPass(val stage: String, val args: List<String>)
 
 object AeroshiCommand {
     private val MP4_EXTS = setOf("mp4", "mov", "m4v")
-    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "avif", "heic", "heif", "gif", "bmp", "tiff")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "tiff")
     private val AUDIO_EXTS = setOf("m4a", "opus", "ogg", "flac", "wav", "ac3", "eac3", "mp3")
     private val HW_DECODERS = setOf("h264_mediacodec", "hevc_mediacodec")
+    private val ALLOWED_DECODERS = HW_DECODERS + "libdav1d"
     private val TWO_PASS_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc", "vp9", "libvpx-vp9")
     private val X26X_CODECS = setOf("h264", "libx264", "avc", "h265", "libx265", "hevc")
     private val VALID_MC_PIX_FMTS = setOf("nv12", "yuv420p", "p010le", "yuv420p10le")
@@ -145,10 +146,13 @@ object AeroshiCommand {
         else -> Profile.AUTO
     }
 
-    private fun baseArgs(hwDecoder: String?) = mutableListOf(
+    private fun baseArgs(decoder: String?) = mutableListOf(
         "-nostdin", "-hide_banner", "-nostats", "-progress", "pipe:1", "-y",
     ).apply {
-        if (hwDecoder != null) addAll(listOf("-c:v", hwDecoder, "-ndk_codec", "1"))
+        if (decoder != null) {
+            addAll(listOf("-c:v", decoder))
+            if (decoder in HW_DECODERS) addAll(listOf("-ndk_codec", "1"))
+        }
     }
 
     private fun parseVideoCodec(raw: String): VideoCodec? = when (raw) {
@@ -218,7 +222,7 @@ object AeroshiCommand {
 
         val hwDecoder = if ((jobMode == "video" || jobMode.isEmpty()) && !isVideoCopy) {
             request.hwDecoderCodec?.trim()?.takeIf { it.isNotEmpty() }?.lowercase(Locale.ROOT)?.let { dec ->
-                if (dec in HW_DECODERS) dec else {
+                if (dec in ALLOWED_DECODERS) dec else {
                     Log.w(CMD_TAG, "hw_decoder_codec '$dec' diabaikan (fallback CPU)")
                     null
                 }

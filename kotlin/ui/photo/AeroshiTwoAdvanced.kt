@@ -44,6 +44,7 @@ fun AeroshiTwoAdvancedSection(
                 enabled,
                 { showScaleAlgo = true },
             )
+            if (state.isAvif || state.isJpg) {
             AeroshiDivider(14.dp)
             AeroshiSettingRow(
                 Lucide.Layers,
@@ -67,15 +68,15 @@ fun AeroshiTwoAdvancedSection(
                 Lucide.Eraser,
                 stringResource(R.string.adv_photo_strip_meta),
                 stringResource(R.string.adv_photo_strip_meta_sub),
-                checked = if (state.isHeic) true else state.stripMetadata,
-                enabled = enabled && !state.isHeic,
+                checked = state.stripMetadata,
+                enabled = enabled,
                 onToggle = state::onStripMetadataToggle,
             )
         }
 
         // Codec-Specific
         AnimatedVisibility(
-            state.isAvif || state.isHeic || state.isJpg || state.isPng,
+            state.isAvif || state.isJpg || state.isPng,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
@@ -105,34 +106,6 @@ fun AeroshiTwoAdvancedSection(
                         TwoAdvToggleRow(Lucide.Palette, stringResource(R.string.adv_photo_palette), stringResource(R.string.adv_photo_palette_sub), state.avifPalette, enabled, state::onAvifPaletteToggle)
                         AeroshiDivider(14.dp)
                         TwoAdvToggleRow(Lucide.Monitor, stringResource(R.string.adv_photo_intrabc), stringResource(R.string.adv_photo_intrabc_sub), state.avifIntraBc, enabled, state::onAvifIntraBcToggle)
-                    }
-                    state.isHeic -> {
-                        Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TwoAdvSliderBlock(stringResource(R.string.adv_photo_aq_mode), "${state.heicAqMode}", state.heicAqMode, 0..4, 1, enabled, state::onHeicAqModeChange)
-                            TwoAdvSliderBlock(stringResource(R.string.adv_aq_strength), String.format(Locale.US, "%.1f", state.heicAqStrength), (state.heicAqStrength * 10f).toInt(), 0..30, 1, enabled, state::onHeicAqStrengthStepChange)
-                            TwoAdvSliderBlock(stringResource(R.string.adv_psy_rd), String.format(Locale.US, "%.1f", state.heicPsyRd), (state.heicPsyRd * 10f).toInt(), 0..50, 1, enabled, state::onHeicPsyRdStepChange)
-                            TwoAdvSliderBlock(stringResource(R.string.adv_photo_rdoq_level), "${state.heicRdoqLevel}", state.heicRdoqLevel, 0..2, 1, enabled, state::onHeicRdoqLevelChange)
-                            if (state.heicRdoqLevel > 0) {
-                                TwoAdvSliderBlock(stringResource(R.string.adv_psy_rdoq), String.format(Locale.US, "%.1f", state.heicPsyRdoq), (state.heicPsyRdoq * 10f).toInt(), 0..50, 1, enabled, state::onHeicPsyRdoqStepChange)
-                            }
-                            TwoAdvSliderBlock(stringResource(R.string.adv_deblock_alpha), "${state.heicDeblockAlpha}", state.heicDeblockAlpha, -6..6, 1, enabled, state::onHeicDeblockAlphaChange)
-                            TwoAdvSliderBlock(stringResource(R.string.adv_deblock_beta), "${state.heicDeblockBeta}", state.heicDeblockBeta, -6..6, 1, enabled, state::onHeicDeblockBetaChange)
-                            TwoAdvSliderBlock(stringResource(R.string.adv_photo_tu_intra_depth), "${state.heicTuIntraDepth}", state.heicTuIntraDepth, 1..4, 1, enabled, state::onHeicTuIntraDepthChange)
-                        }
-                        AeroshiDivider()
-                        TwoAdvToggleRow(Lucide.Layers, stringResource(R.string.adv_sao), stringResource(R.string.adv_sao_sub), state.heicSao, enabled, state::onHeicSaoToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Blend, stringResource(R.string.adv_strong_intra_smoothing), stringResource(R.string.adv_strong_intra_smoothing_sub), state.heicStrongIntraSmoothing, enabled, state::onHeicStrongIntraToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Grid2x2, stringResource(R.string.adv_photo_rect), stringResource(R.string.adv_photo_rect_sub), state.heicRect, enabled, state::onHeicRectToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Move, stringResource(R.string.adv_photo_amp), stringResource(R.string.adv_photo_amp_sub), state.heicAmp, enabled, state::onHeicAmpToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Zap, stringResource(R.string.adv_photo_fast_intra), stringResource(R.string.adv_photo_fast_intra_sub), state.heicFastIntra, enabled, state::onHeicFastIntraToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Scissors, stringResource(R.string.adv_photo_tskip), stringResource(R.string.adv_photo_tskip_sub), state.heicTskip, enabled, state::onHeicTskipToggle)
-                        AeroshiDivider(14.dp)
-                        TwoAdvToggleRow(Lucide.Gauge, stringResource(R.string.adv_photo_tskip_fast), stringResource(R.string.adv_photo_tskip_fast_sub), state.heicTskipFast, enabled, state::onHeicTskipFastToggle)
                     }
                     state.isJpg -> {
                         Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

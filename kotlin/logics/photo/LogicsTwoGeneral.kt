@@ -52,7 +52,7 @@ class TwoGeneralState(
     val showEffort: Boolean get() = imageCodec != ImageCodec.JPG
     val effortRange: IntRange
         get() = when (imageCodec) {
-            ImageCodec.AVIF, ImageCodec.HEIC -> 0..8
+            ImageCodec.AVIF -> 0..8
             ImageCodec.WEBP -> 0..6
             ImageCodec.PNG -> 0..9
             ImageCodec.JPG -> 0..0
@@ -117,7 +117,6 @@ class TwoGeneralState(
             ImageCodec.AVIF -> preset.defaultEffortAvif
             ImageCodec.WEBP -> preset.defaultEffortWebp
             ImageCodec.PNG -> preset.defaultEffortPng
-            ImageCodec.HEIC -> preset.defaultEffortHeic
             ImageCodec.JPG -> 0
         }.coerceIn(effortRange.first, effortRange.last)
         lossless = preset.preferLossless && supportsLossless
@@ -159,7 +158,6 @@ class TwoGeneralState(
             imageCodec = when (ext) {
                 "avif" -> ImageCodec.AVIF
                 "png" -> ImageCodec.PNG
-                "heic", "heif" -> ImageCodec.HEIC
                 "jpg", "jpeg" -> ImageCodec.JPG
                 else -> ImageCodec.WEBP
             }

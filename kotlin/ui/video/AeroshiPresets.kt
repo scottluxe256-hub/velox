@@ -176,7 +176,9 @@ object AeroshiMediaHelper {
         val outputFile = buildTempOutputFile(context, safeExt)
         val tempDir = File(context.cacheDir, "aeroshi_tmp").apply { mkdirs() }
         val codecReport = MediaCodecEvaluator.evaluate(context)
-        val hwDecoder = if (presetConfig.videoCodec.equals("copy", ignoreCase = true)) null else codecReport.resolveHwDecoderFor(video.probe)
+        val isAv1Input = video.probe.videoCodec.lowercase(Locale.ROOT) in setOf("av1", "av01")
+        val hwDecoder = if (presetConfig.videoCodec.equals("copy", ignoreCase = true)) null
+        else codecReport.resolveHwDecoderFor(video.probe) ?: if (isAv1Input) "libdav1d" else null
         val request = JobRequest(
             inputPath = video.localPath, outputPath = outputFile.absolutePath, tempDir = tempDir.absolutePath,
             audioSourcePath = audioSourcePath, durationMs = video.probe.durationMs.takeIf { it > 0L },
@@ -374,7 +376,6 @@ object AeroshiMediaHelper {
         "avif" -> "image/avif"
         "webp" -> "image/webp"
         "png" -> "image/png"
-        "heic", "heif" -> "image/heic"
         else -> "image/jpeg"
     }
 
@@ -407,7 +408,7 @@ object AeroshiMediaHelper {
             inSampleSize = if (maxDim > 192) (maxDim / 96).coerceAtLeast(1) else 1
         }
         val thumb = runCatching { android.graphics.BitmapFactory.decodeFile(inputPath, thumbOpts) }.getOrNull()
-        val hasAlpha = thumb?.hasAlpha() == true || ext in setOf("png", "webp", "avif", "heic", "heif")
+        val hasAlpha = thumb?.hasAlpha() == true || ext in setOf("png", "webp", "avif")
 
         PickedPhoto(displayName, inputPath, w, h, actualSize, hasAlpha, mime, thumb)
     }
@@ -831,7 +832,7 @@ data class PhotoPresetTemplate(
     val iconKey: PhotoPresetIconKey, val speedLabel: String, val speedBars: Int,
     val tuneProfile: String,
     val defaultQuality: Int, val defaultEffortAvif: Int, val defaultEffortWebp: Int,
-    val defaultEffortPng: Int, val defaultEffortHeic: Int,
+    val defaultEffortPng: Int,
     val preferLossless: Boolean = false,
 ) {
     fun badgeTextFor(codec: com.scott.aeroshi.presets.ImageCodec): String = when {

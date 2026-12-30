@@ -15,18 +15,11 @@ private val ALLOWED_PNG_KEYS = setOf("compression_level", "pred", "dpi")
 private val ALLOWED_JPG_KEYS = setOf("q:v", "qscale", "huffman", "qmin", "qmax", "lmin", "lmax", "mbd", "pred")
 
 private val AVIF_LOSSLESS_OVERRIDE = listOf("lossless" to "1", "enable-qm" to "0", "aq-mode" to "0", "enable-cdef" to "0", "enable-restoration" to "0")
-private val HEIC_LOSSLESS_OVERRIDE = listOf("lossless" to "1", "no-sao" to "1", "aq-mode" to "0", "psy-rd" to "0", "psy-rdoq" to "0")
-private val HEIC_STILL_MANDATORY = listOf(
-    "keyint" to "1", "min-keyint" to "1", "scenecut" to "0", "bframes" to "0", "open-gop" to "0",
-    "repeat-headers" to "0", "aud" to "0", "info" to "0", "log-level" to "error",
-    "colorprim" to "bt709", "transfer" to "bt709", "colormatrix" to "bt709", "range" to "full",
-)
 
 data class JpgPresetDefaults(val defaultQscale: Int, val defaultHuffman: String, val defaultPixFmt: String, val isLossless: Boolean = false)
 data class WebpPresetDefaults(val defaultQuality: Int, val defaultCompressionLevel: Int, val defaultPixFmt: String, val isLossless: Boolean)
 data class PngPresetDefaults(val defaultCompressionLevel: Int, val defaultPred: String, val usePalette: Boolean, val isLossless: Boolean)
 data class AvifPresetDefaults(val defaultCrf: Int, val defaultCpuUsed: Int, val defaultPixFmt: String, val isLossless: Boolean)
-data class HeicPresetDefaults(val defaultCrf: Int, val defaultEffort: Int, val defaultPixFmt: String, val isLossless: Boolean)
 
 enum class PhotoTuneProfile(private val aliases: Set<String>) {
     NONE(emptySet()),
@@ -76,18 +69,6 @@ enum class PhotoTuneProfile(private val aliases: Set<String>) {
         NONE, CUSTOM -> AvifPresetDefaults(28, 4, "yuv420p10le", false)
     }
 
-    fun heicDefaults() = when (this) {
-        SIGNATURE -> HeicPresetDefaults(24, 3, "yuv420p10le", false)
-        BALANCED -> HeicPresetDefaults(27, 4, "yuv420p", false)
-        FAST -> HeicPresetDefaults(29, 6, "yuv420p", false)
-        ARCHIVE -> HeicPresetDefaults(31, 2, "yuv420p10le", false)
-        LOSSLESS -> HeicPresetDefaults(0, 4, "yuv444p", true)
-        SCREEN -> HeicPresetDefaults(20, 3, "yuv444p", false)
-        ANIME -> HeicPresetDefaults(22, 3, "yuv420p10le", false)
-        PHOTO -> HeicPresetDefaults(24, 2, "yuv420p10le", false)
-        NONE, CUSTOM -> HeicPresetDefaults(24, 3, "yuv420p10le", false)
-    }
-
     fun jpgDefaults() = when (this) {
         SIGNATURE -> JpgPresetDefaults(3, "optimal", "yuvj420p")
         BALANCED -> JpgPresetDefaults(5, "optimal", "yuvj420p")
@@ -115,17 +96,6 @@ private val AVIF_PRESETS = mapOf(
     PhotoTuneProfile.SCREEN to "tune-content=screen:enable-palette=1:enable-intrabc=1:enable-qm=1:qm-min=0:sharpness=0:aq-mode=0:enable-cdef=0:enable-restoration=0",
     PhotoTuneProfile.ANIME to "enable-qm=1:qm-min=0:qm-max=15:sharpness=0:aq-mode=1:enable-palette=1:enable-cdef=1:enable-restoration=1:tune=ssim",
     PhotoTuneProfile.PHOTO to "enable-qm=1:qm-min=0:qm-max=15:sharpness=0:aq-mode=1:deltaq-mode=2:enable-cdef=1:enable-restoration=1:tune=ssim",
-)
-
-private val HEIC_PRESETS = mapOf(
-    PhotoTuneProfile.SIGNATURE to "aq-mode=3:aq-strength=0.90:psy-rd=1.80:psy-rdoq=1.00:rdoq-level=2:deblock=-1,-1:no-sao=1:no-strong-intra-smoothing=1:rect=1:amp=1",
-    PhotoTuneProfile.BALANCED to "aq-mode=2:aq-strength=0.80:psy-rd=1.50:psy-rdoq=0.60:rdoq-level=1:deblock=0,0:no-sao=1",
-    PhotoTuneProfile.FAST to "aq-mode=1:aq-strength=0.70:psy-rd=1.20:deblock=0,0:no-sao=1:fast-intra=1",
-    PhotoTuneProfile.ARCHIVE to "aq-mode=3:aq-strength=1.00:psy-rd=1.60:psy-rdoq=1.20:rdoq-level=2:deblock=-1,-1:no-sao=1",
-    PhotoTuneProfile.LOSSLESS to "lossless=1:no-sao=1:aq-mode=0:psy-rd=0:psy-rdoq=0",
-    PhotoTuneProfile.SCREEN to "no-sao=1:no-strong-intra-smoothing=1:tskip=1:tskip-fast=0:aq-mode=0:psy-rd=2.00:deblock=-2,-2",
-    PhotoTuneProfile.ANIME to "aq-mode=3:aq-strength=0.95:psy-rd=2.00:psy-rdoq=1.20:rdoq-level=2:deblock=-1,-1:no-sao=1:no-strong-intra-smoothing=1:tu-intra-depth=3",
-    PhotoTuneProfile.PHOTO to "aq-mode=2:aq-strength=0.90:psy-rd=1.80:psy-rdoq=1.00:rdoq-level=2:deblock=-1,-1:no-sao=1",
 )
 
 private fun presetStr(p: PhotoTuneProfile, codec: String) = when (codec) {
@@ -157,8 +127,6 @@ enum class AvifAqMode(val paramStr: String) { NONE("0"), VARIANCE("1"), COMPLEXI
 enum class AvifDeltaQMode(val paramStr: String) { OFF("0"), OBJECTIVE("1"), PERCEPTUAL("2"), HDR("3") }
 enum class AvifTune(val paramStr: String) { SSIM("ssim"), PSNR("psnr") }
 enum class AvifTuneContent(val paramStr: String) { DEFAULT("default"), SCREEN("screen"), FILM("film") }
-enum class HeicAqMode(val paramStr: String) { DISABLED("0"), VARIANCE("1"), AUTO_VARIANCE("2"), AUTO_VARIANCE_DARK_BIAS("3"), AUTO_VARIANCE_EDGE("4") }
-enum class HeicRdoqLevel(val paramStr: String) { LEVEL_0("0"), LEVEL_1("1"), LEVEL_2("2") }
 enum class JpgMbd(val ffmpegStr: String) { SIMPLE("simple"), BITS("bits"), RD("rd") }
 enum class PngPred(val ffmpegStr: String) { NONE("none"), SUB("sub"), UP("up"), AVG("avg"), PAETH("paeth"), MIXED("mixed") }
 enum class PngDither(val ffmpegStr: String) { SIERRA2_4A("sierra2_4a"), FLOYD_STEINBERG("floyd_steinberg"), BAYER("bayer"), NONE("none") }
@@ -190,24 +158,6 @@ data class AvifAdvanced(
         checkRange("AVIF qm_max", qmMax, 0..15).getOrElse { return Result.failure(it) }
         if (qmMin != null && qmMax != null && qmMin > qmMax) return photoErr("AVIF qm_min ($qmMin) tidak boleh lebih besar dari qm_max ($qmMax).")
         return checkRange("AVIF sharpness", sharpness, 0..7)
-    }
-}
-
-data class HeicAdvanced(
-    val sao: Boolean? = null, val strongIntraSmoothing: Boolean? = null, val rect: Boolean? = null,
-    val amp: Boolean? = null, val fastIntra: Boolean? = null, val tskip: Boolean? = null, val tskipFast: Boolean? = null,
-    val aqStrength: Float? = null, val psyRd: Float? = null, val psyRdoq: Float? = null,
-    val deblockAlpha: Int? = null, val deblockBeta: Int? = null, val aqMode: HeicAqMode? = null,
-    val rdoqLevel: HeicRdoqLevel? = null, val tuIntraDepth: Int? = null,
-) {
-    fun validate(): Result<Unit> {
-        checkFloat("HEIC aq_strength", aqStrength, 0f..3f).getOrElse { return Result.failure(it) }
-        checkFloat("HEIC psy_rd", psyRd, 0f..5f).getOrElse { return Result.failure(it) }
-        checkFloat("HEIC psy_rdoq", psyRdoq, 0f..50f).getOrElse { return Result.failure(it) }
-        checkRange("HEIC deblock_alpha", deblockAlpha, -6..6).getOrElse { return Result.failure(it) }
-        checkRange("HEIC deblock_beta", deblockBeta, -6..6).getOrElse { return Result.failure(it) }
-        checkRange("HEIC tu_intra_depth", tuIntraDepth, 1..4).getOrElse { return Result.failure(it) }
-        return if (rect == false && amp == true) photoErr("HEIC amp=true membutuhkan rect=true.") else Result.success(Unit)
     }
 }
 
@@ -253,13 +203,13 @@ data class PngAdvanced(
 
 data class PhotoAdvancedConfig(
     val common: PhotoCommonAdvanced = PhotoCommonAdvanced(), val avif: AvifAdvanced = AvifAdvanced(),
-    val heic: HeicAdvanced = HeicAdvanced(), val jpg: JpgAdvanced = JpgAdvanced(), val png: PngAdvanced = PngAdvanced(),
+    val jpg: JpgAdvanced = JpgAdvanced(), val png: PngAdvanced = PngAdvanced(),
 ) {
     fun validate(): Result<Unit> = runCatching {
         common.validate().getOrThrow(); avif.validate().getOrThrow()
-        heic.validate().getOrThrow(); jpg.validate().getOrThrow(); png.validate().getOrThrow()
+        jpg.validate().getOrThrow(); png.validate().getOrThrow()
     }
-    fun effectiveStripMetadata(codec: ImageCodec, fallback: Boolean) = if (codec == ImageCodec.HEIC) true else common.stripMetadata ?: fallback
+    fun effectiveStripMetadata(codec: ImageCodec, fallback: Boolean) = common.stripMetadata ?: fallback
     fun effectiveLossless(fallback: Boolean) = common.manualLossless ?: fallback
     fun effectiveKeepAlpha(fallback: Boolean) = common.keepAlpha ?: fallback
     fun effectiveScaleAlgo(fallback: String?) = common.scaleAlgo?.ffmpegStr ?: fallback
@@ -289,15 +239,7 @@ private class PhotoParamMap {
     fun valueOf(key: String) = map[key.lowercase(Locale.ROOT)]
     fun set(key: String, value: String) { key.trim().trimStart('-').lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }?.let { map[it] = value } }
     fun remove(key: String) { map.remove(key.trim().trimStart('-').lowercase(Locale.ROOT)) }
-    fun setHeicAware(key: String, value: String) {
-        val k = key.trim().trimStart('-').lowercase(Locale.ROOT)
-        when (k) {
-            "sao", "no-sao" -> { map.remove("sao"); map.remove("no-sao"); map[k] = value }
-            "strong-intra-smoothing", "no-strong-intra-smoothing" -> { map.remove("strong-intra-smoothing"); map.remove("no-strong-intra-smoothing"); map[k] = value }
-            else -> if (k.isNotEmpty()) map[k] = value
-        }
-    }
-    fun load(raw: String?, allowed: Set<String>? = null, heicAware: Boolean = false, jpgQvAware: Boolean = false) {
+    fun load(raw: String?, allowed: Set<String>? = null, jpgQvAware: Boolean = false) {
         if (raw.isNullOrBlank()) return
         val tok = raw.filterNot { it == '\\' || it == '\n' || it == '\r' || it == '\t' }.split(':')
         var i = 0
@@ -309,11 +251,11 @@ private class PhotoParamMap {
             val eq = t.indexOf('='); if (eq < 0) continue
             val k = t.substring(0, eq).trim().trimStart('-').lowercase(Locale.ROOT); val v = t.substring(eq + 1).trim()
             if (k.isEmpty() || v.isEmpty() || (allowed != null && k !in allowed)) continue
-            if (heicAware) setHeicAware(k, v) else map[k] = v
+            map[k] = v
         }
     }
-    fun loadPreset(enabled: Boolean, p: PhotoTuneProfile, custom: String?, presetRaw: String?, allowed: Set<String>? = null, heicAware: Boolean = false, jpgQvAware: Boolean = false) {
-        if (enabled) load(if (p == PhotoTuneProfile.CUSTOM) custom else presetRaw, allowed, heicAware, jpgQvAware)
+    fun loadPreset(enabled: Boolean, p: PhotoTuneProfile, custom: String?, presetRaw: String?, allowed: Set<String>? = null, jpgQvAware: Boolean = false) {
+        if (enabled) load(if (p == PhotoTuneProfile.CUSTOM) custom else presetRaw, allowed, jpgQvAware)
     }
     fun joinColon() = map.takeIf { it.isNotEmpty() }?.entries?.joinToString(":") { (k, v) -> "$k=$v" }
     fun toFfmpegFlags() = mutableListOf<String>().apply { map.forEach { (k, v) -> add("-$k"); add(v) } }
@@ -337,27 +279,6 @@ private fun AvifAdvanced.applyToAomParams(map: PhotoParamMap, lossless: Boolean)
     return Result.success(Unit)
 }
 
-private fun HeicAdvanced.applyToX265Params(map: PhotoParamMap, lossless: Boolean): Result<Unit> {
-    validate().getOrElse { return Result.failure(it) }
-    sao?.let { map.setHeicAware(if (it) "sao" else "no-sao", "1") }
-    strongIntraSmoothing?.let { map.setHeicAware(if (it) "strong-intra-smoothing" else "no-strong-intra-smoothing", "1") }
-    rect?.let { map.set("rect", if (it) "1" else "0") }
-    amp?.let { if (it && map.valueOf("rect") == "0" && rect == null) map.set("rect", "1"); map.set("amp", if (it) "1" else "0") }
-    fastIntra?.let { map.set("fast-intra", if (it) "1" else "0") }
-    tskip?.let { map.set("tskip", if (it) "1" else "0") }; tskipFast?.let { map.set("tskip-fast", if (it) "1" else "0") }
-    if (!lossless) {
-        aqMode?.let { map.set("aq-mode", it.paramStr) }; aqStrength?.let { map.set("aq-strength", it.fmt2()) }
-        psyRd?.let { map.set("psy-rd", it.fmt2()) }; psyRdoq?.let { map.set("psy-rdoq", it.fmt2()) }
-        rdoqLevel?.let { map.set("rdoq-level", it.paramStr) }
-    }
-    if (deblockAlpha != null || deblockBeta != null) {
-        val (a, b) = parseDeblockPair(map.valueOf("deblock"))
-        map.set("deblock", "${(deblockAlpha ?: a).coerceIn(-6, 6)},${(deblockBeta ?: b).coerceIn(-6, 6)}")
-    }
-    tuIntraDepth?.let { map.set("tu-intra-depth", "$it") }
-    return Result.success(Unit)
-}
-
 internal fun getFlagValue(args: List<String>, flag: String): String? {
     var i = 0; while (i + 1 < args.size) { if (args[i] == flag) return args[i + 1]; i += 2 }; return null
 }
@@ -372,19 +293,11 @@ private fun removeFlag(args: MutableList<String>, flag: String) {
 fun isWebpLosslessActive(en: Boolean, p: PhotoTuneProfile, m: Boolean) = m || (en && (p == PhotoTuneProfile.LOSSLESS || p == PhotoTuneProfile.SCREEN))
 fun isPngPaletteActive(en: Boolean, p: PhotoTuneProfile, m: Boolean) = en && p == PhotoTuneProfile.ARCHIVE && !m
 fun isAvifLosslessActive(en: Boolean, p: PhotoTuneProfile, m: Boolean) = m || (en && p == PhotoTuneProfile.LOSSLESS)
-fun isHeicLosslessActive(en: Boolean, p: PhotoTuneProfile, m: Boolean) = m || (en && p == PhotoTuneProfile.LOSSLESS)
 
-fun effortToHeicPreset(effort: Int) = when (effort.coerceIn(0, 8)) {
-    0 -> "placebo"; 1 -> "veryslow"; 2 -> "slower"; 3 -> "slow"
-    4 -> "medium"; 5 -> "fast"; 6 -> "faster"; 7 -> "veryfast"; else -> "ultrafast"
-}
 fun resolveAlphaCrf(colorCrf: Int, lossless: Boolean) = if (lossless) 0 else (colorCrf - 6).coerceIn(0, 24)
 fun buildAvifAlphaAomParams(lossless: Boolean) =
     if (lossless) "lossless=1:enable-qm=0:aq-mode=0:enable-cdef=0:enable-restoration=0"
     else "enable-qm=1:qm-min=0:sharpness=0:aq-mode=0:enable-cdef=0:enable-restoration=0"
-fun buildHeicAlphaX265Params(lossless: Boolean) =
-    (if (lossless) "lossless=1:no-sao=1:aq-mode=0:psy-rd=0:psy-rdoq=0" else "no-sao=1:aq-mode=0:psy-rd=0:psy-rdoq=0:deblock=0,0") +
-        ":keyint=1:min-keyint=1:scenecut=0:bframes=0:open-gop=0:repeat-headers=0:aud=0:info=0:log-level=error:range=full"
 
 internal fun buildWebpParams(en: Boolean, p: PhotoTuneProfile, custom: String?, manual: Boolean, q: Int?) = PhotoParamMap().apply {
     loadPreset(en, p, custom, presetStr(p, "webp"), ALLOWED_WEBP_KEYS)
@@ -412,15 +325,6 @@ internal fun buildAvifAomParams(en: Boolean, p: PhotoTuneProfile, custom: String
     adv?.applyToAomParams(map, ll)?.getOrElse { return Result.failure(it) }
     if (ll) { map.remove("qm-min"); map.remove("qm-max"); AVIF_LOSSLESS_OVERRIDE.forEach { (k, v) -> map.set(k, v) } }
     return Result.success(map.joinColon())
-}
-
-internal fun buildHeicX265Params(en: Boolean, p: PhotoTuneProfile, custom: String?, manual: Boolean, adv: HeicAdvanced?): Result<String> {
-    val map = PhotoParamMap().apply { loadPreset(en, p, custom, HEIC_PRESETS[p], heicAware = true) }
-    val ll = isHeicLosslessActive(en, p, manual) || map.valueOf("lossless") == "1"
-    adv?.applyToX265Params(map, ll)?.getOrElse { return Result.failure(it) }
-    if (ll) HEIC_LOSSLESS_OVERRIDE.forEach { (k, v) -> map.setHeicAware(k, v) }
-    HEIC_STILL_MANDATORY.forEach { (k, v) -> map.setHeicAware(k, v) }
-    return Result.success(map.joinColon().orEmpty())
 }
 
 internal fun buildJpgParams(en: Boolean, p: PhotoTuneProfile, custom: String?, q: Int?, adv: JpgAdvanced?): Result<MutableList<String>> {

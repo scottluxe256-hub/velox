@@ -5,15 +5,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ImageCodec(val defaultExt: String) {
-    AVIF("avif"), WEBP("webp"), JPG("jpg"), PNG("png"), HEIC("heic");
+    AVIF("avif"), WEBP("webp"), JPG("jpg"), PNG("png");
     companion object {
         fun parse(raw: String): Result<ImageCodec> = when (val k = raw.trim().lowercase(Locale.ROOT)) {
             "avif", "libaom", "libaom-av1", "aom" -> Result.success(AVIF)
             "webp", "libwebp" -> Result.success(WEBP)
             "jpg", "jpeg", "mjpeg" -> Result.success(JPG)
             "png" -> Result.success(PNG)
-            "heic", "heif", "hevc_still" -> Result.success(HEIC)
-            else -> imgErr("image_codec '$k' tidak didukung (gunakan avif, webp, jpg, png, atau heic).")
+            else -> imgErr("image_codec '$k' tidak didukung (gunakan avif, webp, jpg, atau png).")
         }
     }
 }
@@ -25,7 +24,6 @@ fun checkImageContainer(codec: ImageCodec, rawExt: String): Result<Unit> {
         ImageCodec.WEBP -> ext == "webp"
         ImageCodec.JPG -> ext == "jpg" || ext == "jpeg"
         ImageCodec.PNG -> ext == "png"
-        ImageCodec.HEIC -> ext == "heic" || ext == "heif"
     }
     return if (ok) Result.success(Unit)
     else imgErr("Ekstensi '.$ext' tidak cocok dengan codec '${codec.defaultExt}'. Gunakan '.${codec.defaultExt}'.")
@@ -101,12 +99,6 @@ private fun MutableList<String>.addAv1Stream(s: String, crf: Int, cpu: Int, pixF
     addAll(listOf("-colorspace$s", "bt709", "-color_primaries$s", "bt709", "-color_trc$s", "bt709"))
     params?.let { addAll(listOf("-aom-params$s", it)) }
     addAll(listOf("-frames:v$s", "1"))
-}
-
-private fun MutableList<String>.addHevcStream(map: String?, preset: String, crf: Int, pixFmt: String, params: String, out: String) {
-    map?.let { addAll(listOf("-map", it)) }
-    addAll(listOf("-c:v", "libx265", "-preset", preset, "-crf", "$crf", "-pix_fmt", pixFmt,
-        "-color_range", "pc", "-x265-params", params, "-frames:v", "1", "-an", "-sn", "-dn", "-f", "hevc", out))
 }
 
 private fun buildAvif(opts: ImageOptions, algo: String): Result<ImagePlan> {
@@ -214,46 +206,6 @@ private fun buildPng(opts: ImageOptions, algo: String): Result<ImagePlan> {
     return Result.success(ImagePlan(args, "png", explicitMap, false))
 }
 
-private fun buildHeic(opts: ImageOptions, algo: String): Result<ImagePlan> {
-    val tempDir = opts.tempDir?.trim()?.takeIf { it.isNotEmpty() } ?: return imgErr("temp_dir kosong untuk encoding HEIC.")
-    val colorTmp = File(tempDir, HeicMuxer.HEIC_COLOR_TEMP_NAME).path
-    val alphaTmp = File(tempDir, HeicMuxer.HEIC_ALPHA_TEMP_NAME).path
-    val profile = PhotoTuneProfile.from(opts.tuneProfile); val def = profile.heicDefaults()
-    val pixFmt = resolveSubsampledPixFmt("HEIC", def.defaultPixFmt, parseChroma(opts.chroma).getOrElse { return Result.failure(it) }, opts.bitDepth)
-        .getOrElse { return Result.failure(it) }
-    val x265 = buildHeicX265Params(opts.paramsEnabled, profile, opts.customParams, opts.manualLossless, opts.advanced?.heic)
-        .getOrElse { return Result.failure(it) }
-    val lossless = isHeicLosslessActive(opts.paramsEnabled, profile, opts.manualLossless) || x265.split(':').any { it == "lossless=1" }
-    val crf = if (lossless) 0 else opts.quality?.let { mapQuality(it, 51f) } ?: def.defaultCrf
-    val preset = effortToHeicPreset(opts.effort ?: def.defaultEffort)
-    val preserveAlpha = opts.keepAlpha && opts.inputHasAlpha
-    val needEven = pixFmt.startsWith("yuv420") || pixFmt.startsWith("yuv422") || preserveAlpha
-    val scale = buildScaleFilter(opts.shortSide, algo, needEven)
-    val evenPad = if (needEven) "pad=ceil(iw/2)*2:ceil(ih/2)*2," else ""
-    val args = mutableListOf<String>()
-    val explicitMap = if (preserveAlpha) {
-        val sc = scale?.let { "$it," }.orEmpty()
-        args.addAll(listOf("-filter_complex",
-            "[0:v]format=rgba,${sc}${evenPad}split=2[color_raw][alpha_raw];" +
-                "[color_raw]scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt[color];" +
-                "[alpha_raw]alphaextract,format=gray,scale=in_range=pc:out_range=pc:flags=$algo,format=yuv420p[a]"))
-        args.addHevcStream("[color]", preset, crf, pixFmt, x265, colorTmp)
-        args.addHevcStream("[a]", preset, resolveAlphaCrf(crf, lossless), "yuv420p", buildHeicAlphaX265Params(lossless), alphaTmp)
-        true
-    } else {
-        val em = if (!opts.keepAlpha && opts.inputHasAlpha) {
-            args.applyScaleOrFlatten(true, scale, opts.bgColor, ",${evenPad}scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt")
-                .getOrElse { return Result.failure(it) }
-        } else {
-            val vf = scale?.let { "${it.replace(":flags=$algo", ":out_color_matrix=bt709:out_range=pc:flags=$algo")},${evenPad}format=$pixFmt" }
-                ?: "${evenPad}scale=out_color_matrix=bt709:out_range=pc:flags=$algo,format=$pixFmt"
-            args.addAll(listOf("-vf", vf)); false
-        }
-        args.addHevcStream(null, preset, crf, pixFmt, x265, colorTmp); em
-    }
-    return Result.success(ImagePlan(args, "heic", explicitMap, true))
-}
-
 fun buildImageArgs(opts: ImageOptions): Result<ImagePlan> {
     val codec = ImageCodec.parse(opts.imageCodec).getOrElse { return Result.failure(it) }
     val resolved = opts.advanced?.let { adv ->
@@ -270,6 +222,5 @@ fun buildImageArgs(opts: ImageOptions): Result<ImagePlan> {
     return when (codec) {
         ImageCodec.AVIF -> buildAvif(resolved, algo); ImageCodec.WEBP -> buildWebp(resolved, algo)
         ImageCodec.JPG -> buildJpg(resolved, algo); ImageCodec.PNG -> buildPng(resolved, algo)
-        ImageCodec.HEIC -> buildHeic(resolved, algo)
     }
 }
