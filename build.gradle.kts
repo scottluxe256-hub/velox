@@ -129,4 +129,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+
+    implementation("org.aomedia.avif.android:avif:1.1.1.14d8e3c4")
 }
