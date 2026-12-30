@@ -98,6 +98,7 @@ private fun resolveSubsampledPixFmt(label: String, baseFmt: String, chroma: Stri
 private fun MutableList<String>.addAv1Stream(s: String, crf: Int, cpu: Int, pixFmt: String, params: String?) {
     addAll(listOf("-c:v$s", "libaom-av1", "-b:v$s", "0", "-crf$s", "$crf", "-cpu-used$s", "$cpu",
         "-still-picture$s", "1", "-row-mt$s", "1", "-threads$s", "0", "-pix_fmt$s", pixFmt, "-color_range$s", "pc"))
+    addAll(listOf("-colorspace$s", "bt709"))
     params?.let { addAll(listOf("-aom-params$s", it)) }
     addAll(listOf("-frames:v$s", "1"))
 }
