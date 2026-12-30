@@ -404,6 +404,7 @@ private fun PhotoCompressPreviewDialog(
     var isClosing by remember { mutableStateOf(false) }
 
     var fallbackPngFile by remember { mutableStateOf<java.io.File?>(null) }
+    var decodeError by remember { mutableStateOf<String?>(null) }
 
     val bmp by produceState<android.graphics.Bitmap?>(null, result.tempFile.absolutePath) {
         value = withContext(Dispatchers.IO) {
@@ -418,15 +419,28 @@ private fun PhotoCompressPreviewDialog(
 
             val tmpPng = java.io.File(ctx.cacheDir, "preview_fallback_${System.currentTimeMillis()}.png")
             val ok = runCatching {
-                val proc = ProcessBuilder(
-                    ffmpegPath, "-nostdin", "-hide_banner", "-y",
-                    "-i", result.tempFile.absolutePath,
-                    "-frames:v", "1",
-                    "-vf", "scale='min(2048,iw)':-2",
-                    tmpPng.absolutePath,
-                ).start()
-                proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L
-            }.getOrDefault(false)
+                val isAvif = result.outputExt.equals("avif", ignoreCase = true)
+                val cmd = buildList {
+                    add(ffmpegPath)
+                    addAll(listOf("-nostdin", "-hide_banner", "-y"))
+                    if (isAvif) addAll(listOf("-c:v", "libdav1d"))
+                    addAll(listOf("-i", result.tempFile.absolutePath))
+                    addAll(listOf("-map", "0:v:0", "-frames:v", "1"))
+                    addAll(listOf("-vf", "scale='min(2048,iw)':-1"))
+                    add(tmpPng.absolutePath)
+                }
+                val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+                val log = proc.inputStream.bufferedReader().use { it.readText() }
+                val code = proc.waitFor()
+                val success = code == 0 && tmpPng.isFile && tmpPng.length() > 0L
+                if (!success) {
+                    decodeError = "Exit $code:\n${log.takeLast(800)}"
+                }
+                success
+            }.getOrElse { e ->
+                decodeError = e.message ?: e::class.java.simpleName
+                false
+            }
 
             if (ok) {
                 fallbackPngFile = tmpPng
@@ -556,9 +570,12 @@ private fun PhotoCompressPreviewDialog(
                     )
                 } else {
                     Text(
-                        stringResource(R.string.draft_photo_load_failed),
+                        decodeError ?: stringResource(R.string.draft_photo_load_failed),
                         color = AeroshiColors.TextMuted,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .verticalScroll(rememberScrollState()),
                     )
                 }
             }
