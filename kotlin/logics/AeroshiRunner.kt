@@ -173,7 +173,7 @@ object AeroshiRunner {
                 return err("ERR_FFMPEG_FAILED", "Gagal menyiapkan frame sumber HEIC grid.")
             }
 
-            val crf = request.preset.quality?.let { ((100 - it.coerceIn(0, 100)) * 51f / 100f).toInt() } ?: 24
+            val crf = request.preset.imageQuality?.let { ((100 - it.coerceIn(0, 100)) * 51f / 100f).toInt() } ?: 24
             val x265Base = "keyint=1:min-keyint=1:scenecut=0:bframes=0:open-gop=0:repeat-headers=0:aud=0:info=0:log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709:range=full"
 
             for (r in 0 until rows) {
