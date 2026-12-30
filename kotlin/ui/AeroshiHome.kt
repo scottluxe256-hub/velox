@@ -329,7 +329,7 @@ fun AeroshiPhotoHomeScreen(
 
             Spacer(Modifier.height(14.dp))
             AeroshiGlassButton(
-                text = if (twoTopState.isCompressing) {
+                label = if (twoTopState.isCompressing) {
                     stringResource(R.string.top_starting)
                 } else {
                     stringResource(R.string.top_compress)
@@ -337,7 +337,6 @@ fun AeroshiPhotoHomeScreen(
                 icon = Lucide.Zap,
                 onClick = { twoTopState.onCompressClick() },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
-                isLoading = twoTopState.isCompressing,
                 enabled = generalState.hasPhoto && !twoTopState.isCompressing,
                 height = 48.dp,
                 cornerRadius = 14.dp,
@@ -398,7 +397,7 @@ fun AeroshiPhotoHomeScreen(
         }
     }
 
-    twoTopState.previewResult?.let { result ->
+        twoTopState.previewResult?.let { result ->
         AeroshiVideoPreviewDialog(
             result = result,
             isFromDraft = false,

@@ -23,5 +23,3 @@
 # --- Biar stack trace error tetap kebaca kalau crash ---
 -keepattributes SourceFile,LineNumberTable
 
-# --- Skip fase optimasi berat R8, tetap shrinking & obfuscation biar APK kecil ---
--dontoptimize

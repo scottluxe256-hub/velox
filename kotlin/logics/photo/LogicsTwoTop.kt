@@ -39,6 +39,15 @@ class TwoTopState(
     fun openPhotoPickerSheet() { showPhotoPickerSheet = true }
     fun dismissPhotoPickerSheet() { showPhotoPickerSheet = false }
 
+    var previewResult by mutableStateOf<PreviewResult?>(null); private set
+    fun dismissPreview() {
+        val old = previewResult
+        previewResult = null
+        scope.launch(Dispatchers.IO) {
+            try { old?.tempFile?.delete() } catch (_: Throwable) {}
+        }
+    }
+
     private var activeJob: Job? = null
     private var launchPhotoPicker: (() -> Unit)? = null
     private var clearInputJob: Job? = null
@@ -157,18 +166,14 @@ class TwoTopState(
                         if (onCompleteCallback != null) {
                             onCompleteCallback?.invoke(outFile, outExt, photo)
                         } else {
-                            val saved = withContext(Dispatchers.IO) {
-                                AeroshiMediaHelper.saveFileToPublicMediaStore(
-                                    app, outFile, outFile.name,
-                                    AeroshiMediaHelper.resolveImageMimeType(outExt),
-                                    AeroshiMediaFolder.PHOTO,
-                                )
-                            }
-                            Toast.makeText(
-                                context,
-                                saved.fold(onSuccess = { "Saved to $it" }, onFailure = { it.message ?: "Saved failed" }),
-                                Toast.LENGTH_LONG,
-                            ).show()
+                            previewResult = PreviewResult(
+                                tempFile = outFile,
+                                mimeType = AeroshiMediaHelper.resolveImageMimeType(outExt),
+                                codecLabel = cfg.imageCodec.uppercase(),
+                                sourceSizeBytes = photo.sizeBytes,
+                                outputSizeBytes = outFile.length(),
+                                durationMs = 0L,
+                            )
                         }
                     }
                     is AeroshiResult.Err -> if (res.error.code != "STATUS_CANCELLED") {
