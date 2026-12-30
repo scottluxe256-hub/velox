@@ -393,11 +393,6 @@
     <string name="adv_photo_dpi">DPI</string>
 
     <!-- Preset Save / Load / JSON -->
-    <string name="preset_json_title">Preset JSON</string>
-    <string name="preset_json_export">Export JSON</string>
-    <string name="preset_json_export_sub">Save current settings to a .json file</string>
-    <string name="preset_json_import">Import JSON</string>
-    <string name="preset_json_import_sub">Load settings from a .json file</string>
     <string name="preset_toast_saved">Preset saved</string>
     <string name="preset_toast_save_failed">Failed to save preset</string>
     <string name="preset_toast_none">No saved preset yet</string>
