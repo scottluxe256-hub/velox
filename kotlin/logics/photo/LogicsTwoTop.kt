@@ -168,6 +168,7 @@ class TwoTopState(
                         } else {
                             previewResult = PreviewResult(
                                 tempFile = outFile,
+                                outputExt = outExt,
                                 mimeType = AeroshiMediaHelper.resolveImageMimeType(outExt),
                                 codecLabel = cfg.imageCodec.uppercase(),
                                 sourceSizeBytes = photo.sizeBytes,
