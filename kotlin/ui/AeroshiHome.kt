@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -277,8 +278,6 @@ fun AeroshiPhotoHomeScreen(
     generalState: TwoGeneralState = rememberTwoGeneralState(twoTopState),
     advancedState: TwoAdvancedState = rememberTwoAdvancedState(generalState),
 ) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var activeTab by rememberSaveable { mutableStateOf(PhotoConfigTab.GENERAL) }
 
     val showPlaceholder = !generalState.hasPhoto && !twoTopState.presetsEnabled && !generalState.hasImportedSnapshot
@@ -326,25 +325,7 @@ fun AeroshiPhotoHomeScreen(
                 activeImageCodec = if (showPlaceholder) null else generalState.imageCodec,
                 compressSublabelOverride = compressSub,
             )
-
-            Spacer(Modifier.height(14.dp))
-            AeroshiGlassButton(
-                label = if (twoTopState.isCompressing) {
-                    stringResource(R.string.top_starting)
-                } else {
-                    stringResource(R.string.top_compress)
-                },
-                icon = Lucide.Zap,
-                onClick = { twoTopState.onCompressClick() },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
-                enabled = generalState.hasPhoto && !twoTopState.isCompressing,
-                height = 48.dp,
-                cornerRadius = 14.dp,
-                fontSize = 13.5.sp,
-                iconSize = 17.dp,
-            )
-
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(22.dp))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = hPad),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -397,19 +378,216 @@ fun AeroshiPhotoHomeScreen(
         }
     }
 
-        twoTopState.previewResult?.let { result ->
-        AeroshiVideoPreviewDialog(
+    twoTopState.previewResult?.let { result ->
+        PhotoCompressPreviewDialog(
             result = result,
-            isFromDraft = false,
             onClearInput = { twoTopState.clearPickedPhoto(silent = true) },
-            onDraftSaved = {
-                scope.launch(Dispatchers.IO) {
-                    AeroshiDraftStore.savePhotoDraft(ctx.applicationContext, result)
-                }
-                draftState.refresh()
-            },
-            enableAudioBooster = false,
+            onDraftSaved = { draftState.refresh() },
             onClose = twoTopState::dismissPreview,
         )
+    }
+}
+
+@Composable
+private fun PhotoCompressPreviewDialog(
+    result: PreviewResult,
+    onClearInput: () -> Unit,
+    onDraftSaved: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isSaving by remember { mutableStateOf(false) }
+    var isSaved by remember { mutableStateOf(false) }
+    var isDrafting by remember { mutableStateOf(false) }
+    var isDrafted by remember { mutableStateOf(false) }
+
+    val bmp by produceState<android.graphics.Bitmap?>(null, result.tempFile.absolutePath) {
+        value = withContext(Dispatchers.IO) {
+            AeroshiDraftStore.decodeSampledBitmap(result.tempFile, 2048)
+        }
+    }
+
+    val meta = remember(result) {
+        when {
+            result.sourceSizeBytes > 0L && result.outputSizeBytes > 0L ->
+                "${formatFileSize(result.sourceSizeBytes)} → ${formatFileSize(result.outputSizeBytes)} · ${result.codecLabel}"
+            result.outputSizeBytes > 0L -> "${formatFileSize(result.outputSizeBytes)} · ${result.codecLabel}"
+            else -> result.codecLabel
+        }
+    }
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        androidx.activity.compose.BackHandler(onBack = onClose)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(AeroshiColors.PreviewBg)
+                .statusBarsPadding(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(AeroshiColors.PreviewBar)
+                    .padding(16.dp, 10.dp),
+            ) {
+                Column(
+                    Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.preview_title),
+                        color = AeroshiColors.TextActiveTab,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        meta,
+                        color = AeroshiColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.35f))
+
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bmp != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bmp!!.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        stringResource(R.string.draft_photo_load_failed),
+                        color = AeroshiColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(AeroshiColors.PreviewBar)
+                    .navigationBarsPadding()
+                    .padding(16.dp, 14.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AeroshiGlassButton(
+                        label = stringResource(
+                            when {
+                                isSaving -> R.string.preview_saving
+                                isSaved -> R.string.preview_saved
+                                else -> R.string.preview_save
+                            }
+                        ),
+                        icon = if (isSaved) Lucide.Check else Lucide.Download,
+                        onClick = {
+                            if (isSaving || isSaved || isDrafting) return@AeroshiGlassButton
+                            isSaving = true
+                            val app = ctx.applicationContext
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    AeroshiMediaHelper.saveFileToPublicMediaStore(
+                                        context = app,
+                                        sourceFile = result.tempFile,
+                                        displayName = result.tempFile.name,
+                                        mimeType = result.mimeType,
+                                        folder = AeroshiMediaFolder.PHOTO,
+                                    )
+                                }
+                                isSaving = false
+                                res.onSuccess { loc ->
+                                    isSaved = true
+                                    onClearInput()
+                                    Toast.makeText(app, app.getString(R.string.preview_toast_saved_fmt, loc), Toast.LENGTH_LONG).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(app, err.message ?: app.getString(R.string.preview_toast_save_failed), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isSaving && !isSaved && !isDrafting,
+                        height = 48.dp,
+                        cornerRadius = 14.dp,
+                        fontSize = 13.5.sp,
+                        iconSize = 17.dp,
+                    )
+                    AeroshiGlassButton(
+                        label = stringResource(
+                            when {
+                                isDrafting -> R.string.preview_drafting
+                                isDrafted -> R.string.preview_drafted
+                                else -> R.string.preview_draft
+                            }
+                        ),
+                        icon = if (isDrafted) Lucide.Check else Lucide.History,
+                        onClick = {
+                            if (isSaving || isDrafting || isDrafted || isSaved) return@AeroshiGlassButton
+                            isDrafting = true
+                            val app = ctx.applicationContext
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    AeroshiDraftStore.savePhotoDraft(app, result)
+                                }
+                                isDrafting = false
+                                res.onSuccess {
+                                    isDrafted = true
+                                    onClearInput()
+                                    onDraftSaved()
+                                    Toast.makeText(app, app.getString(R.string.preview_toast_draft_saved), Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(app, err.message ?: app.getString(R.string.preview_toast_draft_failed), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !isSaving && !isDrafting && !isDrafted && !isSaved,
+                        height = 48.dp,
+                        cornerRadius = 14.dp,
+                        fontSize = 13.5.sp,
+                        iconSize = 17.dp,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(!isSaving && !isDrafting, role = Role.Button, onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(R.string.preview_close),
+                        color = if (isSaving || isDrafting) AeroshiColors.TextMuted.copy(0.45f) else AeroshiColors.TextActiveTab,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
     }
 }

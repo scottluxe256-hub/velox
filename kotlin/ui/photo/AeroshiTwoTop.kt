@@ -63,6 +63,14 @@ fun AeroshiTwoTopSection(
                 clearContentDescription = stringResource(R.string.top_cd_clear_photo),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
+            PhotoCompressGlassButton(
+                sublabel = compressSublabelOverride ?: state.liveCompressSublabel,
+                hasPhoto = picked != null,
+                isCompressing = state.isCompressing,
+                progressPct = state.progressEvent?.percent,
+                onClick = state::onCompressClick,
+                modifier = Modifier.fillMaxHeight(),
+            )
         }
 
         AnimatedVisibility(state.isCompressing, enter = fadeIn(tween(150)), exit = fadeOut(tween(180))) {
