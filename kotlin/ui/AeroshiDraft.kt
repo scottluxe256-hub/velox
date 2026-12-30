@@ -57,8 +57,9 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
             Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().padding(bottom = 84.dp), contentAlignment = Alignment.Center) { DraftEmptyState(activeFilter) }
         } else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 112.dp)) {
-                items(items, key = { it.id }) { item ->
-                    DraftItemCard(item, state.savingDraftId == item.id, item.id in state.savedDraftIds, { state.onPreviewClick(item) }, { state.onSaveClick(item) }, { state.onShareClick(item) }, { state.onRequestDelete(item) })
+                itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
+                    val delay = (index.coerceAtMost(6)) * AeroshiMotion.STAGGER_STEP_MS
+                    DraftItemCard(item, state.savingDraftId == item.id, item.id in state.savedDraftIds, delay, { state.onPreviewClick(item) }, { state.onSaveClick(item) }, { state.onShareClick(item) }, { state.onRequestDelete(item) })
                 }
             }
         }
@@ -70,7 +71,7 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
 }
 
 @Composable
-private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, onPreview: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, enterDelayMs: Int = 0, onPreview: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     val thumb by produceState<Bitmap?>(null, item.id, item.thumbFileName) { value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveThumbFile(ctx, item)?.let { BitmapFactory.decodeFile(it.absolutePath) } } }
     val resolvedCodec by produceState(item.codecLabel, item.id, item.codecLabel) {
@@ -88,7 +89,7 @@ private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, 
     }
     val meta = if (resolvedCodec.isNotBlank()) "$typeLabel · $resolvedCodec · $expiry" else "$typeLabel · $expiry"
 
-    AeroshiGlassCard(cornerRadius = 16.dp, fillBrush = AeroshiGradients.GlassCardStrong, topRimAlpha = 0.18f, contentPadding = PaddingValues(12.dp)) {
+    AeroshiGlassCard(cornerRadius = 16.dp, fillBrush = AeroshiGradients.GlassCardStrong, topRimAlpha = 0.18f, contentPadding = PaddingValues(12.dp), enterDelayMs = enterDelayMs) {
         Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = onPreview), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(52.dp).fauxGlassSurface(RoundedCornerShape(12.dp), AeroshiGradients.GlassCircle, AeroshiColors.SlateBorder, 0.20f, 0.06f).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {

@@ -12,12 +12,12 @@ import kotlinx.coroutines.delay
 
 object AeroshiMotion {
     val Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-    const val ENTER_MS = 320
-    const val EXIT_MS = 140
-    const val SLIDER_INTRO_MS = 580
-    const val POPUP_ENTER_MS = 210
-    const val POPUP_EXIT_MS = 120
-    const val STAGGER_STEP_MS = 45
+    const val ENTER_MS = 380
+    const val EXIT_MS = 150
+    const val SLIDER_INTRO_MS = 600
+    const val POPUP_ENTER_MS = 220
+    const val POPUP_EXIT_MS = 130
+    const val STAGGER_STEP_MS = 65
 }
 
 /**

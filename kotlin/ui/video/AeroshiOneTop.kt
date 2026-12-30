@@ -50,7 +50,7 @@ fun AeroshiOneTopSection(
                 onClear = state::clearPickedVideo, clearContentDescription = stringResource(R.string.top_cd_clear_video),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
-            CompressGlassButton(compressSublabelOverride ?: state.liveCompressSublabel, picked != null, state.isCompressing, state.progressEvent?.percent, state::onCompressClick, Modifier.fillMaxHeight())
+            CompressGlassButton(compressSublabelOverride ?: state.liveCompressSublabel, picked != null, state.isCompressing, state.progressEvent?.percent, state::onCompressClick, Modifier.fillMaxHeight().aeroshiEnter(delayMs = 35, offsetY = 12.dp))
         }
 
         AnimatedVisibility(!state.attachedAudioName.isNullOrBlank(), enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) {
@@ -69,7 +69,7 @@ fun AeroshiOneTopSection(
         Spacer(Modifier.height(22.dp))
         val labelColor by animateColorAsState(if (state.presetsEnabled) AeroshiColors.TextPrimary else AeroshiColors.TextMuted, tween(200), label = "presetsLabel")
         val counterColor by animateColorAsState(if (state.presetsEnabled) AeroshiColors.TextMuted else AeroshiColors.Slate3, tween(200), label = "presetsCounter")
-        Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPad), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = horizontalPad).aeroshiEnter(delayMs = 70, offsetY = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.top_presets), color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
                 AeroshiGlassToggle(state.presetsEnabled, state::onPresetsToggle)
@@ -77,9 +77,11 @@ fun AeroshiOneTopSection(
             Text(if (state.presetsEnabled) "${state.activePresetIndex + 1} / ${state.presetCount}" else stringResource(R.string.top_off), color = counterColor, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular())
         }
         Spacer(Modifier.height(10.dp))
-        PresetCarousel(state.presets, state.pagerState, containerWidth, cardW, state.presetsEnabled, state::onSelectPage, resolvedCodec)
+        Box(Modifier.aeroshiEnter(delayMs = 105, offsetY = 16.dp)) {
+            PresetCarousel(state.presets, state.pagerState, containerWidth, cardW, state.presetsEnabled, state::onSelectPage, resolvedCodec)
+        }
         Spacer(Modifier.height(12.dp))
-        PresetDotIndicator(state.presetCount, state.pagerState.currentPage, state.pagerState.currentPageOffsetFraction, state::onDotClick, Modifier.align(Alignment.CenterHorizontally))
+        PresetDotIndicator(state.presetCount, state.pagerState.currentPage, state.pagerState.currentPageOffsetFraction, state::onDotClick, Modifier.align(Alignment.CenterHorizontally).aeroshiEnter(delayMs = 145, offsetY = 8.dp))
     }
 }
 

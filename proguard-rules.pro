@@ -22,3 +22,6 @@
 
 # --- Biar stack trace error tetap kebaca kalau crash ---
 -keepattributes SourceFile,LineNumberTable
+
+# --- Batasi R8 ke 1 pass optimasi agar build cepat ---
+-optimizationpasses 1

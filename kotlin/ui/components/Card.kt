@@ -32,12 +32,13 @@ fun AeroshiGlassCard(
     borderColor: Color = AeroshiColors.SlateBorder,
     topRimAlpha: Float = 0.16f, bottomRimAlpha: Float = 0.08f,
     enabled: Boolean = true, contentPadding: PaddingValues = PaddingValues(0.dp),
+    enterDelayMs: Int = 40,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     Column(
         modifier = modifier
-            .aeroshiEnter(delayMs = 40)
+            .aeroshiEnter(delayMs = enterDelayMs, offsetY = 18.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
             .fauxGlassSurface(shape, fillBrush, borderColor, topRimAlpha, bottomRimAlpha)
             .clip(shape).padding(contentPadding),

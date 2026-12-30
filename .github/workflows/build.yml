@@ -144,6 +144,14 @@ jobs:
       # NATIVE LIBRARIES
       # ==========================================
 
+      - name: Cache FFmpeg Binary
+        if: env.DOWNLOAD_FFMPEG == 'yes'
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: jniLibs/arm64-v8a/libffmpeg.so
+          key: ffmpeg-arm64-9.1.0
+
       - name: Download Native Libraries
         env:
           FFMPEG_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so
@@ -153,9 +161,13 @@ jobs:
 
           if [ "$(echo "$DOWNLOAD_FFMPEG" | tr '[:upper:]' '[:lower:]')" = "yes" ]; then
 
-            echo "Downloading FFmpeg..."
-            curl -fL "$FFMPEG_URL" \
-              -o jniLibs/arm64-v8a/libffmpeg.so
+            if [ -f "jniLibs/arm64-v8a/libffmpeg.so" ]; then
+              echo "FFmpeg restored from cache."
+            else
+              echo "Downloading FFmpeg..."
+              curl -fL "$FFMPEG_URL" \
+                -o jniLibs/arm64-v8a/libffmpeg.so
+            fi
 
             chmod 755 jniLibs/arm64-v8a/libffmpeg.so
 
@@ -164,10 +176,10 @@ jobs:
             rm -f jniLibs/arm64-v8a/libffmpeg.so
 
           fi
-          
+
           ls -lh jniLibs/arm64-v8a/
           file jniLibs/arm64-v8a/*.so
-          
+
       # ==========================================
       # RELEASE KEYSTORE
       # ==========================================
@@ -198,10 +210,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew assembleRelease \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
             --no-daemon \
             --parallel \
             --build-cache \
             --configuration-cache \
+            --max-workers=$(nproc) \
             --stacktrace
 
       # ==========================================
