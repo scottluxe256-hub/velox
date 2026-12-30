@@ -31,10 +31,6 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
-import android.graphics.Bitmap
-import org.aomedia.avif.android.AvifDecoder
-import java.io.File
-import java.nio.ByteBuffer
 
 enum class VideoConfigTab(@StringRes val labelRes: Int) {
     GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced), OUTPUT(R.string.tab_output),
@@ -44,6 +40,7 @@ private const val AEROSHI_PREFS = "aeroshi_home_prefs"
 private const val KEY_LAST_ADV_JSON = "last_advanced_json"
 private const val KEY_LAST_OUT_JSON = "last_output_json"
 private const val KEY_LAST_MOVFLAGS = "last_mp4_movflags"
+private const val KEY_LAST_PHOTO_JSON = "last_photo_preset_json"
 
 @Composable
 fun AeroshiHomeScreen(
@@ -196,19 +193,23 @@ fun AeroshiHomeScreen(
             Spacer(Modifier.height(10.dp))
             AeroshiPresetStatusBar(generalState, Modifier.padding(horizontal = hPad))
             Spacer(Modifier.height(12.dp))
-            when (activeTab) {
-                VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
-                VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(advancedState, hPad)
-                                VideoConfigTab.OUTPUT -> AeroshiOneOutput(
-                    state = outputState.data,
-                    codec = outputState.activeCodec,
-                    audioCodec = outputState.activeAudioCodec,
-                    enabled = generalState.controlsEnabled,
-                    onStateChange = outputState::update,
-                    isVideoCopy = generalState.isVideoCopy,
-                    isAudioCopyOrMute = generalState.audio.selectedCodec.isCopyOrMute,
-                    modifier = Modifier.padding(horizontal = hPad),
-                )
+                        key(activeTab) {
+                Box(Modifier.aeroshiEnter(offsetY = 10.dp, durationMs = 260)) {
+                    when (activeTab) {
+                        VideoConfigTab.GENERAL -> AeroshiOneGeneralSection(generalState, hPad)
+                        VideoConfigTab.ADVANCED -> AeroshiOneAdvancedSection(advancedState, hPad)
+                        VideoConfigTab.OUTPUT -> AeroshiOneOutput(
+                            state = outputState.data,
+                            codec = outputState.activeCodec,
+                            audioCodec = outputState.activeAudioCodec,
+                            enabled = generalState.controlsEnabled,
+                            onStateChange = outputState::update,
+                            isVideoCopy = generalState.isVideoCopy,
+                            isAudioCopyOrMute = generalState.audio.selectedCodec.isCopyOrMute,
+                            modifier = Modifier.padding(horizontal = hPad),
+                        )
+                    }
+                }
             }
         }
     }
@@ -228,24 +229,50 @@ fun AeroshiHomeScreen(
 }
 
 @Composable
-private fun VideoConfigTabRow(activeTab: VideoConfigTab, onTabSelect: (VideoConfigTab) -> Unit, onSaveClick: () -> Unit, onLastClick: () -> Unit, onMoreClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun VideoConfigTabRow(
+    activeTab: VideoConfigTab,
+    onTabSelect: (VideoConfigTab) -> Unit,
+    onSaveClick: () -> Unit,
+    onLastClick: () -> Unit,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             VideoConfigTab.entries.forEach { tab ->
                 val sel = tab == activeTab
-                val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(160), label = "tabTxt")
-                val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(160), label = "tabLine")
-                Column(Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onTabSelect(tab) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(180, easing = AeroshiMotion.Easing), label = "tabTxt")
+                val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(180, easing = AeroshiMotion.Easing), label = "tabLine")
+                val lineW by androidx.compose.animation.core.animateDpAsState(if (sel) 24.dp else 0.dp, tween(200, easing = AeroshiMotion.Easing), label = "tabLineW")
+                Column(
+                    Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onTabSelect(tab) }.padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
                     Spacer(Modifier.height(6.dp))
-                    Box(Modifier.size(if (sel) 24.dp else 0.dp, 2.dp).clip(CircleShape).background(lineColor))
+                    Box(Modifier.size(lineW, 2.dp).clip(CircleShape).background(lineColor))
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            AeroshiIconButton(Lucide.Save, stringResource(R.string.cd_save_preset), onSaveClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
-            AeroshiIconButton(Lucide.History, stringResource(R.string.cd_last_preset), onLastClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
-            AeroshiIconButton(Lucide.Ellipsis, stringResource(R.string.cd_more_options), onMoreClick, size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp), borderColor = AeroshiColors.SlateBorder.copy(0.65f))
+            AeroshiIconButton(
+                Lucide.Save, stringResource(R.string.cd_save_preset), onSaveClick,
+                size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                modifier = Modifier.aeroshiEnter(delayMs = 0),
+            )
+            AeroshiIconButton(
+                Lucide.History, stringResource(R.string.cd_last_preset), onLastClick,
+                size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS),
+            )
+            AeroshiIconButton(
+                Lucide.Ellipsis, stringResource(R.string.cd_more_options), onMoreClick,
+                size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS * 2),
+            )
         }
     }
 }
@@ -283,6 +310,69 @@ fun AeroshiPhotoHomeScreen(
     advancedState: TwoAdvancedState = rememberTwoAdvancedState(generalState),
 ) {
     var activeTab by rememberSaveable { mutableStateOf(PhotoConfigTab.GENERAL) }
+    val ctx = LocalContext.current
+    var showJsonMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val buildPhotoSnapshotJson: () -> String = {
+        val (baseCfg, ext) = generalState.buildExportSnapshot()
+        val cfg = baseCfg.copy(
+            imageScaleAlgo = advancedState.scaleAlgo,
+            imageBitDepth = if (advancedState.isAvif || advancedState.isHeic) advancedState.bitDepth else null,
+            imageChroma = if (advancedState.isAvif || advancedState.isHeic || advancedState.isJpg) advancedState.chroma else null,
+            stripMetadata = if (advancedState.isHeic) true else advancedState.stripMetadata,
+        )
+        AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+    }
+
+    val applyPhotoSnapshotJson: (String) -> String? = { raw ->
+        val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
+        val warn = generalState.applyFullSnapshot(cfg)
+        cfg.imageScaleAlgo?.let(advancedState::onSelectScaleAlgo)
+        cfg.imageBitDepth?.let(advancedState::onSelectBitDepth)
+        cfg.imageChroma?.let(advancedState::onSelectChroma)
+        advancedState.onStripMetadataToggle(if (advancedState.isHeic) true else cfg.stripMetadata)
+        warn
+    }
+
+    val photoExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val json = buildPhotoSnapshotJson()
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    (ctx.contentResolver.openOutputStream(uri) ?: error("Unable to open destination file."))
+                        .bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                }
+            }
+            Toast.makeText(
+                ctx,
+                res.exceptionOrNull()?.message ?: "Photo preset exported",
+                if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val photoImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    (ctx.contentResolver.openInputStream(uri) ?: error("Unable to open selected file."))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+            }
+            res.onSuccess { raw ->
+                runCatching { applyPhotoSnapshotJson(raw) }.onSuccess { warn ->
+                    Toast.makeText(ctx, warn ?: "Photo preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(ctx, err.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show()
+                }
+            }.onFailure { err ->
+                Toast.makeText(ctx, err.message ?: "Failed to read file", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     val showPlaceholder = !generalState.hasPhoto && !twoTopState.presetsEnabled && !generalState.hasImportedSnapshot
     val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
@@ -332,21 +422,73 @@ fun AeroshiPhotoHomeScreen(
             Spacer(Modifier.height(22.dp))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = hPad),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PhotoConfigTab.entries.forEach { tab ->
-                    val sel = tab == activeTab
-                    val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(160), label = "pTabTxt")
-                    val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(160), label = "pTabLine")
-                    Column(
-                        Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }.padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
-                        Spacer(Modifier.height(6.dp))
-                        Box(Modifier.size(if (sel) 24.dp else 0.dp, 2.dp).clip(CircleShape).background(lineColor))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PhotoConfigTab.entries.forEach { tab ->
+                        val sel = tab == activeTab
+                        val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(180, easing = AeroshiMotion.Easing), label = "pTabTxt")
+                        val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(180, easing = AeroshiMotion.Easing), label = "pTabLine")
+                        val lineW by androidx.compose.animation.core.animateDpAsState(if (sel) 24.dp else 0.dp, tween(200, easing = AeroshiMotion.Easing), label = "pTabLineW")
+                        Column(
+                            Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }.padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                            Spacer(Modifier.height(6.dp))
+                            Box(Modifier.size(lineW, 2.dp).clip(CircleShape).background(lineColor))
+                        }
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AeroshiIconButton(
+                        Lucide.Save, stringResource(R.string.cd_save_preset), {
+                            val json = buildPhotoSnapshotJson()
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                                            .edit()
+                                            .putString(KEY_LAST_PHOTO_JSON, json)
+                                            .apply()
+                                    }.isSuccess
+                                }
+                                Toast.makeText(ctx, if (ok) "Photo preset saved" else "Failed to save preset", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = 0),
+                    )
+                    AeroshiIconButton(
+                        Lucide.History, stringResource(R.string.cd_last_preset), {
+                            scope.launch {
+                                val raw = withContext(Dispatchers.IO) {
+                                    ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                                        .getString(KEY_LAST_PHOTO_JSON, null)
+                                }
+                                if (raw.isNullOrBlank()) {
+                                    Toast.makeText(ctx, "No saved photo preset yet", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    runCatching { applyPhotoSnapshotJson(raw) }.onSuccess { warn ->
+                                        Toast.makeText(ctx, warn ?: "Loaded last photo preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(ctx, err.message ?: "Failed to load preset", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS),
+                    )
+                    AeroshiIconButton(
+                        Lucide.Ellipsis, stringResource(R.string.cd_more_options), { showJsonMenu = true },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS * 2),
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -375,9 +517,13 @@ fun AeroshiPhotoHomeScreen(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            when (activeTab) {
-                PhotoConfigTab.GENERAL -> AeroshiTwoGeneralSection(generalState, hPad)
-                PhotoConfigTab.ADVANCED -> AeroshiTwoAdvancedSection(advancedState, hPad)
+            key(activeTab) {
+                Box(Modifier.aeroshiEnter(offsetY = 10.dp, durationMs = 260)) {
+                    when (activeTab) {
+                        PhotoConfigTab.GENERAL -> AeroshiTwoGeneralSection(generalState, hPad)
+                        PhotoConfigTab.ADVANCED -> AeroshiTwoAdvancedSection(advancedState, hPad)
+                    }
+                }
             }
         }
     }
@@ -388,6 +534,24 @@ fun AeroshiPhotoHomeScreen(
             onClearInput = { twoTopState.clearPickedPhoto(silent = true) },
             onDraftSaved = { draftState.refresh() },
             onClose = twoTopState::dismissPreview,
+        )
+    }
+
+    if (showJsonMenu) {
+        AeroshiOptionPopup(
+            title = "Preset JSON",
+            options = listOf(
+                SheetOption("export", "Export JSON", "Save current settings to a .json file"),
+                SheetOption("import", "Import JSON", "Load settings from a .json file"),
+            ),
+            onSelect = {
+                if (it == "export") {
+                    photoExportLauncher.launch("aeroshi_photo_preset_${SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())}.json")
+                } else {
+                    photoImportLauncher.launch(arrayOf("*/*"))
+                }
+            },
+            onDismiss = { showJsonMenu = false },
         )
     }
 }

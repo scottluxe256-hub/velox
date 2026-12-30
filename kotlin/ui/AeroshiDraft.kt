@@ -67,7 +67,16 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
 
     state.pendingDelete?.let { AeroshiConfirmDialog(stringResource(R.string.draft_delete_title), stringResource(R.string.draft_delete_message), stringResource(R.string.draft_delete_confirm), stringResource(R.string.draft_delete_cancel), state::onConfirmDelete, state::onCancelDelete, it.fileName) }
     state.previewVideoDraft?.let { d -> AeroshiVideoPreviewDialog(remember(d.id) { d.toPreviewResult(ctx) }, isFromDraft = true, enableAudioBooster = remember(d.id) { !isCompressing }, onShareDraft = { state.onShareClick(d) }, onClose = state::dismissVideoPreview) }
-    state.previewPhotoDraft?.let { DraftPhotoPreviewDialog(it, state::dismissPhotoPreview) }
+        state.previewPhotoDraft?.let { d ->
+        DraftPhotoPreviewDialog(
+            item = d,
+            isSaving = state.savingDraftId == d.id,
+            isSaved = d.id in state.savedDraftIds,
+            onSave = { state.onSaveClick(d) },
+            onShare = { state.onShareClick(d) },
+            onClose = state::dismissPhotoPreview,
+        )
+    }
 }
 
 @Composable
@@ -128,9 +137,58 @@ private fun DraftEmptyState(type: DraftMediaType) {
 }
 
 @Composable
-private fun DraftPhotoPreviewDialog(item: DraftItem, onClose: () -> Unit) {
+private fun DraftPhotoPreviewDialog(
+    item: DraftItem,
+    isSaving: Boolean,
+    isSaved: Boolean,
+    onSave: () -> Unit,
+    onShare: () -> Unit,
+    onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, item.id) { value = withContext(Dispatchers.IO) { AeroshiDraftStore.decodeSampledBitmap(AeroshiDraftStore.resolveFile(ctx, item), 2048) } }
+    var fallbackPng by remember { mutableStateOf<java.io.File?>(null) }
+
+    val bmp by produceState<Bitmap?>(null, item.id) {
+        value = withContext(Dispatchers.IO) {
+            val file = AeroshiDraftStore.resolveFile(ctx, item)
+            val direct = AeroshiDraftStore.decodeSampledBitmap(file, 2048)
+            if (direct != null) return@withContext direct
+
+            // Fallback FFmpeg untuk HEIC (10-bit / 4:4:4 / pc range)
+            val ffmpegPath = ctx.applicationInfo.nativeLibraryDir
+                ?.let { java.io.File(it, "libffmpeg.so").absolutePath }
+                .orEmpty()
+            if (!java.io.File(ffmpegPath).isFile) return@withContext null
+
+            val tmpPng = java.io.File(ctx.cacheDir, "draft_heic_${item.id}.png")
+            val ok = runCatching {
+                val proc = ProcessBuilder(
+                    ffmpegPath, "-nostdin", "-hide_banner", "-y",
+                    "-i", file.absolutePath,
+                    "-map", "0:v:0", "-frames:v", "1",
+                    "-vf", "scale='min(2048,iw)':-1",
+                    tmpPng.absolutePath,
+                ).redirectErrorStream(true).start()
+                proc.inputStream.bufferedReader().use { it.readText() }
+                proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L
+            }.getOrDefault(false)
+
+            if (ok) {
+                fallbackPng = tmpPng
+                AeroshiDraftStore.decodeSampledBitmap(tmpPng, 2048)
+            } else {
+                try { tmpPng.delete() } catch (_: Throwable) {}
+                null
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            fallbackPng?.let { f -> try { if (f.exists()) f.delete() } catch (_: Throwable) {} }
+        }
+    }
+
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onClose)
         Column(Modifier.fillMaxSize().background(AeroshiColors.PreviewBg).statusBarsPadding()) {
@@ -141,8 +199,30 @@ private fun DraftPhotoPreviewDialog(item: DraftItem, onClose: () -> Unit) {
                 if (bmp != null) Image(bmp!!.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                 else Text(stringResource(R.string.draft_photo_load_failed), color = AeroshiColors.TextMuted, fontSize = 12.sp)
             }
-            Box(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).navigationBarsPadding().padding(16.dp).height(42.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.preview_close), color = AeroshiColors.TextActiveTab, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).navigationBarsPadding().padding(16.dp, 14.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AeroshiGlassButton(
+                        label = stringResource(when { isSaving -> R.string.draft_saving; isSaved -> R.string.draft_saved; else -> R.string.draft_save }),
+                        icon = if (isSaved) Lucide.Check else Lucide.Download,
+                        onClick = onSave,
+                        modifier = Modifier.weight(1f),
+                        loading = isSaving,
+                        enabled = !isSaving && !isSaved,
+                        height = 48.dp,
+                    )
+                    AeroshiGlassButton(
+                        label = stringResource(R.string.draft_share),
+                        icon = Lucide.Share2,
+                        onClick = onShare,
+                        modifier = Modifier.weight(1f),
+                        enabled = !isSaving,
+                        height = 48.dp,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onClose), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.preview_close), color = AeroshiColors.TextActiveTab, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

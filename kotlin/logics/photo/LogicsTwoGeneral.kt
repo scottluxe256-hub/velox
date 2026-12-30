@@ -177,7 +177,26 @@ class TwoGeneralState(
     fun validateBeforeCompress(): String? = null
 
     fun buildExportSnapshot(): Pair<PresetConfig, String> = buildPresetConfig() to outputExt
+    fun applyFullSnapshot(cfg: PresetConfig): String? {
+        val parsedCodec = cfg.imageCodec?.let { raw ->
+            ImageCodec.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        } ?: imageCodec
 
+        imageCodec = parsedCodec
+        shortSide = cfg.shortSide
+        quality = (cfg.imageQuality ?: quality).coerceIn(0, 100)
+        effort = (cfg.imageEffort ?: effort).coerceIn(effortRange.first, effortRange.last)
+        lossless = supportsLossless && cfg.imageLossless
+        keepAlpha = imageCodec != ImageCodec.JPG && cfg.imageKeepAlpha
+        bgColor = cfg.imageBgColor ?: bgColor
+
+        sourcePresetId = cfg.sourcePreset ?: "custom"
+        sourcePresetName = cfg.name.ifBlank { "Custom" }
+        activeConfigName = sourcePresetName ?: "Custom"
+        hasImportedSnapshot = true
+        baselineSnapshot = currentSnapshot()
+        return null
+    }
     fun buildPresetConfig(): PresetConfig = PresetConfig(
         name = activeConfigName,
         jobMode = "image",
