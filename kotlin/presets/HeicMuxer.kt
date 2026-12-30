@@ -194,14 +194,15 @@ object HeicMuxer {
         val iloc = ByteArrayOutputStream().u8(0x44).u8(0).u16(count).u16(1).u16(0).u16(1)
         val cOffPos = iloc.size(); iloc.u32(0).u32(cLen)
         val aOffPos = aLen?.let { len -> iloc.u16(2).u16(0).u16(1); iloc.size().also { iloc.u32(0).u32(len) } }
-        val ilocStart = metaPay.size() + 12
+        val ilocOffsetInMetaPay = metaPay.size()
         metaPay.fullBox("iloc", 0, 0, iloc.toByteArray())
 
         val meta = ByteArrayOutputStream().apply { fullBox("meta", 0, 0, metaPay.toByteArray()) }.toByteArray()
         val mdatTotal = 8L + cLen + (aLen ?: 0L); val mdatStart = ftyp.size.toLong() + meta.size.toLong() + 8L
         if (mdatTotal > MAX_U32 || mdatStart > MAX_U32 || (aLen != null && mdatStart + cLen > MAX_U32)) fail("Ukuran file HEIC melebihi 4 GB.")
-        patchU32(meta, 12 + ilocStart + cOffPos, mdatStart)
-        if (aOffPos != null) patchU32(meta, 12 + ilocStart + aOffPos, mdatStart + cLen)
+        // 12 (meta fullBox header) + ilocOffsetInMetaPay + 12 (iloc fullBox header) + cOffPos
+        patchU32(meta, 12 + ilocOffsetInMetaPay + 12 + cOffPos, mdatStart)
+        if (aOffPos != null) patchU32(meta, 12 + ilocOffsetInMetaPay + 12 + aOffPos, mdatStart + cLen)
 
         ByteArrayOutputStream((ftyp.size.toLong() + meta.size.toLong() + mdatTotal).toInt())
             .raw(ftyp).raw(meta).u32(mdatTotal).ascii("mdat").raw(color.mdat).apply { alpha?.let { raw(it.mdat) } }.toByteArray()
