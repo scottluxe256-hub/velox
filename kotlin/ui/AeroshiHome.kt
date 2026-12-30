@@ -544,6 +544,7 @@ fun AeroshiPhotoHomeScreen(
                 SheetOption("export", "Export JSON", "Save current settings to a .json file"),
                 SheetOption("import", "Import JSON", "Load settings from a .json file"),
             ),
+            selected = "",
             onSelect = {
                 if (it == "export") {
                     photoExportLauncher.launch("aeroshi_photo_preset_${SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())}.json")
