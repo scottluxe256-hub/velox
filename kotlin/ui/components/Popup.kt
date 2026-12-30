@@ -28,9 +28,9 @@ import com.composables.icons.lucide.*
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val POPUP_ENTER_MS = 180
-private const val POPUP_EXIT_MS = 110
-private val POPUP_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val POPUP_ENTER_MS = AeroshiMotion.POPUP_ENTER_MS
+private const val POPUP_EXIT_MS = AeroshiMotion.POPUP_EXIT_MS
+private val POPUP_EASING = AeroshiMotion.Easing
 
 data class SheetOption<T>(
     val value: T, val label: String, val subtitle: String? = null,
@@ -76,7 +76,13 @@ fun <T> AeroshiOptionPopup(
         BoxWithConstraints(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { dismissAnimated() }.padding(20.dp, 28.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.fillMaxWidth().widthIn(max = 400.dp).heightIn(max = (maxHeight * 0.72f).coerceAtMost(500.dp))
-                    .graphicsLayer { val p = progress.value.coerceIn(0f, 1f); alpha = p; val s = 0.94f + 0.06f * p; scaleX = s; scaleY = s }
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        alpha = p
+                        translationY = (1f - p) * 28f
+                        val s = 0.94f + 0.06f * p
+                        scaleX = s; scaleY = s
+                    }
                     .fauxGlassSurface(cardShape, AeroshiGradients.PopupCard, AeroshiColors.SlateBorderStrong.copy(0.72f), 0.30f, 0.10f)
                     .clip(cardShape).clickable(remember { MutableInteractionSource() }, null) {},
             ) {
@@ -135,10 +141,31 @@ fun AeroshiConfirmDialog(
     onConfirm: () -> Unit, onCancel: () -> Unit, highlightText: String? = null,
     confirmIcon: ImageVector = Lucide.Trash2, confirmAccent: Color = AeroshiColors.Danger,
 ) {
-    Dialog(onDismissRequest = onCancel) {
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    var isClosing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(POPUP_ENTER_MS, easing = POPUP_EASING)) }
+
+    fun dismissAnimated(after: () -> Unit) {
+        if (isClosing) return; isClosing = true
+        scope.launch {
+            progress.animateTo(0f, tween(POPUP_EXIT_MS, easing = POPUP_EASING))
+            after()
+        }
+    }
+
+    Dialog(onDismissRequest = { dismissAnimated(onCancel) }) {
         val shape = RoundedCornerShape(18.dp)
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(AeroshiColors.DialogBg).border(1.dp, AeroshiColors.SlateBorderStrong, shape).padding(18.dp),
+            Modifier.fillMaxWidth()
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    alpha = p
+                    translationY = (1f - p) * 24f
+                    val s = 0.94f + 0.06f * p
+                    scaleX = s; scaleY = s
+                }
+                .clip(shape).background(AeroshiColors.DialogBg).border(1.dp, AeroshiColors.SlateBorderStrong, shape).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(title, color = AeroshiColors.TextActiveTab, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -146,8 +173,8 @@ fun AeroshiConfirmDialog(
             Text(message, color = AeroshiColors.TextMuted, fontSize = 12.sp, lineHeight = 17.sp)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AeroshiGlassButton(cancelLabel, Lucide.X, onCancel, Modifier.weight(1f), height = 38.dp)
-                AeroshiGlassButton(confirmLabel, confirmIcon, onConfirm, Modifier.weight(1f), accentColor = confirmAccent, height = 38.dp)
+                AeroshiGlassButton(cancelLabel, Lucide.X, { dismissAnimated(onCancel) }, Modifier.weight(1f), height = 38.dp)
+                AeroshiGlassButton(confirmLabel, confirmIcon, { dismissAnimated(onConfirm) }, Modifier.weight(1f), accentColor = confirmAccent, height = 38.dp)
             }
         }
     }

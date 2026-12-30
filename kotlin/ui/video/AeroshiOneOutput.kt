@@ -578,7 +578,7 @@ private fun OutputTextFieldRow(
                 state = textState,
                 enabled = enabled,
                 lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = TextStyle(fontFamily = IbmPlexSans, color = AeroshiColors.TextPrimary, fontSize = 12.5.sp),
+                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(color = AeroshiColors.TextPrimary, fontSize = 12.5.sp),
                 cursorBrush = SolidColor(AeroshiColors.TextActiveTab),
                 modifier = Modifier.fillMaxWidth(),
             )

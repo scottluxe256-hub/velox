@@ -30,6 +30,7 @@ private val SLIDER_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 fun AeroshiGlassSlider(
     value: Int, valueRange: IntRange, step: Int = 1, enabled: Boolean,
     onValueChange: (Int) -> Unit, modifier: Modifier = Modifier,
+    onPreviewChange: ((Int) -> Unit)? = null,
     minusContentDescription: String = "Decrease", plusContentDescription: String = "Increase",
 ) {
     val safeMin = valueRange.first; val safeMax = valueRange.last.coerceAtLeast(safeMin); val safeStep = step.coerceAtLeast(1)
@@ -43,16 +44,24 @@ fun AeroshiGlassSlider(
     var isDragging by remember { mutableStateOf(false) }
     var needsReleaseSnap by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableFloatStateOf(rawFrac) }
-    val settledFrac = remember { Animatable(rawFrac) }
+    val settledFrac = remember { Animatable(0f) }
+    var didIntro by remember { mutableStateOf(false) }
 
     val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestOnPreview by rememberUpdatedState(onPreviewChange)
     val latestCurrent by rememberUpdatedState(current)
     val latestMin by rememberUpdatedState(safeMin); val latestMax by rememberUpdatedState(safeMax); val latestStep by rememberUpdatedState(safeStep)
 
     LaunchedEffect(rawFrac, isDragging) {
         if (!isDragging) {
-            if (needsReleaseSnap) { needsReleaseSnap = false; settledFrac.snapTo(dragFrac) }
-            settledFrac.animateTo(rawFrac, tween(110, easing = SLIDER_EASING))
+            if (!didIntro) {
+                didIntro = true
+                settledFrac.snapTo(0f)
+                settledFrac.animateTo(rawFrac, tween(AeroshiMotion.SLIDER_INTRO_MS, easing = AeroshiMotion.Easing))
+            } else {
+                if (needsReleaseSnap) { needsReleaseSnap = false; settledFrac.snapTo(dragFrac) }
+                settledFrac.animateTo(rawFrac, tween(110, easing = SLIDER_EASING))
+            }
         }
     }
 
@@ -76,26 +85,35 @@ fun AeroshiGlassSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var last = latestCurrent
+                        var committed = false
                         try {
                             val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                                 change.consume(); val (logical, snapped) = calcFromX(change.position.x)
                                 isDragging = true; dragFrac = logical
-                                if (snapped != last) { last = snapped; latestOnChange(snapped) }
+                                if (snapped != last) { last = snapped; latestOnPreview?.invoke(snapped) }
                             }
                             if (drag != null) {
                                 horizontalDrag(drag.id) { change ->
                                     change.consume(); val (logical, snapped) = calcFromX(change.position.x)
                                     dragFrac = logical
-                                    if (snapped != last) { last = snapped; latestOnChange(snapped) }
+                                    if (snapped != last) { last = snapped; latestOnPreview?.invoke(snapped) }
                                 }
                             } else {
                                 val up = currentEvent.changes.firstOrNull { it.id == down.id }
                                 if (up != null && !up.pressed && !up.isConsumed) {
                                     val (_, snapped) = calcFromX(up.position.x)
-                                    if (snapped != last) latestOnChange(snapped)
+                                    if (snapped != last) { last = snapped; latestOnChange(snapped); committed = true }
                                 }
                             }
-                        } finally { if (isDragging) { needsReleaseSnap = true; isDragging = false } }
+                        } finally {
+                            if (isDragging) {
+                                needsReleaseSnap = true
+                                isDragging = false
+                                if (!committed && last != latestCurrent) {
+                                    latestOnChange(last)
+                                }
+                            }
+                        }
                     }
                 },
             contentAlignment = Alignment.Center,
@@ -121,15 +139,18 @@ fun AeroshiGlassSlider(
 fun AeroshiGlassSlider(
     value: Float, valueRange: ClosedFloatingPointRange<Float>, step: Float = 0.1f, enabled: Boolean,
     onValueChange: (Float) -> Unit, modifier: Modifier = Modifier,
+    onPreviewChange: ((Float) -> Unit)? = null,
     minusContentDescription: String = "Decrease", plusContentDescription: String = "Increase",
 ) {
     val safeStep = step.coerceAtLeast(0.001f); val min = valueRange.start; val max = valueRange.endInclusive.coerceAtLeast(min)
     val steps = ((max - min) / safeStep).roundToInt().coerceAtLeast(0)
     val cur = ((value.coerceIn(min, max) - min) / safeStep).roundToInt().coerceIn(0, steps)
     val factor = when { safeStep < 0.01f -> 1000f; safeStep < 0.1f -> 100f; safeStep < 1f -> 10f; else -> 1f }
+    fun mapIdx(idx: Int) = (((min + idx * safeStep).coerceIn(min, max) * factor).roundToInt() / factor).coerceIn(min, max)
     AeroshiGlassSlider(
         value = cur, valueRange = 0..steps, step = 1, enabled = enabled,
-        onValueChange = { idx -> onValueChange((((min + idx * safeStep).coerceIn(min, max) * factor).roundToInt() / factor).coerceIn(min, max)) },
+        onValueChange = { idx -> onValueChange(mapIdx(idx)) },
+        onPreviewChange = onPreviewChange?.let { cb -> { idx -> cb(mapIdx(idx)) } },
         modifier = modifier, minusContentDescription = minusContentDescription, plusContentDescription = plusContentDescription,
     )
 }

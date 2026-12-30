@@ -48,7 +48,7 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
                 Text(stringResource(R.string.draft_title), color = AeroshiColors.TextActiveTab, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.draft_subtitle), color = AeroshiColors.TextMuted, fontSize = 11.5.sp)
             }
-            Text(countLabel, color = AeroshiColors.TextMuted, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular())
+            Text(countLabel, color = AeroshiColors.TextMuted, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular())
         }
         Spacer(Modifier.height(12.dp))
         AeroshiSegmentedPill(filterOpts, activeFilter, { activeFilter = it })
@@ -97,7 +97,7 @@ private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, 
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(item.fileName, color = AeroshiColors.TextPrimary, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (sizeSummary.isNotBlank()) Text(sizeSummary, color = AeroshiColors.TextMuted, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sizeSummary.isNotBlank()) Text(sizeSummary, color = AeroshiColors.TextMuted, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(meta, color = AeroshiColors.TextMuted.copy(0.72f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

@@ -164,12 +164,12 @@ try {
     proc.outputStream.close()
 } catch (_: Exception) {}
 
-val tail = ArrayDeque<String>(25)
+val tail = ArrayDeque<String>(80)
 val stderrThread = Thread {
     try {
         BufferedReader(InputStreamReader(proc.errorStream, Charsets.UTF_8)).useLines { lines ->
             lines.forEach {
-                if (tail.size >= 25) tail.removeFirst()
+                if (tail.size >= 80) tail.removeFirst()
                 tail.addLast(it)
             }
         }

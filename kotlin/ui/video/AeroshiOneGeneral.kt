@@ -115,7 +115,7 @@ fun AeroshiOneGeneralSection(state: OneGeneralState, horizontalPad: Dp, modifier
 @Composable
 private fun SliderHeader(title: String, value: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
     Text(title, color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-    Text(value, color = AeroshiColors.TextActiveTab, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 12.sp, fontWeight = FontWeight.SemiBold).tabular())
+    Text(value, color = AeroshiColors.TextActiveTab, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold).tabular())
 }
 
 @Composable

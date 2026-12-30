@@ -61,7 +61,7 @@ fun AeroshiSettingRow(
         }
         Spacer(Modifier.width(8.dp))
         Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(value, color = if (isPlaceholder) AeroshiColors.TextMuted else AeroshiColors.TextActiveTab, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 12.5.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(value, color = if (isPlaceholder) AeroshiColors.TextMuted else AeroshiColors.TextActiveTab, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Icon(Lucide.ChevronsUpDown, null, tint = AeroshiColors.TextMuted, modifier = Modifier.size(13.dp))
         }
     }

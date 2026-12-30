@@ -74,7 +74,7 @@ fun AeroshiOneTopSection(
                 Text(stringResource(R.string.top_presets), color = labelColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
                 AeroshiGlassToggle(state.presetsEnabled, state::onPresetsToggle)
             }
-            Text(if (state.presetsEnabled) "${state.activePresetIndex + 1} / ${state.presetCount}" else stringResource(R.string.top_off), color = counterColor, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular())
+            Text(if (state.presetsEnabled) "${state.activePresetIndex + 1} / ${state.presetCount}" else stringResource(R.string.top_off), color = counterColor, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium).tabular())
         }
         Spacer(Modifier.height(10.dp))
         PresetCarousel(state.presets, state.pagerState, containerWidth, cardW, state.presetsEnabled, state::onSelectPage, resolvedCodec)
@@ -103,7 +103,7 @@ private fun CompressGlassButton(sublabel: String, hasVideo: Boolean, isCompressi
             Icon(if (isCompressing) Lucide.X else Lucide.ArrowRight, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.height(2.dp))
-        Text(sub, color = AeroshiColors.TextMuted, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, softWrap = false)
+        Text(sub, color = AeroshiColors.TextMuted, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium).tabular(), maxLines = 1, softWrap = false)
     }
 }
 
@@ -116,7 +116,7 @@ private fun CompressionProgressStrip(progress: ProgressEvent?, hPad: Dp) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(progress?.stage?.replaceFirstChar { it.uppercase() } ?: stringResource(R.string.top_starting), fontSize = 10.5.sp, color = AeroshiColors.TextMuted)
-            Text(if (progress != null) "${progress.percent.roundToInt()}% · ${progress.speed} · ${formatFileSize(progress.sizeBytes)}" else "0%", color = AeroshiColors.TextMuted, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 10.5.sp).tabular())
+            Text(if (progress != null) "${progress.percent.roundToInt()}% · ${progress.speed} · ${formatFileSize(progress.sizeBytes)}" else "0%", color = AeroshiColors.TextMuted, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.5.sp).tabular())
         }
     }
 }
@@ -188,7 +188,7 @@ private fun PresetCard(preset: VideoPresetTemplate, pageOffset: Float, isActive:
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.top_speed_fmt, preset.speedLabel), color = AeroshiColors.TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Box(Modifier.clip(CircleShape).background(if (activeEff) AeroshiColors.Slate4.copy(0.24f) else AeroshiColors.Slate1.copy(if (presetsEnabled) 0.35f else 0.24f)).border(1.dp, if (activeEff) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder, CircleShape).padding(9.dp, 3.dp)) {
-                Text(activeCodec?.let(preset::badgeTextFor) ?: "—", color = if (activeEff) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, style = TextStyle(fontFamily = IbmPlexSans, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold).tabular(), maxLines = 1)
+                Text(activeCodec?.let(preset::badgeTextFor) ?: "—", color = if (activeEff) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold).tabular(), maxLines = 1)
             }
         }
     }

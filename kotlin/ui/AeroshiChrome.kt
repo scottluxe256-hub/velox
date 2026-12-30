@@ -116,7 +116,8 @@ private fun ModeSwitchPill(selectedMode: AeroshiMode, onModeSelect: (AeroshiMode
     val labels = modes.map { stringResource(it.labelRes) }
     val iconSlotPx = remember(metrics, density) { ceil(with(density) { (metrics.tabIconSize + metrics.tabIconGap).toPx() }) }
     val tabHPadPx = remember(metrics, density) { with(density) { metrics.tabHPad.toPx() } }
-    val tabStyle = remember(metrics.tabFontSize) { TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.SemiBold, fontSize = metrics.tabFontSize, lineHeight = (metrics.tabFontSize.value + 2.5f).sp) }
+    val baseStyle = androidx.compose.material3.LocalTextStyle.current
+    val tabStyle = remember(metrics.tabFontSize, baseStyle) { baseStyle.copy(fontWeight = FontWeight.SemiBold, fontSize = metrics.tabFontSize, lineHeight = (metrics.tabFontSize.value + 2.5f).sp) }
     val baseW = remember(metrics, measurer, density, dir, labels) { labels.map { ceil(measurer.measure(it, tabStyle, maxLines = 1, softWrap = false).size.width + tabHPadPx * 2f + 2f) } }
     val totalW = remember(baseW, iconSlotPx) { baseW.sum() + iconSlotPx }
 

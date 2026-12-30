@@ -37,6 +37,7 @@ fun AeroshiGlassCard(
     val shape = RoundedCornerShape(cornerRadius)
     Column(
         modifier = modifier
+            .aeroshiEnter(delayMs = 40)
             .graphicsLayer { alpha = if (enabled) 1f else 0.48f }
             .fauxGlassSurface(shape, fillBrush, borderColor, topRimAlpha, bottomRimAlpha)
             .clip(shape).padding(contentPadding),
@@ -55,7 +56,9 @@ fun AeroshiGridDropdownCard(
     val shape = RoundedCornerShape(16.dp)
 
     Column(
-        modifier = modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+        modifier = modifier
+            .aeroshiEnter(delayMs = 20)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .fauxGlassSurface(shape, AeroshiGradients.GlassCardStrong, border, 0.18f, 0.08f)
             .clip(shape).clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 12.dp),
@@ -97,6 +100,7 @@ fun AeroshiMediaPickerCard(
 
     Row(
         modifier = modifier
+            .aeroshiEnter(delayMs = 0)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.65f }
             .fauxGlassSurface(shape, AeroshiGradients.GlassCardStrong, border, 0.18f, 0.08f)
             .clip(shape).clickable(enabled = enabled, interactionSource = src, indication = null, role = Role.Button, onClick = onClick)

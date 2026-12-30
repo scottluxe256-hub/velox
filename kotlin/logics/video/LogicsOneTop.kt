@@ -105,10 +105,17 @@ class OneTopState(private val context: Context, private val haptic: HapticFeedba
         val ffmpegPath = appContext.applicationInfo.nativeLibraryDir?.let { File(it, "libffmpeg.so").absolutePath }.orEmpty()
         fun runPass(r: JobRequest) = try { AeroshiRunner.execute(ffmpegPath, r) { ev -> scope.launch(Dispatchers.Main.immediate) { if (isCompressing) progressEvent = ev } } } catch (e: Throwable) { AeroshiResult.Err(AeroshiError("ERR_FFMPEG_FAILED", e.message)) }
         var req = initial; var codec = req.preset.videoCodec; var res = runPass(req)
-        if (res is AeroshiResult.Err && res.error.code != "STATUS_CANCELLED" && req.hwDecoderCodec != null && isCompressing) { req = req.copy(hwDecoderCodec = null); res = runPass(req) }
         if (res is AeroshiResult.Err && res.error.code != "STATUS_CANCELLED" && MediaCodecEvaluator.isMediaCodecEncoder(req.preset.videoCodec) && isCompressing) {
             val sw = MediaCodecEvaluator.softwareFallbackFor(req.preset.videoCodec); codec = sw
-            req = req.copy(preset = req.preset.copy(videoCodec = sw, pixFmt = "yuv420p", encoderPreset = when (sw) { "av1" -> "5"; "vp9" -> "4"; else -> "slow" }, twoPass = false))
+            req = req.copy(
+                hwDecoderCodec = null,
+                preset = req.preset.copy(
+                    videoCodec = sw,
+                    pixFmt = "yuv420p",
+                    encoderPreset = when (sw) { "av1" -> "5"; "vp9" -> "4"; else -> "slow" },
+                    twoPass = false,
+                ),
+            )
             res = runPass(req)
         }
         return res to codec
@@ -158,7 +165,7 @@ fun rememberOneTopState(): OneTopState {
         val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
         onDispose { if (act?.isFinishing == true && !act.isChangingConfigurations) CoroutineScope(Dispatchers.IO).launch { AeroshiMediaHelper.clearAllWorkingCaches(ctx.applicationContext) } }
     }
-    var first = true; val idx = state.activePresetIndex
+    var first by remember { mutableStateOf(true) }; val idx = state.activePresetIndex
     LaunchedEffect(idx) { if (first) first = false else if (state.presetsEnabled) hap.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     return state
 }
