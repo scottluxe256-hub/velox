@@ -168,7 +168,7 @@ object AeroshiRunner {
             }
             prepArgs.addAll(listOf("-frames:v", "1", scaledPng.absolutePath))
             val prepProc = ProcessBuilder(prepArgs).redirectErrorStream(true).start()
-            prepProc.inputStream.bufferedReader().use { it.readText() }
+            prepProc.inputStream.bufferedReader().use { it.forEachLine { } }
             if (prepProc.waitFor() != 0 || !scaledPng.isFile) {
                 return err("ERR_FFMPEG_FAILED", "Gagal menyiapkan frame sumber HEIC grid.")
             }
@@ -210,7 +210,7 @@ object AeroshiRunner {
                         try { proc.waitFor() } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
                         return err("STATUS_CANCELLED")
                     }
-                    proc.inputStream.bufferedReader().use { it.readText() }
+                    proc.inputStream.bufferedReader().use { it.forEachLine { } }
                     val code = try { proc.waitFor() } finally {
                         synchronized(lock) { if (activeProcess === proc) activeProcess = null }
                     }

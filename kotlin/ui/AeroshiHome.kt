@@ -615,7 +615,7 @@ private fun PhotoCompressPreviewDialog(
                         "-vf", "scale='min(2048,iw)':-1",
                         tmpPng.absolutePath,
                     ).redirectErrorStream(true).start()
-                    proc.inputStream.bufferedReader().use { it.readText() }
+                    proc.inputStream.bufferedReader().use { it.forEachLine { } }
                     proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L
                 }.getOrDefault(false)
                 if (ok) {

@@ -178,8 +178,8 @@ class TwoGeneralState(
 
     fun buildExportSnapshot(): Pair<PresetConfig, String> = buildPresetConfig() to outputExt
     fun applyFullSnapshot(cfg: PresetConfig): String? {
-        val parsedCodec = cfg.imageCodec?.let { raw ->
-            ImageCodec.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        val parsedCodec = ImageCodec.entries.firstOrNull {
+            it.name.equals(cfg.imageCodec, ignoreCase = true)
         } ?: imageCodec
 
         imageCodec = parsedCodec

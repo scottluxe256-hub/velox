@@ -354,7 +354,7 @@ object AeroshiDraftStore {
                 "-vf", "scale='min($maxSidePx,iw)':-1",
                 tmpPng.absolutePath,
             ).redirectErrorStream(true).start()
-            proc.inputStream.bufferedReader().use { it.readText() }
+            proc.inputStream.bufferedReader().use { it.forEachLine { } }
             if (proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L) {
                 decodeSampledBitmap(tmpPng, maxSidePx)
             } else null
