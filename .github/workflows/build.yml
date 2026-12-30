@@ -144,14 +144,6 @@ jobs:
       # NATIVE LIBRARIES
       # ==========================================
 
-      - name: Cache FFmpeg Binary
-        if: env.DOWNLOAD_FFMPEG == 'yes'
-        id: cache-ffmpeg
-        uses: actions/cache@v4
-        with:
-          path: jniLibs/arm64-v8a/libffmpeg.so
-          key: ffmpeg-arm64-9.1.0
-
       - name: Download Native Libraries
         env:
           FFMPEG_URL: https://github.com/scottluxe256-hub/ffmpeg-builder/releases/download/9.1.0/libffmpeg.so
