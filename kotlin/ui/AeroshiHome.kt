@@ -239,13 +239,16 @@ private fun VideoConfigTabRow(
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            VideoConfigTab.entries.forEach { tab ->
+            VideoConfigTab.entries.forEachIndexed { idx, tab ->
                 val sel = tab == activeTab
                 val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(180, easing = AeroshiMotion.Easing), label = "tabTxt")
                 val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(180, easing = AeroshiMotion.Easing), label = "tabLine")
                 val lineW by androidx.compose.animation.core.animateDpAsState(if (sel) 24.dp else 0.dp, tween(200, easing = AeroshiMotion.Easing), label = "tabLineW")
                 Column(
-                    Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onTabSelect(tab) }.padding(vertical = 4.dp),
+                    Modifier
+                        .aeroshiEnter(delayMs = idx * AeroshiMotion.STAGGER_STEP_MS, offsetY = 8.dp, durationMs = 260)
+                        .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { onTabSelect(tab) }
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
@@ -591,6 +594,30 @@ private fun PhotoCompressPreviewDialog(
             }
             val direct = AeroshiDraftStore.decodeSampledBitmap(result.tempFile, 2048)
             if (direct != null) return@withContext direct
+            // Fallback FFmpeg untuk HEIC (10-bit / 4:4:4 / pc range)
+            val ffmpegPath = ctx.applicationInfo.nativeLibraryDir
+                ?.let { java.io.File(it, "libffmpeg.so").absolutePath }
+                .orEmpty()
+            if (java.io.File(ffmpegPath).isFile) {
+                val tmpPng = java.io.File(ctx.cacheDir, "preview_heic_${System.currentTimeMillis()}.png")
+                val ok = runCatching {
+                    val proc = ProcessBuilder(
+                        ffmpegPath, "-nostdin", "-hide_banner", "-y",
+                        "-i", result.tempFile.absolutePath,
+                        "-map", "0:v:0", "-frames:v", "1",
+                        "-vf", "scale='min(2048,iw)':-1",
+                        tmpPng.absolutePath,
+                    ).redirectErrorStream(true).start()
+                    proc.inputStream.bufferedReader().use { it.readText() }
+                    proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L
+                }.getOrDefault(false)
+                if (ok) {
+                    fallbackPngFile = tmpPng
+                    AeroshiDraftStore.decodeSampledBitmap(tmpPng, 2048)?.let { return@withContext it }
+                } else {
+                    try { tmpPng.delete() } catch (_: Throwable) {}
+                }
+            }
             decodeError = "Gagal decode preview ${result.outputExt.uppercase()}"
             null
         }

@@ -340,6 +340,31 @@ object AeroshiDraftStore {
         }.getOrNull()
     }
 
+    private fun decodeHeicWithFfmpeg(context: Context, file: File, maxSidePx: Int): Bitmap? {
+        val ffmpegPath = context.applicationInfo.nativeLibraryDir
+            ?.let { File(it, "libffmpeg.so").absolutePath }
+            .orEmpty()
+        if (!File(ffmpegPath).isFile) return null
+        val tmpPng = File(context.cacheDir, "thumb_heic_${System.currentTimeMillis()}.png")
+        return try {
+            val proc = ProcessBuilder(
+                ffmpegPath, "-nostdin", "-hide_banner", "-y",
+                "-i", file.absolutePath,
+                "-map", "0:v:0", "-frames:v", "1",
+                "-vf", "scale='min($maxSidePx,iw)':-1",
+                tmpPng.absolutePath,
+            ).redirectErrorStream(true).start()
+            proc.inputStream.bufferedReader().use { it.readText() }
+            if (proc.waitFor() == 0 && tmpPng.isFile && tmpPng.length() > 0L) {
+                decodeSampledBitmap(tmpPng, maxSidePx)
+            } else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { if (tmpPng.exists()) tmpPng.delete() } catch (_: Throwable) {}
+        }
+    }
+
     private fun generateThumbnail(context: Context, file: File, type: DraftMediaType, id: String): String? {
         val raw: Bitmap = when (type) {
             DraftMediaType.VIDEO -> {
@@ -350,6 +375,7 @@ object AeroshiDraftStore {
                 } catch (_: Throwable) { null } finally { try { retriever.release() } catch (_: Throwable) { } }
             }
             DraftMediaType.PHOTO -> decodeSampledBitmap(file, THUMB_MAX_PX)
+                ?: decodeHeicWithFfmpeg(context, file, THUMB_MAX_PX)
             DraftMediaType.AUDIO -> {
                 val retriever = MediaMetadataRetriever()
                 val artBytes = try {
