@@ -44,7 +44,6 @@ fun AeroshiTwoAdvancedSection(
                 enabled,
                 { showScaleAlgo = true },
             )
-            if (state.isAvif || state.isJpg) {
             AeroshiDivider(14.dp)
             AeroshiSettingRow(
                 Lucide.Layers,
@@ -53,7 +52,7 @@ fun AeroshiTwoAdvancedSection(
                 enabled,
                 { showBitDepth = true },
             )
-            if (state.isAvif || state.isHeic || state.isJpg) {
+            if (state.isAvif || state.isJpg) {
                 AeroshiDivider(14.dp)
                 AeroshiSettingRow(
                     Lucide.Palette,

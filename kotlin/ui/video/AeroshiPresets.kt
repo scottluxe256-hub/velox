@@ -843,14 +843,14 @@ data class PhotoPresetTemplate(
 }
 
 val AEROSHI_PHOTO_PRESETS: List<PhotoPresetTemplate> = listOf(
-    PhotoPresetTemplate("signature", "Signature", "Crisp detail and balanced file size for daily photos.", PhotoPresetIconKey.SIGNATURE, "Medium", 2, "signature", 85, 4, 6, 7, 3),
-    PhotoPresetTemplate("balanced", "Balanced", "Reliable quality for everyday sharing and social.", PhotoPresetIconKey.BALANCED, "Medium", 2, "balanced", 78, 5, 4, 5, 4),
-    PhotoPresetTemplate("fast", "Fast", "Quick mobile encode that keeps thermals cool.", PhotoPresetIconKey.FAST, "Fast", 3, "fast", 75, 6, 1, 1, 6),
-    PhotoPresetTemplate("archive", "Archive", "Tightest compression ratio for long-term backup.", PhotoPresetIconKey.ARCHIVE, "Slow", 1, "archive", 65, 3, 6, 9, 2),
-    PhotoPresetTemplate("lossless", "Lossless", "Bit-exact output with zero visual loss.", PhotoPresetIconKey.LOSSLESS, "Slow", 1, "lossless", 100, 5, 6, 9, 4, preferLossless = true),
-    PhotoPresetTemplate("screen", "Screen", "Razor-sharp UI text and flat edges without halo.", PhotoPresetIconKey.SCREEN, "Medium", 2, "screen", 88, 4, 4, 8, 3),
-    PhotoPresetTemplate("anime", "Anime", "Clean flat cel colors and minimal banding.", PhotoPresetIconKey.ANIME, "Slow", 1, "anime", 90, 4, 6, 8, 3),
-    PhotoPresetTemplate("photo", "Photo", "Preserves natural texture and soft gradients.", PhotoPresetIconKey.PHOTO, "Slow", 1, "photo", 82, 3, 5, 8, 2),
+    PhotoPresetTemplate("signature", "Signature", "Crisp detail and balanced file size for daily photos.", PhotoPresetIconKey.SIGNATURE, "Medium", 2, "signature", 85, 4, 6, 7),
+    PhotoPresetTemplate("balanced", "Balanced", "Reliable quality for everyday sharing and social.", PhotoPresetIconKey.BALANCED, "Medium", 2, "balanced", 78, 5, 4, 5),
+    PhotoPresetTemplate("fast", "Fast", "Quick mobile encode that keeps thermals cool.", PhotoPresetIconKey.FAST, "Fast", 3, "fast", 75, 6, 1, 1),
+    PhotoPresetTemplate("archive", "Archive", "Tightest compression ratio for long-term backup.", PhotoPresetIconKey.ARCHIVE, "Slow", 1, "archive", 65, 3, 6, 9),
+    PhotoPresetTemplate("lossless", "Lossless", "Bit-exact output with zero visual loss.", PhotoPresetIconKey.LOSSLESS, "Slow", 1, "lossless", 100, 5, 6, 9, preferLossless = true),
+    PhotoPresetTemplate("screen", "Screen", "Razor-sharp UI text and flat edges without halo.", PhotoPresetIconKey.SCREEN, "Medium", 2, "screen", 88, 4, 4, 8),
+    PhotoPresetTemplate("anime", "Anime", "Clean flat cel colors and minimal banding.", PhotoPresetIconKey.ANIME, "Slow", 1, "anime", 90, 4, 6, 8),
+    PhotoPresetTemplate("photo", "Photo", "Preserves natural texture and soft gradients.", PhotoPresetIconKey.PHOTO, "Slow", 1, "photo", 82, 3, 5, 8),
 )
 
 data class PickedPhoto(

@@ -324,9 +324,9 @@ fun AeroshiPhotoHomeScreen(
         val (baseCfg, ext) = generalState.buildExportSnapshot()
         val cfg = baseCfg.copy(
             imageScaleAlgo = advancedState.scaleAlgo,
-            imageBitDepth = if (advancedState.isAvif || advancedState.isHeic) advancedState.bitDepth else null,
-            imageChroma = if (advancedState.isAvif || advancedState.isHeic || advancedState.isJpg) advancedState.chroma else null,
-            stripMetadata = if (advancedState.isHeic) true else advancedState.stripMetadata,
+            imageBitDepth = if (advancedState.isAvif) advancedState.bitDepth else null,
+            imageChroma = if (advancedState.isAvif || advancedState.isJpg) advancedState.chroma else null,
+            stripMetadata = advancedState.stripMetadata,
         )
         AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
     }
@@ -337,7 +337,7 @@ fun AeroshiPhotoHomeScreen(
         cfg.imageScaleAlgo?.let(advancedState::onSelectScaleAlgo)
         cfg.imageBitDepth?.let(advancedState::onSelectBitDepth)
         cfg.imageChroma?.let(advancedState::onSelectChroma)
-        advancedState.onStripMetadataToggle(if (advancedState.isHeic) true else cfg.stripMetadata)
+        advancedState.onStripMetadataToggle(cfg.stripMetadata)
         warn
     }
 
@@ -393,9 +393,9 @@ fun AeroshiPhotoHomeScreen(
                 val (baseCfg, ext) = generalState.buildExportSnapshot()
                 baseCfg.copy(
                     imageScaleAlgo = advancedState.scaleAlgo,
-                    imageBitDepth = if (advancedState.isAvif || advancedState.isHeic) advancedState.bitDepth else null,
-                    imageChroma = if (advancedState.isAvif || advancedState.isHeic || advancedState.isJpg) advancedState.chroma else null,
-                    stripMetadata = if (advancedState.isHeic) true else advancedState.stripMetadata,
+                    imageBitDepth = if (advancedState.isAvif) advancedState.bitDepth else null,
+                    imageChroma = if (advancedState.isAvif || advancedState.isJpg) advancedState.chroma else null,
+                    stripMetadata = advancedState.stripMetadata,
                 ) to ext
             },
             sublabel = generalState::buildCompressSublabel,

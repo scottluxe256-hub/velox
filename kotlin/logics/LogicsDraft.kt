@@ -350,7 +350,6 @@ object AeroshiDraftStore {
                 } catch (_: Throwable) { null } finally { try { retriever.release() } catch (_: Throwable) { } }
             }
             DraftMediaType.PHOTO -> decodeSampledBitmap(file, THUMB_MAX_PX)
-                ?: decodeHeicWithFfmpeg(context, file, THUMB_MAX_PX)
             DraftMediaType.AUDIO -> {
                 val retriever = MediaMetadataRetriever()
                 val artBytes = try {
@@ -434,7 +433,7 @@ class DraftTabState(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         when (item.type) {
             DraftMediaType.VIDEO -> previewVideoDraft = item
-            DraftMediaType.PHOTO -> decodeSampledBitmap(file, THUMB_MAX_PX)
+            DraftMediaType.PHOTO -> previewPhotoDraft = item
             DraftMediaType.AUDIO -> AeroshiDraftStore.openExternalAudioPreview(context, item).onFailure {
                 Toast.makeText(context, context.getString(R.string.draft_toast_no_player), Toast.LENGTH_SHORT).show()
             }

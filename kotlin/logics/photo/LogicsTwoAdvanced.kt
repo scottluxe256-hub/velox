@@ -54,8 +54,6 @@ class TwoAdvancedState(private val generalState: TwoGeneralState) {
     fun onSelectBitDepth(v: Int) { bitDepth = v; markDirty() }
     fun onSelectChroma(v: String) { chroma = v; markDirty() }
     fun onStripMetadataToggle(v: Boolean) { stripMetadata = v; markDirty() }
-        if (!isHeic) { stripMetadata = v; markDirty() }
-    }
 
     // AVIF handlers
     fun onAvifEnableQmToggle(v: Boolean) { avifEnableQm = v; markDirty() }
