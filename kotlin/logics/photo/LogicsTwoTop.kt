@@ -178,7 +178,11 @@ class TwoTopState(
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     AeroshiMediaHelper.clearTempCache(app)
-                    if (!ok && outFile.exists()) runCatching { outFile.delete() }
+                     if (!ok && outFile.exists()) {
+                        try {
+                            outFile.delete()
+                        } catch (_: Throwable) {}
+                    }
                 }
             }
         }

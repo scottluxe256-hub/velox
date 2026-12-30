@@ -216,6 +216,12 @@ object AeroshiDraftStore {
         sourceSizeBytes = result.sourceSizeBytes, outputSizeBytes = result.outputSizeBytes, durationMs = result.durationMs,
     )
 
+    fun savePhotoDraft(context: Context, result: PreviewResult): Result<DraftItem> = saveDraft(
+        context = context, sourceFile = result.tempFile, type = DraftMediaType.PHOTO,
+        displayName = result.tempFile.name, mimeType = result.mimeType, codecLabel = result.codecLabel,
+        sourceSizeBytes = result.sourceSizeBytes, outputSizeBytes = result.outputSizeBytes, durationMs = 0L,
+    )
+
     fun saveDraft(
         context: Context, sourceFile: File, type: DraftMediaType, displayName: String,
         mimeType: String, codecLabel: String, sourceSizeBytes: Long, outputSizeBytes: Long, durationMs: Long,

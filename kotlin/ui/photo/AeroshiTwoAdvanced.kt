@@ -44,16 +44,14 @@ fun AeroshiTwoAdvancedSection(
                 enabled,
                 { showScaleAlgo = true },
             )
-            if (state.isAvif || state.isHeic) {
-                AeroshiDivider(14.dp)
-                AeroshiSettingRow(
-                    Lucide.Layers,
-                    stringResource(R.string.adv_photo_bit_depth),
-                    "${state.bitDepth}-bit",
-                    enabled,
-                    { showBitDepth = true },
-                )
-            }
+            AeroshiDivider(14.dp)
+            AeroshiSettingRow(
+                Lucide.Layers,
+                stringResource(R.string.adv_photo_bit_depth),
+                "${state.bitDepth}-bit",
+                enabled,
+                { showBitDepth = true },
+            )
             if (state.isAvif || state.isHeic || state.isJpg) {
                 AeroshiDivider(14.dp)
                 AeroshiSettingRow(

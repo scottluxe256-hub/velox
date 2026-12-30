@@ -272,10 +272,13 @@ enum class PhotoConfigTab(@StringRes val labelRes: Int) {
 @Composable
 fun AeroshiPhotoHomeScreen(
     modifier: Modifier = Modifier,
+    draftState: DraftTabState = rememberDraftTabState(),
     twoTopState: TwoTopState = rememberTwoTopState(),
     generalState: TwoGeneralState = rememberTwoGeneralState(twoTopState),
     advancedState: TwoAdvancedState = rememberTwoAdvancedState(generalState),
 ) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeTab by rememberSaveable { mutableStateOf(PhotoConfigTab.GENERAL) }
 
     val showPlaceholder = !generalState.hasPhoto && !twoTopState.presetsEnabled && !generalState.hasImportedSnapshot
@@ -283,7 +286,15 @@ fun AeroshiPhotoHomeScreen(
 
     SideEffect {
         twoTopState.attachGeneralProviders(
-            cfg = generalState::buildExportSnapshot,
+            cfg = {
+                val (baseCfg, ext) = generalState.buildExportSnapshot()
+                baseCfg.copy(
+                    imageScaleAlgo = advancedState.scaleAlgo,
+                    imageBitDepth = if (advancedState.isAvif || advancedState.isHeic) advancedState.bitDepth else null,
+                    imageChroma = if (advancedState.isAvif || advancedState.isHeic || advancedState.isJpg) advancedState.chroma else null,
+                    stripMetadata = if (advancedState.isHeic) true else advancedState.stripMetadata,
+                ) to ext
+            },
             sublabel = generalState::buildCompressSublabel,
             validate = generalState::validateBeforeCompress,
         )
@@ -315,7 +326,26 @@ fun AeroshiPhotoHomeScreen(
                 activeImageCodec = if (showPlaceholder) null else generalState.imageCodec,
                 compressSublabelOverride = compressSub,
             )
-            Spacer(Modifier.height(22.dp))
+
+            Spacer(Modifier.height(14.dp))
+            AeroshiGlassButton(
+                text = if (twoTopState.isCompressing) {
+                    stringResource(R.string.top_starting)
+                } else {
+                    stringResource(R.string.top_compress)
+                },
+                icon = Lucide.Zap,
+                onClick = { twoTopState.onCompressClick() },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = hPad),
+                isLoading = twoTopState.isCompressing,
+                enabled = generalState.hasPhoto && !twoTopState.isCompressing,
+                height = 48.dp,
+                cornerRadius = 14.dp,
+                fontSize = 13.5.sp,
+                iconSize = 17.dp,
+            )
+
+            Spacer(Modifier.height(18.dp))
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = hPad),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -366,5 +396,21 @@ fun AeroshiPhotoHomeScreen(
                 PhotoConfigTab.ADVANCED -> AeroshiTwoAdvancedSection(advancedState, hPad)
             }
         }
+    }
+
+    twoTopState.previewResult?.let { result ->
+        AeroshiVideoPreviewDialog(
+            result = result,
+            isFromDraft = false,
+            onClearInput = { twoTopState.clearPickedPhoto(silent = true) },
+            onDraftSaved = {
+                scope.launch(Dispatchers.IO) {
+                    AeroshiDraftStore.savePhotoDraft(ctx.applicationContext, result)
+                }
+                draftState.refresh()
+            },
+            enableAudioBooster = false,
+            onClose = twoTopState::dismissPreview,
+        )
     }
 }

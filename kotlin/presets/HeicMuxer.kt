@@ -213,7 +213,8 @@ object HeicMuxer {
         } catch (e: Exception) {
             return Result.failure(IllegalStateException("Gagal membaca temp HEVC: ${e.message}", e))
         } finally {
-            runCatching { colorPath.delete() }; runCatching { alphaPath?.delete() }
+            try { colorPath.delete() } catch (_: Throwable) {}
+            try { alphaPath?.delete() } catch (_: Throwable) {}
         }
         return runCatching { outputPath.writeBytes(bytes) }
             .recoverCatching { throw IllegalStateException("Gagal menulis file HEIC: ${it.message}", it) }
