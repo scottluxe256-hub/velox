@@ -98,7 +98,7 @@ private fun resolveSubsampledPixFmt(label: String, baseFmt: String, chroma: Stri
 private fun MutableList<String>.addAv1Stream(s: String, crf: Int, cpu: Int, pixFmt: String, params: String?) {
     addAll(listOf("-c:v$s", "libaom-av1", "-b:v$s", "0", "-crf$s", "$crf", "-cpu-used$s", "$cpu",
         "-still-picture$s", "1", "-row-mt$s", "1", "-threads$s", "0", "-pix_fmt$s", pixFmt, "-color_range$s", "pc"))
-    addAll(listOf("-colorspace$s", "bt709"))
+    addAll(listOf("-colorspace$s", "bt709", "-color_primaries$s", "bt709", "-color_trc$s", "bt709"))
     params?.let { addAll(listOf("-aom-params$s", it)) }
     addAll(listOf("-frames:v$s", "1"))
 }
@@ -119,16 +119,32 @@ private fun buildAvif(opts: ImageOptions, algo: String): Result<ImagePlan> {
     val crf = if (lossless) 0 else opts.quality?.let { mapQuality(it, 63f) } ?: def.defaultCrf
     val cpu = opts.effort?.coerceIn(0, 8) ?: def.defaultCpuUsed
     val scale = buildScaleFilter(opts.shortSide, algo, pixFmt.startsWith("yuv420") || pixFmt.startsWith("yuv422"))
+    val setBt709 = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=pc"
     val args = mutableListOf<String>()
     val explicitMap = if (opts.keepAlpha && opts.inputHasAlpha) {
         val sc = scale?.let { "$it," }.orEmpty()
-        args.addAll(listOf("-filter_complex", "[0:v]format=rgba,${sc}split=2[color][alpha];[alpha]alphaextract,format=gray[a]", "-map", "[color]", "-map", "[a]"))
+        args.addAll(
+            listOf(
+                "-filter_complex",
+                "[0:v]format=rgba,${sc}split=2[color_raw][alpha_raw];" +
+                    "[color_raw]$setBt709,format=$pixFmt[color];" +
+                    "[alpha_raw]alphaextract,$setBt709,format=gray[a]",
+                "-map", "[color]",
+                "-map", "[a]",
+            )
+        )
         args.addAv1Stream(":0", crf, cpu, pixFmt, aom)
         args.addAv1Stream(":1", resolveAlphaCrf(crf, lossless), cpu, "gray", buildAvifAlphaAomParams(lossless))
         true
     } else {
-        val em = args.applyScaleOrFlatten(!opts.keepAlpha && opts.inputHasAlpha, scale, opts.bgColor).getOrElse { return Result.failure(it) }
-        args.addAv1Stream("", crf, cpu, pixFmt, aom); em
+        val em = args.applyScaleOrFlatten(
+            !opts.keepAlpha && opts.inputHasAlpha,
+            scale,
+            opts.bgColor,
+            ",$setBt709",
+        ).getOrElse { return Result.failure(it) }
+        args.addAv1Stream("", crf, cpu, pixFmt, aom)
+        em
     }
     if (opts.stripMetadata) args.addAll(listOf("-map_metadata", "-1"))
     return Result.success(ImagePlan(args, "avif", explicitMap, false))
