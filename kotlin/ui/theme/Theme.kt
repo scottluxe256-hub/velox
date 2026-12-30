@@ -100,12 +100,30 @@ val IbmPlexSans = FontFamily(
 )
 
 private val CleanPlatform = PlatformTextStyle(includeFontPadding = false)
+private fun baseStyle(size: Int, line: Int, weight: FontWeight) = TextStyle(
+    fontFamily = IbmPlexSans,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    platformStyle = CleanPlatform,
+)
+
 val AeroshiTypography = Typography(
-    titleMedium = TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, platformStyle = CleanPlatform),
-    bodyMedium = TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp, platformStyle = CleanPlatform),
-    labelLarge = TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 15.sp, platformStyle = CleanPlatform),
-    labelMedium = TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.Medium, fontSize = 11.5.sp, lineHeight = 14.sp, platformStyle = CleanPlatform),
-    labelSmall = TextStyle(fontFamily = IbmPlexSans, fontWeight = FontWeight.Medium, fontSize = 10.5.sp, lineHeight = 13.sp, platformStyle = CleanPlatform),
+    displayLarge = baseStyle(57, 64, FontWeight.Normal),
+    displayMedium = baseStyle(45, 52, FontWeight.Normal),
+    displaySmall = baseStyle(36, 44, FontWeight.Normal),
+    headlineLarge = baseStyle(32, 40, FontWeight.SemiBold),
+    headlineMedium = baseStyle(28, 36, FontWeight.SemiBold),
+    headlineSmall = baseStyle(24, 32, FontWeight.SemiBold),
+    titleLarge = baseStyle(22, 28, FontWeight.SemiBold),
+    titleMedium = baseStyle(15, 20, FontWeight.SemiBold),
+    titleSmall = baseStyle(14, 20, FontWeight.Medium),
+    bodyLarge = baseStyle(16, 24, FontWeight.Normal),
+    bodyMedium = baseStyle(13, 18, FontWeight.Normal),
+    bodySmall = baseStyle(12, 16, FontWeight.Normal),
+    labelLarge = baseStyle(12, 15, FontWeight.SemiBold),
+    labelMedium = baseStyle(11.5f.toInt(), 14, FontWeight.Medium).copy(fontSize = 11.5.sp),
+    labelSmall = baseStyle(10.5f.toInt(), 13, FontWeight.Medium).copy(fontSize = 10.5.sp),
 )
 
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")

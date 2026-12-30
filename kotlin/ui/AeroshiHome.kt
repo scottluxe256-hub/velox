@@ -84,7 +84,7 @@ fun AeroshiHomeScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
-                    val raw = (ctx.contentResolver.openInputStream(uri) ?: error("Unable to open selected file."))
+                    val raw = (ctx.contentResolver.openInputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_src_failed)))
                         .bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val root = runCatching { JSONObject(raw.trim()) }.getOrNull()
                     val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
@@ -99,8 +99,8 @@ fun AeroshiHomeScreen(
                 val warn = generalState.applyFullSnapshot(cfg, snapshotMp4Movflags = movflags)
                 advRaw?.let { advancedState.importJson(it) }
                 outRaw?.let { outputState.importJson(it) }
-                Toast.makeText(ctx, warn ?: "Preset imported", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-            }.onFailure { Toast.makeText(ctx, it.message ?: "Invalid preset JSON", Toast.LENGTH_LONG).show() }
+                Toast.makeText(ctx, warn ?: ctx.getString(R.string.preset_toast_imported), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+            }.onFailure { Toast.makeText(ctx, it.message ?: ctx.getString(R.string.preset_toast_invalid_json), Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -178,12 +178,12 @@ fun AeroshiHomeScreen(
                         }
                         val (loaded, advJson, movflags) = pair
                         if (loaded == null) {
-                            Toast.makeText(ctx, "No saved preset yet", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, ctx.getString(R.string.preset_toast_none), Toast.LENGTH_SHORT).show()
                         } else {
                             val warn = generalState.applyFullSnapshot(loaded, snapshotMp4Movflags = movflags)
                             advJson?.let { advancedState.importJson(it) }
                             outJson?.let { outputState.importJson(it) }
-                            Toast.makeText(ctx, warn ?: "Loaded last saved preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, warn ?: ctx.getString(R.string.preset_toast_loaded), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -219,8 +219,11 @@ fun AeroshiHomeScreen(
     }
     if (showJsonMenu) {
         AeroshiOptionPopup(
-            title = "Preset JSON",
-            options = listOf(SheetOption("export", "Export JSON", "Save current settings to a .json file"), SheetOption("import", "Import JSON", "Load settings from a .json file")),
+            title = stringResource(R.string.preset_json_title),
+            options = listOf(
+                SheetOption("export", stringResource(R.string.preset_json_export), stringResource(R.string.preset_json_export_sub)),
+                SheetOption("import", stringResource(R.string.preset_json_import), stringResource(R.string.preset_json_import_sub)),
+            ),
             selected = "",
             onSelect = { if (it == "export") exportLauncher.launch("aeroshi_preset_${SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())}.json") else importLauncher.launch(arrayOf("*/*")) },
             onDismiss = { showJsonMenu = false },
@@ -344,15 +347,19 @@ fun AeroshiPhotoHomeScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
-                    (ctx.contentResolver.openOutputStream(uri) ?: error("Unable to open destination file."))
-                        .bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                     (ctx.contentResolver.openInputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_src_failed)))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
                 }
             }
-            Toast.makeText(
-                ctx,
-                res.exceptionOrNull()?.message ?: "Photo preset exported",
-                if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-            ).show()
+            res.onSuccess { raw ->
+                runCatching { applyPhotoSnapshotJson(raw) }.onSuccess { warn ->
+                    Toast.makeText(ctx, warn ?: ctx.getString(R.string.photo_preset_toast_imported), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_invalid_json), Toast.LENGTH_LONG).show()
+                }
+            }.onFailure { err ->
+                Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_read_failed), Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -474,13 +481,13 @@ fun AeroshiPhotoHomeScreen(
                                     ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
                                         .getString(KEY_LAST_PHOTO_JSON, null)
                                 }
-                                if (raw.isNullOrBlank()) {
-                                    Toast.makeText(ctx, "No saved photo preset yet", Toast.LENGTH_SHORT).show()
+                                       if (raw.isNullOrBlank()) {
+                                    Toast.makeText(ctx, ctx.getString(R.string.photo_preset_toast_none), Toast.LENGTH_SHORT).show()
                                 } else {
                                     runCatching { applyPhotoSnapshotJson(raw) }.onSuccess { warn ->
-                                        Toast.makeText(ctx, warn ?: "Loaded last photo preset", if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(ctx, warn ?: ctx.getString(R.string.photo_preset_toast_loaded), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                                     }.onFailure { err ->
-                                        Toast.makeText(ctx, err.message ?: "Failed to load preset", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_load_failed), Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }
@@ -549,10 +556,10 @@ fun AeroshiPhotoHomeScreen(
 
     if (showJsonMenu) {
         AeroshiOptionPopup(
-            title = "Preset JSON",
+            title = stringResource(R.string.preset_json_title),
             options = listOf(
-                SheetOption("export", "Export JSON", "Save current settings to a .json file"),
-                SheetOption("import", "Import JSON", "Load settings from a .json file"),
+                SheetOption("export", stringResource(R.string.preset_json_export), stringResource(R.string.preset_json_export_sub)),
+                SheetOption("import", stringResource(R.string.preset_json_import), stringResource(R.string.preset_json_import_sub)),
             ),
             selected = "",
             onSelect = {
@@ -618,7 +625,7 @@ private fun PhotoCompressPreviewDialog(
                     try { tmpPng.delete() } catch (_: Throwable) {}
                 }
             }
-            decodeError = "Gagal decode preview ${result.outputExt.uppercase()}"
+            decodeError = ctx.getString(R.string.preview_decode_failed_fmt, result.outputExt.uppercase())
             null
         }
     }
