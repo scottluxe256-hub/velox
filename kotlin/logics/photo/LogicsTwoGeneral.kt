@@ -181,7 +181,7 @@ class TwoGeneralState(
     fun buildPresetConfig(): PresetConfig = PresetConfig(
         name = activeConfigName,
         jobMode = "image",
-        imageCodec = imageCodec.id,
+        imageCodec = imageCodec.name.lowercase(Locale.ROOT),
         imageQuality = quality.coerceIn(0, 100),
         imageEffort = if (showEffort) effort else null,
         imageLossless = supportsLossless && lossless,

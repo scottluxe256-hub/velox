@@ -82,7 +82,7 @@ fun AeroshiTwoGeneralSection(
                 if (isPng) {
                     AeroshiGlassSlider(
                         value = state.effort,
-                        range = state.effortRange,
+                        valueRange = state.effortRange,
                         step = 1,
                         enabled = enabled,
                         onValueChange = state::onEffortChange,
@@ -92,7 +92,7 @@ fun AeroshiTwoGeneralSection(
                 } else {
                     AeroshiGlassSlider(
                         value = state.quality,
-                        range = 0..100,
+                        valueRange = 0..100,
                         step = 1,
                         enabled = enabled && !state.lossless,
                         onValueChange = state::onQualityChange,
@@ -115,7 +115,7 @@ fun AeroshiTwoGeneralSection(
                     }
                     AeroshiGlassSlider(
                         value = state.effort,
-                        range = state.effortRange,
+                        valueRange = state.effortRange,
                         step = 1,
                         enabled = enabled,
                         onValueChange = state::onEffortChange,
