@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.*
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val SLIDER_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
