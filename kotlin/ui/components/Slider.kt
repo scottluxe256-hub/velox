@@ -47,6 +47,7 @@ fun AeroshiGlassSlider(
     val scope = rememberCoroutineScope()
     val settledFrac = remember { Animatable(rawFrac) }
     var didIntro by remember { mutableStateOf(false) }
+    var skipNextAnim by remember { mutableStateOf(false) }
 
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestOnPreview by rememberUpdatedState(onPreviewChange)
@@ -55,12 +56,19 @@ fun AeroshiGlassSlider(
 
     LaunchedEffect(rawFrac, isDragging) {
         if (!isDragging) {
-            if (!didIntro) {
-                didIntro = true
-                settledFrac.snapTo(0f)
-                settledFrac.animateTo(rawFrac, tween(AeroshiMotion.SLIDER_INTRO_MS, easing = AeroshiMotion.Easing))
-            } else {
-                settledFrac.snapTo(rawFrac)
+            when {
+                !didIntro -> {
+                    didIntro = true
+                    settledFrac.snapTo(0f)
+                    settledFrac.animateTo(rawFrac, tween(AeroshiMotion.SLIDER_INTRO_MS, easing = AeroshiMotion.Easing))
+                }
+                skipNextAnim -> {
+                    skipNextAnim = false
+                    settledFrac.snapTo(rawFrac)
+                }
+                else -> {
+                    settledFrac.animateTo(rawFrac, tween(220, easing = SLIDER_EASING))
+                }
             }
         }
     }
@@ -115,6 +123,7 @@ fun AeroshiGlassSlider(
                                     dragFrac = logical
                                     if (snapped != last) {
                                         last = snapped
+                                        skipNextAnim = true
                                         latestOnPreview?.invoke(snapped)
                                         latestOnChange(snapped)
                                     }
@@ -123,6 +132,7 @@ fun AeroshiGlassSlider(
                         } finally {
                             if (isDragging) {
                                 val finalFrac = dragFrac
+                                skipNextAnim = true
                                 scope.launch { settledFrac.snapTo(finalFrac) }
                                 isDragging = false
                                 if (last != latestCurrent) {

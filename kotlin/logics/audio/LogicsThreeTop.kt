@@ -261,10 +261,10 @@ class ThreeTopState(
 
         val outDir = File(context.cacheDir, "output_media").apply { mkdirs() }
         val tempDir = File(context.cacheDir, "temp_work").apply { mkdirs() }
-        val safeBase = input.displayName.substringBeforeLast('.')
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .ifBlank { "aeroshi_audio" }
-        val outFile = File(outDir, "${safeBase}_${System.currentTimeMillis()}.$outExt")
+        val dateStamp = java.text.SimpleDateFormat("ddMMMyyyy", java.util.Locale.ENGLISH)
+            .format(java.util.Date())
+        val randId = kotlin.random.Random.nextInt(100_000, 1_000_000)
+        val outFile = File(outDir, "Aeroshi_${dateStamp}_${randId}.$outExt")
 
         val req = JobRequest(
             inputPath = input.localPath,
@@ -296,15 +296,28 @@ class ThreeTopState(
                 isCompressing = false
                 progressEvent = null
                 when (res) {
-                    is AeroshiResult.Ok -> previewResult = PreviewResult(
-                        tempFile = outFile,
-                        outputExt = outExt,
-                        mimeType = "audio/*",
-                        sourceSizeBytes = input.probe.sizeBytes,
-                        outputSizeBytes = outFile.length(),
-                        codecLabel = cfg.audioCodec.uppercase(),
-                        durationMs = input.probe.durationMs,
-                    )
+                    is AeroshiResult.Ok -> {
+                        val audioMime = when (outExt.lowercase(java.util.Locale.ROOT)) {
+                            "m4a" -> "audio/mp4"
+                            "mp3" -> "audio/mpeg"
+                            "opus" -> "audio/opus"
+                            "ogg" -> "audio/ogg"
+                            "flac" -> "audio/flac"
+                            "wav" -> "audio/wav"
+                            "ac3" -> "audio/ac3"
+                            "eac3" -> "audio/eac3"
+                            else -> "audio/mp4"
+                        }
+                        previewResult = PreviewResult(
+                            tempFile = outFile,
+                            outputExt = outExt,
+                            mimeType = audioMime,
+                            sourceSizeBytes = input.probe.sizeBytes,
+                            outputSizeBytes = outFile.length(),
+                            codecLabel = cfg.audioCodec.uppercase(),
+                            durationMs = input.probe.durationMs,
+                        )
+                    }
                     is AeroshiResult.Err -> if (res.error.code != "STATUS_CANCELLED") {
                         Toast.makeText(
                             context,
