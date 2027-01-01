@@ -289,6 +289,33 @@ fun AeroshiAudioPreviewDialog(
     onClose: () -> Unit,
 ) {
     val state = rememberVideoPreviewState(result, isFromDraft, onClearInput, onDraftSaved, onShareDraft, enableAudioBooster, onClose)
+    val res = state.result
+    val codecText = state.displayCodecLabel
+    val meta = remember(res, codecText) {
+        when {
+            res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L && codecText.isNotBlank() ->
+                "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)} · $codecText"
+            res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L ->
+                "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)}"
+            res.outputSizeBytes > 0L && codecText.isNotBlank() ->
+                "${formatFileSize(res.outputSizeBytes)} · $codecText"
+            res.outputSizeBytes > 0L -> formatFileSize(res.outputSizeBytes)
+            else -> codecText
+        }
+    }
+    val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
+    val secondLabel = stringResource(when {
+        state.isFromDraft -> R.string.draft_share
+        state.isDrafting -> R.string.preview_drafting
+        state.isDrafted -> R.string.preview_drafted
+        else -> R.string.preview_draft
+    })
+    val secondIcon = when {
+        state.isFromDraft -> Lucide.Share2
+        state.isDrafted -> Lucide.Check
+        else -> Lucide.History
+    }
+
     Dialog(
         onDismissRequest = { /* Dikunci: hanya bisa tutup lewat tombol X */ },
         properties = DialogProperties(
@@ -301,7 +328,7 @@ fun AeroshiAudioPreviewDialog(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.72f)), // Background belakang lebih gelap
+                .background(Color.Black.copy(alpha = 0.72f)),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -309,7 +336,7 @@ fun AeroshiAudioPreviewDialog(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(AeroshiColors.PreviewBar.copy(alpha = 0.96f)) // Opacity card dinaikkan biar solid
+                    .background(AeroshiColors.PreviewBar.copy(alpha = 0.96f))
                     .border(1.dp, AeroshiColors.SlateBorder.copy(0.65f), RoundedCornerShape(18.dp)),
             ) {
                 Box(
@@ -325,7 +352,7 @@ fun AeroshiAudioPreviewDialog(
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
                     Text(
-                        meta, // contoh: "2.4 MB → 1.1 MB · EAC3"
+                        meta,
                         color = AeroshiColors.TextMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -344,13 +371,19 @@ fun AeroshiAudioPreviewDialog(
                             .align(Alignment.CenterEnd)
                             .size(28.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = handleClose)
+                            .clickable(enabled = !state.isSaving && !state.isDrafting, onClick = state::onCloseClick)
                             .padding(4.dp),
                     )
                 }
 
                 AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.45f))
 
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                     // Player: Tombol Pause/Resume kiri + slider durasi
                     Row(
                         modifier = Modifier.fillMaxWidth(),
