@@ -1,6 +1,5 @@
 package com.scott.aeroshi.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +20,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,16 +51,25 @@ fun AeroshiOneOutput(
 ) {
     val norm = remember(state, codec, audioCodec) { state.applyNormalized(codec, audioCodec) }
     var activeSheet by remember { mutableStateOf<OutputSheet?>(null) }
+    val videoEnabled = enabled && !isVideoCopy
+    val audioEnabled = enabled && !isAudioCopyOrMute
     val showChannelsPill = audioCodec != AudioCodec.FDK_AAC_HE && audioCodec != AudioCodec.FDK_AAC_HE_V2
     val supportsX26xParams = codec == VideoCodec.H264 || codec == VideoCodec.H265
+    val x26xEnabled = videoEnabled && supportsX26xParams
+    val hdrSupported = codec == VideoCodec.H265 && norm.pixFmt == "yuv420p10le"
+    val hvc1Supported = codec.isHevcFamily && norm.outputExt in setOf("mp4", "mov")
     val submeRange = if (codec == VideoCodec.H264) 0..11 else 0..7
     val merangeRange = if (codec == VideoCodec.H264) 4..64 else 0..92
+
+    val hintX26x = stringResource(R.string.hint_only_x26x)
+    val hintHdr10 = stringResource(R.string.hint_only_h265_10bit)
+    val hintHvc1 = stringResource(R.string.hint_only_hevc_mp4)
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Container remains available for stream copy.
+        // Container & Bit depth
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -75,25 +82,23 @@ fun AeroshiOneOutput(
                 onClick = { activeSheet = OutputSheet.CONTAINER },
                 modifier = Modifier.weight(1f),
             )
-
-            if (!isVideoCopy) {
-                AeroshiGridDropdownCard(
-                    icon = Lucide.Layers,
-                    label = stringResource(R.string.out_bit_depth),
-                    value = if (norm.pixFmt.contains("10")) "10-bit" else "8-bit",
-                    enabled = enabled,
-                    onClick = { activeSheet = OutputSheet.PIX_FMT },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            AeroshiGridDropdownCard(
+                icon = Lucide.Layers,
+                label = stringResource(R.string.out_bit_depth),
+                value = if (norm.pixFmt.contains("10")) "10-bit" else "8-bit",
+                enabled = videoEnabled,
+                onClick = { activeSheet = OutputSheet.PIX_FMT },
+                modifier = Modifier.weight(1f),
+            )
         }
 
-        if (!isVideoCopy) { AeroshiGlassCard(enabled = enabled) {
+        // Color & Profile card
+        AeroshiGlassCard(enabled = videoEnabled) {
             AeroshiSettingRow(
                 icon = Lucide.Palette,
                 label = stringResource(R.string.out_color_space),
                 value = colorSpaceLabel(norm.colorSpace),
-                enabled = enabled,
+                enabled = videoEnabled,
                 onClick = { activeSheet = OutputSheet.COLOR_SPACE },
             )
             AeroshiDivider(horizontalPadding = 14.dp)
@@ -101,7 +106,7 @@ fun AeroshiOneOutput(
                 icon = Lucide.SunMedium,
                 label = stringResource(R.string.out_color_range),
                 value = colorRangeLabel(norm.colorRange),
-                enabled = enabled,
+                enabled = videoEnabled,
                 onClick = { activeSheet = OutputSheet.COLOR_RANGE },
             )
             AeroshiDivider(horizontalPadding = 14.dp)
@@ -109,79 +114,66 @@ fun AeroshiOneOutput(
                 icon = Lucide.Maximize2,
                 label = stringResource(R.string.out_scale_algo),
                 value = scaleAlgoLabel(norm.scaleAlgo),
-                enabled = enabled,
+                enabled = videoEnabled,
                 onClick = { activeSheet = OutputSheet.SCALE_ALGO },
             )
-            if (allowedProfilesFor(codec).size > 1) {
-                AeroshiDivider(horizontalPadding = 14.dp)
-                AeroshiSettingRow(
-                    icon = Lucide.ShieldCheck,
-                    label = stringResource(R.string.out_profile),
-                    value = profileLabel(norm.profile),
-                    enabled = enabled,
-                    onClick = { activeSheet = OutputSheet.PROFILE },
-                )
-            }
-            if (codec == VideoCodec.H265 && norm.pixFmt == "yuv420p10le") {
-                AeroshiDivider(horizontalPadding = 14.dp)
-                OutputToggleRow(
-                    icon = Lucide.Tv,
-                    title = stringResource(R.string.out_hdr10),
-                    subtitle = stringResource(R.string.out_hdr10_sub),
-                    checked = norm.isHdr10,
-                    enabled = enabled,
-                    onCheckedChange = { onStateChange(norm.copy(isHdr10 = it)) },
-                )
-            }
+            AeroshiDivider(horizontalPadding = 14.dp)
+            AeroshiSettingRow(
+                icon = Lucide.ShieldCheck,
+                label = stringResource(R.string.out_profile),
+                value = profileLabel(norm.profile),
+                enabled = videoEnabled && allowedProfilesFor(codec).size > 1,
+                onClick = { activeSheet = OutputSheet.PROFILE },
+            )
+            AeroshiDivider(horizontalPadding = 14.dp)
+            OutputToggleRow(
+                icon = Lucide.Tv,
+                title = if (hdrSupported) stringResource(R.string.out_hdr10) else "${stringResource(R.string.out_hdr10)} ($hintHdr10)",
+                subtitle = stringResource(R.string.out_hdr10_sub),
+                checked = norm.isHdr10,
+                enabled = videoEnabled && hdrSupported,
+                onCheckedChange = { onStateChange(norm.copy(isHdr10 = it)) },
+            )
         }
 
-        // Card Encoder Refinement (software x264 / x265 only)
-        if (!isVideoCopy && supportsX26xParams) {
-            AeroshiGlassCard(enabled = enabled) {
-                OutputToggleRow(
-                    icon = Lucide.SlidersHorizontal,
-                    title = stringResource(R.string.out_encoder_refinement),
-                    subtitle = stringResource(R.string.out_encoder_refinement_sub),
-                    checked = norm.encoderRefinementEnabled,
-                    enabled = enabled,
-                    onCheckedChange = { onStateChange(norm.copy(encoderRefinementEnabled = it)) },
-                )
-                AnimatedVisibility(visible = norm.encoderRefinementEnabled) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        AeroshiDivider(horizontalPadding = 14.dp)
-                        OutputIntSliderRow(
-                            title = stringResource(R.string.out_subme),
-                            subtitle = stringResource(R.string.out_subme_sub),
-                            value = norm.subme,
-                            valueRange = submeRange,
-                            enabled = enabled,
-                            onValueChange = { onStateChange(norm.copy(subme = it)) },
-                        )
-                        AeroshiDivider(horizontalPadding = 14.dp)
-                        OutputIntSliderRow(
-                            title = stringResource(R.string.out_merange),
-                            subtitle = stringResource(R.string.out_merange_sub),
-                            value = norm.merange,
-                            valueRange = merangeRange,
-                            enabled = enabled,
-                            onValueChange = { onStateChange(norm.copy(merange = it)) },
-                        )
-                    }
-                }
-            }
+        // Card Encoder Refinement (always visible, dimmed when unavailable or toggle off)
+        AeroshiGlassCard(enabled = x26xEnabled) {
+            OutputToggleRow(
+                icon = Lucide.SlidersHorizontal,
+                title = if (supportsX26xParams) stringResource(R.string.out_encoder_refinement) else "${stringResource(R.string.out_encoder_refinement)} ($hintX26x)",
+                subtitle = stringResource(R.string.out_encoder_refinement_sub),
+                checked = norm.encoderRefinementEnabled,
+                enabled = x26xEnabled,
+                onCheckedChange = { onStateChange(norm.copy(encoderRefinementEnabled = it)) },
+            )
+            AeroshiDivider(horizontalPadding = 14.dp)
+            OutputIntSliderRow(
+                title = stringResource(R.string.out_subme),
+                subtitle = stringResource(R.string.out_subme_sub),
+                value = norm.subme,
+                valueRange = submeRange,
+                enabled = x26xEnabled && norm.encoderRefinementEnabled,
+                onValueChange = { onStateChange(norm.copy(subme = it)) },
+            )
+            AeroshiDivider(horizontalPadding = 14.dp)
+            OutputIntSliderRow(
+                title = stringResource(R.string.out_merange),
+                subtitle = stringResource(R.string.out_merange_sub),
+                value = norm.merange,
+                valueRange = merangeRange,
+                enabled = x26xEnabled && norm.encoderRefinementEnabled,
+                onValueChange = { onStateChange(norm.copy(merange = it)) },
+            )
         }
 
         // Card Timing & Compatibility
-        if (!isVideoCopy) AeroshiGlassCard(enabled = enabled) {
+        AeroshiGlassCard(enabled = videoEnabled) {
             OutputToggleRow(
                 icon = Lucide.Gauge,
                 title = stringResource(R.string.out_fix_cfr),
                 subtitle = stringResource(R.string.out_fix_cfr_sub),
                 checked = norm.fixCfrSetpts,
-                enabled = enabled && !norm.useMinterpolate,
+                enabled = videoEnabled && !norm.useMinterpolate,
                 onCheckedChange = { onStateChange(norm.copy(fixCfrSetpts = it)) },
             )
             AeroshiDivider(horizontalPadding = 14.dp)
@@ -190,24 +182,21 @@ fun AeroshiOneOutput(
                 title = stringResource(R.string.out_minterpolate),
                 subtitle = stringResource(R.string.out_minterpolate_sub),
                 checked = norm.useMinterpolate,
-                enabled = enabled,
+                enabled = videoEnabled,
                 onCheckedChange = {
                     onStateChange(norm.copy(useMinterpolate = it, fixCfrSetpts = if (it) false else norm.fixCfrSetpts))
                 },
             )
-            if (codec.isHevcFamily && norm.outputExt in setOf("mp4", "mov")) {
-                AeroshiDivider(horizontalPadding = 14.dp)
-                OutputToggleRow(
-                    icon = Lucide.Tag,
-                    title = stringResource(R.string.out_tag_hvc1),
-                    subtitle = stringResource(R.string.out_tag_hvc1_sub),
-                    checked = norm.tagHvc1,
-                    enabled = enabled,
-                    onCheckedChange = { onStateChange(norm.copy(tagHvc1 = it)) },
-                )
-            }
+            AeroshiDivider(horizontalPadding = 14.dp)
+            OutputToggleRow(
+                icon = Lucide.Tag,
+                title = if (hvc1Supported) stringResource(R.string.out_tag_hvc1) else "${stringResource(R.string.out_tag_hvc1)} ($hintHvc1)",
+                subtitle = stringResource(R.string.out_tag_hvc1_sub),
+                checked = norm.tagHvc1,
+                enabled = videoEnabled && hvc1Supported,
+                onCheckedChange = { onStateChange(norm.copy(tagHvc1 = it)) },
+            )
         }
-    }
 
         // Card Metadata & Title
         AeroshiGlassCard(enabled = enabled) {
@@ -231,53 +220,47 @@ fun AeroshiOneOutput(
         }
 
         // Card Audio Output Detail
-        if (!isAudioCopyOrMute) AeroshiGlassCard(enabled = enabled) {
+        AeroshiGlassCard(enabled = audioEnabled) {
             OutputToggleRow(
                 icon = Lucide.SlidersHorizontal,
                 title = stringResource(R.string.out_audio_preset),
                 subtitle = stringResource(R.string.out_audio_preset_sub),
                 checked = norm.audioPresetEnabled,
-                enabled = enabled,
+                enabled = audioEnabled,
                 onCheckedChange = {
                     if (!it && activeSheet == OutputSheet.AUDIO_PRESET) activeSheet = null
                     onStateChange(norm.copy(audioPresetEnabled = it))
                 },
             )
-            AnimatedVisibility(visible = norm.audioPresetEnabled) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    AeroshiDivider(horizontalPadding = 14.dp)
-                    AeroshiSettingRow(
-                        icon = Lucide.Music,
-                        label = stringResource(R.string.out_audio_preset_select),
-                        value = audioTuneProfileLabel(norm.audioTuneProfile),
-                        enabled = enabled,
-                        onClick = { activeSheet = OutputSheet.AUDIO_PRESET },
-                    )
-                }
-            }
+            AeroshiDivider(horizontalPadding = 14.dp)
+            AeroshiSettingRow(
+                icon = Lucide.Music,
+                label = stringResource(R.string.out_audio_preset_select),
+                value = audioTuneProfileLabel(norm.audioTuneProfile),
+                enabled = audioEnabled && norm.audioPresetEnabled,
+                onClick = { activeSheet = OutputSheet.AUDIO_PRESET },
+            )
             AeroshiDivider(horizontalPadding = 14.dp)
             AeroshiSettingRow(
                 icon = Lucide.AudioLines,
                 label = stringResource(R.string.out_sample_rate),
                 value = sampleRateLabel(norm.sampleRate),
-                enabled = enabled,
+                enabled = audioEnabled,
                 onClick = { activeSheet = OutputSheet.SAMPLE_RATE },
             )
-            if (showChannelsPill) {
-                AeroshiDivider(horizontalPadding = 14.dp)
-                OutputChannelsRow(
-                    selected = norm.audioChannels,
-                    enabled = enabled,
-                    onSelect = { onStateChange(norm.copy(audioChannels = it)) },
-                )
-            }
+            AeroshiDivider(horizontalPadding = 14.dp)
+            OutputChannelsRow(
+                selected = norm.audioChannels,
+                enabled = audioEnabled && showChannelsPill,
+                onSelect = { onStateChange(norm.copy(audioChannels = it)) },
+            )
             AeroshiDivider(horizontalPadding = 14.dp)
             OutputToggleRow(
                 icon = Lucide.Sparkles,
                 title = stringResource(R.string.out_soxr),
                 subtitle = stringResource(R.string.out_soxr_sub),
                 checked = norm.useSoxr,
-                enabled = enabled,
+                enabled = audioEnabled,
                 onCheckedChange = { onStateChange(norm.copy(useSoxr = it)) },
             )
             AeroshiDivider(horizontalPadding = 14.dp)
@@ -286,44 +269,43 @@ fun AeroshiOneOutput(
                 title = stringResource(R.string.out_extra_stereo),
                 subtitle = stringResource(R.string.out_extra_stereo_sub),
                 checked = norm.extraStereoEnabled,
-                enabled = enabled,
+                enabled = audioEnabled,
                 onCheckedChange = { onStateChange(norm.copy(extraStereoEnabled = it)) },
             )
-            AnimatedVisibility(visible = norm.extraStereoEnabled) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (audioEnabled && norm.extraStereoEnabled) 1f else 0.42f }
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(R.string.out_stereo_width),
-                            color = AeroshiColors.TextMuted,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            String.format(Locale.ROOT, "%.2fx", norm.extraStereoWidth),
-                            color = AeroshiColors.TextActiveTab,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    AeroshiGlassSlider(
-                        value = norm.extraStereoWidth,
-                        valueRange = 1.0f..1.6f,
-                        step = 0.05f,
-                        enabled = enabled,
-                        onValueChange = { onStateChange(norm.copy(extraStereoWidth = it)) },
-                        minusContentDescription = stringResource(R.string.cd_slider_decrease),
-                        plusContentDescription = stringResource(R.string.cd_slider_increase),
+                    Text(
+                        stringResource(R.string.out_stereo_width),
+                        color = AeroshiColors.TextMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        String.format(Locale.ROOT, "%.2fx", norm.extraStereoWidth),
+                        color = AeroshiColors.TextActiveTab,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
+                AeroshiGlassSlider(
+                    value = norm.extraStereoWidth,
+                    valueRange = 1.0f..1.6f,
+                    step = 0.05f,
+                    enabled = audioEnabled && norm.extraStereoEnabled,
+                    onValueChange = { onStateChange(norm.copy(extraStereoWidth = it)) },
+                    minusContentDescription = stringResource(R.string.cd_slider_decrease),
+                    plusContentDescription = stringResource(R.string.cd_slider_increase),
+                )
             }
             AeroshiDivider(horizontalPadding = 14.dp)
             OutputToggleRow(
@@ -331,7 +313,7 @@ fun AeroshiOneOutput(
                 title = stringResource(R.string.out_pad_audio),
                 subtitle = stringResource(R.string.out_pad_audio_sub),
                 checked = norm.padAudioToVideo,
-                enabled = enabled,
+                enabled = audioEnabled,
                 onCheckedChange = { onStateChange(norm.copy(padAudioToVideo = it)) },
             )
         }
@@ -413,6 +395,7 @@ private fun OutputIntSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -469,7 +452,7 @@ private fun OutputChannelsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -511,7 +494,7 @@ private fun OutputToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -543,7 +526,7 @@ private fun OutputTextFieldRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

@@ -410,6 +410,15 @@
     <string name="photo_preset_toast_exported">Photo preset exported</string>
     <string name="photo_preset_toast_imported">Photo preset imported</string>
     <string name="preview_decode_failed_fmt">Failed to decode %1$s preview</string>
+
+    <!-- Codec-specific hints (always visible, dimmed when unavailable) -->
+    <string name="hint_only_h264">H.264 only</string>
+    <string name="hint_only_h265">H.265 only</string>
+    <string name="hint_only_x26x">H.264 / H.265 only</string>
+    <string name="hint_only_av1">SVT-AV1 only</string>
+    <string name="hint_only_vp9">VP9 only</string>
+    <string name="hint_only_h265_10bit">H.265 10-bit only</string>
+    <string name="hint_only_hevc_mp4">HEVC + MP4/MOV only</string>
 </resources>
 
 

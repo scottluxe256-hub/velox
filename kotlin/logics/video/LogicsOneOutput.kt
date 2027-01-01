@@ -153,6 +153,16 @@ class OneOutputState(private val generalState: OneGeneralState) {
         val matchingPreset = findMatchingPreset(normalized)
         data = normalized.copy(videoPreset = matchingPreset ?: PresetName.CUSTOM)
 
+        // Sinkronkan pilihan Output balik ke OneGeneralState
+        generalState.onSelectOutputExt(normalized.outputExt)
+        generalState.onSelectColorRange(normalized.colorRange.ffmpeg ?: "keep")
+        generalState.onColorBt709Toggle(normalized.colorSpace == ColorSpace.BT709)
+        generalState.onSelectPixFmt(normalized.pixFmt)
+        generalState.onStripMetadataToggle(normalized.stripMetadata)
+        generalState.onTitleChange(normalized.title.ifBlank { null })
+        generalState.onFixCfrSetptsToggle(normalized.fixCfrSetpts)
+        generalState.onMinterpolateToggle(normalized.useMinterpolate)
+
         val sourcePreset = generalState.sourcePresetId?.trim()?.uppercase()
             ?: generalState.tuneProfile.trim().uppercase()
         generalState.setOutputConfigMatchesSourcePreset(matchingPreset?.name == sourcePreset)

@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.composables.icons.lucide.*
@@ -25,54 +24,56 @@ fun AeroshiOneGeneralSection(state: OneGeneralState, horizontalPad: Dp, modifier
     var showCodec by remember { mutableStateOf(false) }; var showRes by remember { mutableStateOf(false) }
     var showFps by remember { mutableStateOf(false) }; var showSpeed by remember { mutableStateOf(false) }
     val enabled = state.controlsEnabled
+    val videoEnabled = enabled && !state.isVideoCopy
     val placeholder = !state.hasVideo && !state.oneTopState.presetsEnabled && !state.hasImportedSnapshot
 
     Column(modifier.fillMaxWidth().padding(horizontal = horizontalPad), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AnimatedVisibility(!state.hasVideo) { Text(stringResource(R.string.general_pick_video_hint), color = AeroshiColors.TextMuted, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 2.dp)) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AeroshiGridDropdownCard(Lucide.Film, stringResource(R.string.general_video_codec), if (placeholder) stringResource(R.string.general_choose_codec) else state.videoCodec.label, enabled, { showCodec = true }, Modifier.weight(1f), placeholder)
-            AeroshiGridDropdownCard(Lucide.Maximize2, stringResource(R.string.general_resolution), state.shortSide?.let { "${it}p" } ?: stringResource(R.string.general_original), enabled && !state.isVideoCopy, { showRes = true }, Modifier.weight(1f))
+            AeroshiGridDropdownCard(Lucide.Maximize2, stringResource(R.string.general_resolution), state.shortSide?.let { "${it}p" } ?: stringResource(R.string.general_original), videoEnabled, { showRes = true }, Modifier.weight(1f))
         }
 
-        AnimatedVisibility(!state.isVideoCopy, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            AeroshiGlassCard(enabled = enabled) {
-                Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.general_rate_control), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(when (state.rateControl) { VideoRateControlMode.CRF -> R.string.general_rc_tag_crf; VideoRateControlMode.VBR -> R.string.general_rc_tag_vbr; VideoRateControlMode.CBR -> R.string.general_rc_tag_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp)
-                    }
-                    AeroshiPillSelector(state.availableRateControlModes.map { it to it.label }, state.rateControl, enabled, state::onSelectRateControl)
-                    Text(stringResource(when { state.videoCodec.isHw && state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_hw_crf; state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_crf; state.rateControl == VideoRateControlMode.VBR -> R.string.general_rc_desc_vbr; else -> R.string.general_rc_desc_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp, lineHeight = 14.sp)
+        AeroshiGlassCard(enabled = videoEnabled) {
+            Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.general_rate_control), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(when (state.rateControl) { VideoRateControlMode.CRF -> R.string.general_rc_tag_crf; VideoRateControlMode.VBR -> R.string.general_rc_tag_vbr; VideoRateControlMode.CBR -> R.string.general_rc_tag_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp)
                 }
-                AeroshiDivider()
-                Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (state.rateControl == VideoRateControlMode.CRF) {
-                        val min = state.videoCodec.crfMin; val max = state.videoCodec.crfMax
-                        SliderHeader(stringResource(R.string.general_quality_crf), "CRF ${state.crf} · ${state.videoCodec.qualityLabel(state.crf)}")
-                        AeroshiGlassSlider(state.crf, min..max, 1, enabled, state::onCrfChange, minusContentDescription = stringResource(R.string.cd_slider_decrease), plusContentDescription = stringResource(R.string.cd_slider_increase))
-                        SliderRangeLabels(stringResource(R.string.general_crf_low_fmt, min), stringResource(R.string.general_crf_high_fmt, max))
-                    } else {
-                        val range = state.bitrateRangeKbps; val span = range.last - range.first
-                        val step = when { span > 10_000 -> 200; span > 1_000 -> 100; else -> 50 }
-                        SliderHeader(stringResource(R.string.general_target_bitrate), formatBitrateKbps(state.videoBitrateKbps))
-                        AeroshiGlassSlider(state.videoBitrateKbps, range, step, enabled, state::onVideoBitrateChange, minusContentDescription = stringResource(R.string.cd_slider_decrease), plusContentDescription = stringResource(R.string.cd_slider_increase))
-                        SliderRangeLabels(formatBitrateKbps(range.first), formatBitrateKbps(range.last))
-                        AnimatedVisibility(state.showPrecisionPass) {
-                            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(stringResource(R.string.general_precision_pass), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                    Text(stringResource(R.string.general_precision_pass_sub), color = AeroshiColors.TextMuted, fontSize = 10.5.sp)
-                                }
-                                AeroshiGlassToggle(state.precisionPass, state::onPrecisionPassToggle, enabled = enabled)
-                            }
-                        }
-                    }
-                }
-                AeroshiDivider()
-                AeroshiSettingRow(Lucide.Gauge, stringResource(R.string.general_frame_rate), state.targetFps?.let { "$it fps" } ?: stringResource(R.string.general_original), enabled, { showFps = true })
-                AeroshiDivider(14.dp)
-                AeroshiSettingRow(Lucide.Zap, stringResource(R.string.general_speed), state.videoCodec.formatSpeedLabel(state.encoderPreset), enabled && !state.videoCodec.isHw, { showSpeed = true })
+                AeroshiPillSelector(state.availableRateControlModes.map { it to it.label }, state.rateControl, videoEnabled, state::onSelectRateControl)
+                Text(stringResource(when { state.videoCodec.isHw && state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_hw_crf; state.rateControl == VideoRateControlMode.CRF -> R.string.general_rc_desc_crf; state.rateControl == VideoRateControlMode.VBR -> R.string.general_rc_desc_vbr; else -> R.string.general_rc_desc_cbr }), color = AeroshiColors.TextMuted, fontSize = 11.sp, lineHeight = 14.sp)
             }
+            AeroshiDivider()
+            Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (state.rateControl == VideoRateControlMode.CRF) {
+                    val min = state.videoCodec.crfMin; val max = state.videoCodec.crfMax
+                    SliderHeader(stringResource(R.string.general_quality_crf), "CRF ${state.crf} · ${state.videoCodec.qualityLabel(state.crf)}")
+                    AeroshiGlassSlider(state.crf, min..max, 1, videoEnabled, state::onCrfChange, minusContentDescription = stringResource(R.string.cd_slider_decrease), plusContentDescription = stringResource(R.string.cd_slider_increase))
+                    SliderRangeLabels(stringResource(R.string.general_crf_low_fmt, min), stringResource(R.string.general_crf_high_fmt, max))
+                } else {
+                    val range = state.bitrateRangeKbps; val span = range.last - range.first
+                    val step = when { span > 10_000 -> 200; span > 1_000 -> 100; else -> 50 }
+                    SliderHeader(stringResource(R.string.general_target_bitrate), formatBitrateKbps(state.videoBitrateKbps))
+                    AeroshiGlassSlider(state.videoBitrateKbps, range, step, videoEnabled, state::onVideoBitrateChange, minusContentDescription = stringResource(R.string.cd_slider_decrease), plusContentDescription = stringResource(R.string.cd_slider_increase))
+                    SliderRangeLabels(formatBitrateKbps(range.first), formatBitrateKbps(range.last))
+                    val precisionEnabled = videoEnabled && state.showPrecisionPass
+                    Row(
+                        Modifier.fillMaxWidth().graphicsLayer { alpha = if (precisionEnabled) 1f else 0.42f }.padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.general_precision_pass), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.general_precision_pass_sub), color = AeroshiColors.TextMuted, fontSize = 10.5.sp)
+                        }
+                        AeroshiGlassToggle(state.precisionPass, state::onPrecisionPassToggle, enabled = precisionEnabled)
+                    }
+                }
+            }
+            AeroshiDivider()
+            AeroshiSettingRow(Lucide.Gauge, stringResource(R.string.general_frame_rate), state.targetFps?.let { "$it fps" } ?: stringResource(R.string.general_original), videoEnabled, { showFps = true })
+            AeroshiDivider(14.dp)
+            AeroshiSettingRow(Lucide.Zap, stringResource(R.string.general_speed), state.videoCodec.formatSpeedLabel(state.encoderPreset), videoEnabled && !state.videoCodec.isHw, { showSpeed = true })
         }
         Spacer(Modifier.height(2.dp))
         AeroshiGeneralAudioSection(state.audio, state.outputExt, enabled, state::onSwitchContainerToMkv, showPlaceholder = placeholder, videoCodecId = state.videoCodec.id, onSwitchContainer = state::onSwitchContainerTo)
@@ -131,6 +132,7 @@ fun AeroshiGeneralAudioSection(
     var showCodec by remember { mutableStateOf(false) }; var showBitrate by remember { mutableStateOf(false) }; var showVbr by remember { mutableStateOf(false) }
     val warn = state.containerWarningInfo(containerExt, videoCodecId)
     val picked = state.pickedAudio
+    val replaceActive = controlsEnabled && state.replaceEnabled && state.canToggleReplace
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -141,67 +143,65 @@ fun AeroshiGeneralAudioSection(
             }
         }
         AeroshiGlassCard(enabled = controlsEnabled) {
-            AnimatedVisibility(state.replaceEnabled && state.canToggleReplace, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column {
-                    if (picked != null || state.isProbingAudio) {
-                        AeroshiMediaPickerCard(
-                            title = if (state.isProbingAudio) stringResource(R.string.general_audio_reading) else picked!!.displayName,
-                            subtitle = when {
-                                state.isProbingAudio -> stringResource(R.string.general_audio_reading_sub)
-                                picked != null && picked.fromVideoContainer -> stringResource(R.string.general_audio_from_video_fmt, picked.metaLine)
-                                else -> picked!!.metaLine
-                            },
-                            fallbackIcon = if (picked?.fromVideoContainer == true) Lucide.Film else Lucide.Music,
-                            hasItem = picked != null,
-                            isLoading = state.isProbingAudio,
-                            enabled = controlsEnabled,
-                            isWarning = false,
-                            onClick = { if (picked?.fromVideoContainer == true) state.openVideoAudioPicker() else state.openAudioOnlyPicker() },
-                            onClear = state::clearPickedAudio,
-                            clearContentDescription = stringResource(R.string.cd_clear_audio),
-                            badgeSize = 34.dp,
-                            cornerRadius = 13.dp,
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        )
-                    } else {
-                        val borderColor = if (state.isMissingReplaceAudio) AeroshiColors.Warning.copy(0.55f) else AeroshiColors.SlateBorder
-                        val bgColor = if (state.isMissingReplaceAudio) AeroshiColors.WarningBg else AeroshiColors.Slate1.copy(0.42f)
+            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = if (replaceActive) 1f else 0.42f }) {
+                if (picked != null || state.isProbingAudio) {
+                    AeroshiMediaPickerCard(
+                        title = if (state.isProbingAudio) stringResource(R.string.general_audio_reading) else picked!!.displayName,
+                        subtitle = when {
+                            state.isProbingAudio -> stringResource(R.string.general_audio_reading_sub)
+                            picked != null && picked.fromVideoContainer -> stringResource(R.string.general_audio_from_video_fmt, picked.metaLine)
+                            else -> picked!!.metaLine
+                        },
+                        fallbackIcon = if (picked?.fromVideoContainer == true) Lucide.Film else Lucide.Music,
+                        hasItem = picked != null,
+                        isLoading = state.isProbingAudio,
+                        enabled = replaceActive,
+                        isWarning = false,
+                        onClick = { if (picked?.fromVideoContainer == true) state.openVideoAudioPicker() else state.openAudioOnlyPicker() },
+                        onClear = state::clearPickedAudio,
+                        clearContentDescription = stringResource(R.string.cd_clear_audio),
+                        badgeSize = 34.dp,
+                        cornerRadius = 13.dp,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                } else {
+                    val borderColor = if (state.isMissingReplaceAudio && replaceActive) AeroshiColors.Warning.copy(0.55f) else AeroshiColors.SlateBorder
+                    val bgColor = if (state.isMissingReplaceAudio && replaceActive) AeroshiColors.WarningBg else AeroshiColors.Slate1.copy(0.42f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(bgColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(13.dp))
+                                .clickable(enabled = replaceActive) { state.openAudioOnlyPicker() }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(bgColor)
-                                    .border(1.dp, borderColor, RoundedCornerShape(13.dp))
-                                    .clickable(enabled = controlsEnabled) { state.openAudioOnlyPicker() }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            ) {
-                                Icon(Lucide.Music, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
-                                Text(stringResource(R.string.general_audio_from_audio), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(bgColor)
-                                    .border(1.dp, borderColor, RoundedCornerShape(13.dp))
-                                    .clickable(enabled = controlsEnabled) { state.openVideoAudioPicker() }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            ) {
-                                Icon(Lucide.Film, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
-                                Text(stringResource(R.string.general_audio_from_video), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
+                            Icon(Lucide.Music, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.general_audio_from_audio), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(bgColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(13.dp))
+                                .clickable(enabled = replaceActive) { state.openVideoAudioPicker() }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            Icon(Lucide.Film, null, tint = AeroshiColors.TextActiveTab, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.general_audio_from_video), color = AeroshiColors.TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
-                    AeroshiDivider()
                 }
+                AeroshiDivider()
             }
             AeroshiSettingRow(if (state.isMute) Lucide.VolumeX else Lucide.Volume2, stringResource(R.string.general_audio_codec), if (showPlaceholder) stringResource(R.string.general_choose_codec) else state.selectedCodec.label, controlsEnabled, { showCodec = true }, isPlaceholder = showPlaceholder)
 

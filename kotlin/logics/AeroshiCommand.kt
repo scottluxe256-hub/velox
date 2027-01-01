@@ -179,13 +179,13 @@ object AeroshiCommand {
                 applyPreset(PresetName.parse(cfg.tuneProfile), fpsHint)
             }
             rateControl = rc
+            scaleAlgo = parseScaleAlgo(cfg.videoScaleAlgo)
+            profile = parseVideoProfile(cfg.videoProfile)
+            colorSpace = if (cfg.colorBt709) ColorSpace.BT709 else ColorSpace.KEEP
+            colorRange = ColorRange.parse(cfg.colorRange)
+            useMinterpolate = cfg.useMinterpolate
+            fixCfrSetpts = cfg.fixCfrSetpts
             if (!hasExplicitParams) {
-                scaleAlgo = parseScaleAlgo(cfg.videoScaleAlgo)
-                profile = parseVideoProfile(cfg.videoProfile)
-                colorSpace = if (cfg.colorBt709) ColorSpace.BT709 else ColorSpace.KEEP
-                colorRange = ColorRange.parse(cfg.colorRange)
-                useMinterpolate = cfg.useMinterpolate
-                fixCfrSetpts = cfg.fixCfrSetpts
                 gopSize = cfg.gopSize
                 keyintMin = cfg.keyintMin
                 if (!cfg.customParams.isNullOrBlank()) customParams = cfg.customParams

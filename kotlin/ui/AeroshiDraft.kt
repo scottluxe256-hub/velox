@@ -192,8 +192,47 @@ private fun DraftPhotoPreviewDialog(
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onClose)
         Column(Modifier.fillMaxSize().background(AeroshiColors.PreviewBg).statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth().background(AeroshiColors.PreviewBar).padding(16.dp, 12.dp), contentAlignment = Alignment.Center) {
-                Text(item.fileName, color = AeroshiColors.TextActiveTab, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sizeSummary = remember(item.sourceSizeBytes, item.outputSizeBytes) {
+                buildString {
+                    if (item.sourceSizeBytes > 0L && item.outputSizeBytes > 0L) {
+                        append(formatFileSize(item.sourceSizeBytes)).append(" → ").append(formatFileSize(item.outputSizeBytes))
+                    } else if (item.outputSizeBytes > 0L) {
+                        append(formatFileSize(item.outputSizeBytes))
+                    }
+                }
+            }
+            val metaLine = listOf(sizeSummary, item.codecLabel.trim())
+                .filter { it.isNotBlank() }
+                .joinToString(" · ")
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AeroshiColors.PreviewBar)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.preview_title),
+                    color = AeroshiColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (metaLine.isNotBlank()) {
+                    Text(
+                        text = metaLine,
+                        color = AeroshiColors.TextMuted,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        ).tabular(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) {
                 if (bmp != null) Image(bmp!!.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())

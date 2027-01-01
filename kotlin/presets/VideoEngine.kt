@@ -232,9 +232,6 @@ fun buildVideoCodecArgs(cfg: VideoEncodeConfig): List<String> {
             set("wpp", "1")
             set("frame-threads", "0")
             set("pools", "+")
-            set("me", p.me.key)
-            set("merange", "${p.merange}")
-            set("subme", "${p.subme}")
             p.deblock?.let { set("deblock", "${it.alpha},${it.beta}") }
             p.psyRd?.let { set("psy-rd", it.fmt()) }
             p.rdoq?.let { set("rdoq-level", "${it.level}"); set("psy-rdoq", it.psyRdoq.fmt()) }
