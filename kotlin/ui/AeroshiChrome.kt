@@ -51,7 +51,8 @@ private fun lerpF(start: Float, stop: Float, fraction: Float) = start + (stop - 
 fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {}) {
     var selectedMode by rememberSaveable { mutableStateOf(AeroshiMode.VIDEO) }
     var selectedNavTab by rememberSaveable { mutableStateOf(AeroshiNavTab.HOME) }
-    val draftState = rememberDraftTabState(); val oneTopState = rememberOneTopState(); val generalState = rememberOneGeneralState(oneTopState)
+    val draftState = rememberDraftTabState()
+    val oneTopState = rememberOneTopState()
     LaunchedEffect(selectedNavTab) { if (selectedNavTab == AeroshiNavTab.DRAFT) draftState.refresh() }
 
     Box(Modifier.fillMaxSize().background(AeroshiColors.Oled)) {
@@ -60,7 +61,7 @@ fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {})
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val hPad = horizontalPadFor(maxWidth)
                 when {
-                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> AeroshiHomeScreen(draftState = draftState, oneTopState = oneTopState, generalState = generalState)
+                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> AeroshiHomeScreen(draftState = draftState, oneTopState = oneTopState) 
                     selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.PHOTO -> AeroshiPhotoHomeScreen(draftState = draftState)
                     selectedNavTab == AeroshiNavTab.DRAFT -> AeroshiDraftScreen(isCompressing = oneTopState.isCompressing, state = draftState, horizontalPad = hPad, modifier = Modifier.fillMaxSize())
                     else -> {

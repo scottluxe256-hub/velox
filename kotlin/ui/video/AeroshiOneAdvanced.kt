@@ -1,14 +1,11 @@
 package com.scott.aeroshi.ui
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -44,6 +41,9 @@ fun AeroshiOneAdvancedSection(
     val autoLabel = stringResource(R.string.adv_auto)
     val meLabel = state.availableMeOptions.firstOrNull { it.key == state.me.key }?.label ?: state.me.key.uppercase(Locale.ROOT)
     val aqLabel = state.availableAqModes.firstOrNull { it.id == state.aqMode }?.label ?: "${state.aqMode}"
+    val svtTuneLabel = AdvSvtTuneOption.entries.firstOrNull { it.id == state.svtTune }?.label ?: "${state.svtTune}"
+    val vp9TuneLabel = AdvVp9TuneOption.entries.firstOrNull { it.key == state.vp9Tune.key }?.label ?: "Default"
+    val aqVp9Label = AdvVp9AqModeOption.entries.firstOrNull { it.id == state.vp9AqMode }?.label ?: "${state.vp9AqMode}"
 
     val hintH264 = stringResource(R.string.hint_only_h264)
     val hintH265 = stringResource(R.string.hint_only_h265)
@@ -88,7 +88,7 @@ fun AeroshiOneAdvancedSection(
             )
         }
 
-        // Card 2 — Frame & Rate Control
+        // Card 2 — Frame & Rate Control (gabungan umum + AV1 + VP9)
         AeroshiGlassCard(enabled = baseEnabled) {
             Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.adv_frame_rc_group), color = AeroshiColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -96,6 +96,15 @@ fun AeroshiOneAdvancedSection(
                 AdvSliderBlock(stringResource(R.string.adv_ref_frames), "${state.refFrames}", state.refFrames, 1..8, 1, baseEnabled, state::onRefFramesChange)
                 AdvSliderBlock(stringResource(R.string.adv_bframes), "${state.bframes}", state.bframes, 0..8, 1, baseEnabled, state::onBframesChange)
                 AdvSliderBlock(stringResource(R.string.adv_rc_lookahead), "${state.rcLookahead}", state.rcLookahead, 0..120, 5, baseEnabled, state::onRcLookaheadChange)
+                AdvSliderBlock(
+                    title = if (state.isAv1) stringResource(R.string.adv_lookahead) else "${stringResource(R.string.adv_lookahead)} ($hintAv1)",
+                    valueText = "${state.svtLookahead}",
+                    value = state.svtLookahead,
+                    range = 0..120,
+                    step = 1,
+                    enabled = av1Enabled,
+                    onValueChange = state::onSvtLookaheadChange,
+                )
                 AdvSliderBlock(
                     title = stringResource(R.string.adv_qcomp),
                     valueText = String.format(Locale.US, "%.2f", state.qcomp),
@@ -107,13 +116,39 @@ fun AeroshiOneAdvancedSection(
                 )
             }
             AeroshiDivider()
+            AeroshiSettingRow(
+                icon = Lucide.SlidersHorizontal,
+                label = if (state.isAv1) stringResource(R.string.adv_svt_tune) else "${stringResource(R.string.adv_svt_tune)} ($hintAv1)",
+                value = svtTuneLabel,
+                enabled = av1Enabled,
+                onClick = { showSvtTune = true },
+            )
+            AeroshiDivider(14.dp)
             AdvToggleRow(Lucide.GitBranch, stringResource(R.string.adv_mb_cu_tree), stringResource(R.string.adv_mb_cu_tree_sub), state.mbCuTree, baseEnabled, state::onMbCuTreeToggle)
             AeroshiDivider(14.dp)
             AdvToggleRow(Lucide.Link2, stringResource(R.string.adv_open_gop), stringResource(R.string.adv_open_gop_sub), state.openGop, baseEnabled, state::onOpenGopToggle)
+            AeroshiDivider(14.dp)
+            AdvToggleRow(
+                icon = Lucide.Repeat,
+                title = if (state.isVp9) stringResource(R.string.adv_auto_alt_ref) else "${stringResource(R.string.adv_auto_alt_ref)} ($hintVp9)",
+                subtitle = stringResource(R.string.adv_auto_alt_ref_sub),
+                checked = state.autoAltRef,
+                enabled = vp9Enabled,
+                onToggle = state::onAutoAltRefToggle,
+            )
+            AeroshiDivider(14.dp)
+            AdvToggleRow(
+                icon = Lucide.Gauge,
+                title = if (state.isVp9) stringResource(R.string.adv_realtime_mode) else "${stringResource(R.string.adv_realtime_mode)} ($hintVp9)",
+                subtitle = stringResource(R.string.adv_realtime_mode_sub),
+                checked = state.isRealtime,
+                enabled = vp9Enabled,
+                onToggle = state::onRealtimeToggle,
+            )
         }
 
-        // Card 3 — Psycho-Visual & Deblock (H.264 / H.265)
-        AeroshiGlassCard(enabled = x26xEnabled) {
+        // Card 3 — Psycho-Visual, Detail & Tuning (gabungan H.264 / H.265 / AV1 / VP9)
+        AeroshiGlassCard(enabled = baseEnabled) {
             AeroshiSettingRow(
                 icon = Lucide.Eye,
                 label = if (state.isX264 || state.isX265) stringResource(R.string.adv_aq_mode) else "${stringResource(R.string.adv_aq_mode)} ($hintX26x)",
@@ -122,9 +157,25 @@ fun AeroshiOneAdvancedSection(
                 onClick = { showAqMode = true },
             )
             AeroshiDivider(14.dp)
+            AeroshiSettingRow(
+                icon = Lucide.SlidersHorizontal,
+                label = if (state.isVp9) stringResource(R.string.adv_vp9_tune) else "${stringResource(R.string.adv_vp9_tune)} ($hintVp9)",
+                value = vp9TuneLabel,
+                enabled = vp9Enabled,
+                onClick = { showVp9Tune = true },
+            )
+            AeroshiDivider(14.dp)
+            AeroshiSettingRow(
+                icon = Lucide.Eye,
+                label = if (state.isVp9) stringResource(R.string.adv_vp9_aq_mode) else "${stringResource(R.string.adv_vp9_aq_mode)} ($hintVp9)",
+                value = aqVp9Label,
+                enabled = vp9Enabled,
+                onClick = { showVp9Aq = true },
+            )
+            AeroshiDivider(14.dp)
             Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdvSliderBlock(
-                    title = stringResource(R.string.adv_aq_strength),
+                    title = if (state.isX264 || state.isX265) stringResource(R.string.adv_aq_strength) else "${stringResource(R.string.adv_aq_strength)} ($hintX26x)",
                     valueText = String.format(Locale.US, "%.1f", state.aqStrength),
                     value = (state.aqStrength * 10f).toInt(),
                     range = 0..30,
@@ -133,7 +184,7 @@ fun AeroshiOneAdvancedSection(
                     onValueChange = state::onAqStrengthStepChange,
                 )
                 AdvSliderBlock(
-                    title = stringResource(R.string.adv_psy_rd),
+                    title = if (state.isX264 || state.isX265) stringResource(R.string.adv_psy_rd) else "${stringResource(R.string.adv_psy_rd)} ($hintX26x)",
                     valueText = String.format(Locale.US, "%.1f", state.psyRd),
                     value = (state.psyRd * 10f).toInt(),
                     range = 0..50,
@@ -150,9 +201,34 @@ fun AeroshiOneAdvancedSection(
                     enabled = x264Enabled,
                     onValueChange = state::onPsyTrellisStepChange,
                 )
+                AdvSliderBlock(
+                    title = if (state.isAv1) stringResource(R.string.adv_film_grain) else "${stringResource(R.string.adv_film_grain)} ($hintAv1)",
+                    valueText = "${state.filmGrain}",
+                    value = state.filmGrain,
+                    range = 0..50,
+                    step = 1,
+                    enabled = av1Enabled,
+                    onValueChange = state::onFilmGrainChange,
+                )
+                AdvSliderBlock(
+                    title = if (state.isAv1) stringResource(R.string.adv_sharpness) else "${stringResource(R.string.adv_sharpness)} ($hintAv1)",
+                    valueText = "${state.svtSharpness}",
+                    value = state.svtSharpness,
+                    range = -7..7,
+                    step = 1,
+                    enabled = av1Enabled,
+                    onValueChange = state::onSvtSharpnessChange,
+                )
             }
             AeroshiDivider()
-            AdvToggleRow(Lucide.Scissors, stringResource(R.string.adv_deblock), stringResource(R.string.adv_deblock_sub), state.deblockEnabled, x26xEnabled, state::onDeblockToggle)
+            AdvToggleRow(
+                icon = Lucide.Scissors,
+                title = if (state.isX264 || state.isX265) stringResource(R.string.adv_deblock) else "${stringResource(R.string.adv_deblock)} ($hintX26x)",
+                subtitle = stringResource(R.string.adv_deblock_sub),
+                checked = state.deblockEnabled,
+                enabled = x26xEnabled,
+                onToggle = state::onDeblockToggle,
+            )
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AdvSliderBlock(stringResource(R.string.adv_deblock_alpha), "${state.deblockAlpha}", state.deblockAlpha, -6..6, 1, x26xEnabled && state.deblockEnabled, state::onDeblockAlphaChange)
                 AdvSliderBlock(stringResource(R.string.adv_deblock_beta), "${state.deblockBeta}", state.deblockBeta, -6..6, 1, x26xEnabled && state.deblockEnabled, state::onDeblockBetaChange)
@@ -176,10 +252,7 @@ fun AeroshiOneAdvancedSection(
                     onValueChange = state::onPsyRdoqStepChange,
                 )
             }
-        }
-
-        // Card 4A — H.265 Specific
-        AeroshiGlassCard(enabled = x265Enabled) {
+            AeroshiDivider()
             AdvToggleRow(
                 icon = Lucide.Layers,
                 title = if (state.isX265) stringResource(R.string.adv_sao) else "${stringResource(R.string.adv_sao)} ($hintH265)",
@@ -197,52 +270,40 @@ fun AeroshiOneAdvancedSection(
                 enabled = x265Enabled,
                 onToggle = state::onStrongIntraSmoothingToggle,
             )
-        }
-
-        // Card 4B — SVT-AV1 Specific
-        val svtTuneLabel = AdvSvtTuneOption.entries.firstOrNull { it.id == state.svtTune }?.label ?: "${state.svtTune}"
-        AeroshiGlassCard(enabled = av1Enabled) {
-            AeroshiSettingRow(
-                icon = Lucide.SlidersHorizontal,
-                label = if (state.isAv1) stringResource(R.string.adv_svt_tune) else "${stringResource(R.string.adv_svt_tune)} ($hintAv1)",
-                value = svtTuneLabel,
+            AeroshiDivider(14.dp)
+            AdvToggleRow(
+                icon = Lucide.Eraser,
+                title = if (state.isAv1) stringResource(R.string.adv_film_grain_denoise) else "${stringResource(R.string.adv_film_grain_denoise)} ($hintAv1)",
+                subtitle = stringResource(R.string.adv_film_grain_denoise_sub),
+                checked = state.filmGrainDenoise,
                 enabled = av1Enabled,
-                onClick = { showSvtTune = true },
+                onToggle = state::onFilmGrainDenoiseToggle,
             )
             AeroshiDivider(14.dp)
-            Column(Modifier.fillMaxWidth().padding(14.dp, 13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdvSliderBlock(stringResource(R.string.adv_lookahead), "${state.svtLookahead}", state.svtLookahead, 0..120, 1, av1Enabled, state::onSvtLookaheadChange)
-                AdvSliderBlock(stringResource(R.string.adv_film_grain), "${state.filmGrain}", state.filmGrain, 0..50, 1, av1Enabled, state::onFilmGrainChange)
-                AdvSliderBlock(stringResource(R.string.adv_sharpness), "${state.svtSharpness}", state.svtSharpness, -7..7, 1, av1Enabled, state::onSvtSharpnessChange)
+            AdvToggleRow(
+                icon = Lucide.Grid2x2,
+                title = if (state.isAv1) stringResource(R.string.adv_enable_qm) else "${stringResource(R.string.adv_enable_qm)} ($hintAv1)",
+                subtitle = stringResource(R.string.adv_enable_qm_sub),
+                checked = state.enableQm,
+                enabled = av1Enabled,
+                onToggle = state::onEnableQmToggle,
+            )
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AdvSliderBlock(stringResource(R.string.adv_qm_min), "${state.qmMin}", state.qmMin, 0..15, 1, av1Enabled && state.enableQm, state::onQmMinChange)
                 AdvSliderBlock(stringResource(R.string.adv_qm_max), "${state.qmMax}", state.qmMax, 0..15, 1, av1Enabled && state.enableQm, state::onQmMaxChange)
+            }
+            AeroshiDivider(14.dp)
+            AdvToggleRow(
+                icon = Lucide.Contrast,
+                title = if (state.isAv1) stringResource(R.string.adv_enable_var_boost) else "${stringResource(R.string.adv_enable_var_boost)} ($hintAv1)",
+                subtitle = stringResource(R.string.adv_enable_var_boost_sub),
+                checked = state.enableVarianceBoost,
+                enabled = av1Enabled,
+                onToggle = state::onEnableVarianceBoostToggle,
+            )
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 13.dp)) {
                 AdvSliderBlock(stringResource(R.string.adv_var_boost_strength), "${state.varianceBoostStrength}", state.varianceBoostStrength, 1..4, 1, av1Enabled && state.enableVarianceBoost, state::onVarianceBoostStrengthChange)
             }
-            AeroshiDivider()
-            AdvToggleRow(Lucide.Grid2x2, stringResource(R.string.adv_enable_qm), stringResource(R.string.adv_enable_qm_sub), state.enableQm, av1Enabled, state::onEnableQmToggle)
-            AeroshiDivider(14.dp)
-            AdvToggleRow(Lucide.Eraser, stringResource(R.string.adv_film_grain_denoise), stringResource(R.string.adv_film_grain_denoise_sub), state.filmGrainDenoise, av1Enabled, state::onFilmGrainDenoiseToggle)
-            AeroshiDivider(14.dp)
-            AdvToggleRow(Lucide.Contrast, stringResource(R.string.adv_enable_var_boost), stringResource(R.string.adv_enable_var_boost_sub), state.enableVarianceBoost, av1Enabled, state::onEnableVarianceBoostToggle)
-        }
-
-        // Card 4C — VP9 Specific
-        val vp9TuneLabel = AdvVp9TuneOption.entries.firstOrNull { it.key == state.vp9Tune.key }?.label ?: "Default"
-        val aqVp9Label = AdvVp9AqModeOption.entries.firstOrNull { it.id == state.vp9AqMode }?.label ?: "${state.vp9AqMode}"
-        AeroshiGlassCard(enabled = vp9Enabled) {
-            AeroshiSettingRow(
-                icon = Lucide.SlidersHorizontal,
-                label = if (state.isVp9) stringResource(R.string.adv_vp9_tune) else "${stringResource(R.string.adv_vp9_tune)} ($hintVp9)",
-                value = vp9TuneLabel,
-                enabled = vp9Enabled,
-                onClick = { showVp9Tune = true },
-            )
-            AeroshiDivider(14.dp)
-            AeroshiSettingRow(Lucide.Eye, stringResource(R.string.adv_vp9_aq_mode), aqVp9Label, vp9Enabled, { showVp9Aq = true })
-            AeroshiDivider(14.dp)
-            AdvToggleRow(Lucide.Repeat, stringResource(R.string.adv_auto_alt_ref), stringResource(R.string.adv_auto_alt_ref_sub), state.autoAltRef, vp9Enabled, state::onAutoAltRefToggle)
-            AeroshiDivider(14.dp)
-            AdvToggleRow(Lucide.Gauge, stringResource(R.string.adv_realtime_mode), stringResource(R.string.adv_realtime_mode_sub), state.isRealtime, vp9Enabled, state::onRealtimeToggle)
         }
     }
 

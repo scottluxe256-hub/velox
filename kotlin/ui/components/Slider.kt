@@ -42,7 +42,6 @@ fun AeroshiGlassSlider(
     val padPx = with(LocalDensity.current) { 8.dp.toPx() }
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
-    var needsReleaseSnap by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableFloatStateOf(rawFrac) }
     val settledFrac = remember { Animatable(0f) }
     var didIntro by remember { mutableStateOf(false) }
@@ -59,8 +58,14 @@ fun AeroshiGlassSlider(
                 settledFrac.snapTo(0f)
                 settledFrac.animateTo(rawFrac, tween(AeroshiMotion.SLIDER_INTRO_MS, easing = AeroshiMotion.Easing))
             } else {
-                if (needsReleaseSnap) { needsReleaseSnap = false; settledFrac.snapTo(dragFrac) }
-                settledFrac.animateTo(rawFrac, tween(110, easing = SLIDER_EASING))
+                // Sinkron halus tanpa loncatan kaku setelah jari dilepas
+                settledFrac.animateTo(
+                    targetValue = rawFrac,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
             }
         }
     }
@@ -85,31 +90,45 @@ fun AeroshiGlassSlider(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var last = latestCurrent
-                        var committed = false
                         try {
                             val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                                change.consume(); val (logical, snapped) = calcFromX(change.position.x)
-                                isDragging = true; dragFrac = logical
-                                if (snapped != last) { last = snapped; latestOnPreview?.invoke(snapped) }
+                                change.consume()
+                                val (logical, snapped) = calcFromX(change.position.x)
+                                isDragging = true
+                                dragFrac = logical
+                                if (snapped != last) {
+                                    last = snapped
+                                    latestOnPreview?.invoke(snapped)
+                                    latestOnChange(snapped)
+                                }
                             }
                             if (drag != null) {
                                 horizontalDrag(drag.id) { change ->
-                                    change.consume(); val (logical, snapped) = calcFromX(change.position.x)
+                                    change.consume()
+                                    val (logical, snapped) = calcFromX(change.position.x)
                                     dragFrac = logical
-                                    if (snapped != last) { last = snapped; latestOnPreview?.invoke(snapped) }
+                                    if (snapped != last) {
+                                        last = snapped
+                                        latestOnPreview?.invoke(snapped)
+                                        latestOnChange(snapped)
+                                    }
                                 }
                             } else {
                                 val up = currentEvent.changes.firstOrNull { it.id == down.id }
                                 if (up != null && !up.pressed && !up.isConsumed) {
-                                    val (_, snapped) = calcFromX(up.position.x)
-                                    if (snapped != last) { last = snapped; latestOnChange(snapped); committed = true }
+                                    val (logical, snapped) = calcFromX(up.position.x)
+                                    dragFrac = logical
+                                    if (snapped != last) {
+                                        last = snapped
+                                        latestOnPreview?.invoke(snapped)
+                                        latestOnChange(snapped)
+                                    }
                                 }
                             }
                         } finally {
                             if (isDragging) {
-                                needsReleaseSnap = true
                                 isDragging = false
-                                if (!committed && last != latestCurrent) {
+                                if (last != latestCurrent) {
                                     latestOnChange(last)
                                 }
                             }

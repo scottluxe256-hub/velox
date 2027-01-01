@@ -29,9 +29,29 @@ import com.scott.aeroshi.R
 import com.scott.aeroshi.logics.*
 import kotlinx.coroutines.*
 
+private object DraftThumbCache {
+    // Batas maksimal 6 MB khusus cache thumbnail di tab Draft
+    private val cache = object : android.util.LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)?.takeIf { !it.isRecycled }
+
+    fun put(key: String, bmp: Bitmap) {
+        if (!bmp.isRecycled) cache.put(key, bmp)
+    }
+
+    fun clear() {
+        cache.evictAll()
+    }
+}
+
 @Composable
 fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, horizontalPad: Dp, modifier: Modifier = Modifier, initialFilter: DraftMediaType = DraftMediaType.VIDEO) {
     val ctx = LocalContext.current
+    DisposableEffect(Unit) {
+        onDispose { DraftThumbCache.clear() }
+    }
     var activeFilter by rememberSaveable { mutableStateOf(initialFilter) }
     val items = state.filteredDrafts(activeFilter)
     val countLabel = if (items.size == 1) stringResource(R.string.draft_count_single) else stringResource(R.string.draft_count_plural_fmt, items.size)
@@ -82,7 +102,19 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
 @Composable
 private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, enterDelayMs: Int = 0, onPreview: () -> Unit, onSave: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
-    val thumb by produceState<Bitmap?>(null, item.id, item.thumbFileName) { value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveThumbFile(ctx, item)?.let { BitmapFactory.decodeFile(it.absolutePath) } } }
+    val thumb by produceState<Bitmap?>(DraftThumbCache.get(item.id), item.id, item.thumbFileName) {
+        DraftThumbCache.get(item.id)?.let {
+            value = it
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            AeroshiDraftStore.resolveThumbFile(ctx, item)?.let { file ->
+                AeroshiDraftStore.decodeSampledBitmap(file, 256)?.also { decoded ->
+                    DraftThumbCache.put(item.id, decoded)
+                }
+            }
+        }
+    }
     val resolvedCodec by produceState(item.codecLabel, item.id, item.codecLabel) {
         value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveFullCodecLabel(ctx, item) }
     }
@@ -186,6 +218,7 @@ private fun DraftPhotoPreviewDialog(
     DisposableEffect(Unit) {
         onDispose {
             fallbackPng?.let { f -> try { if (f.exists()) f.delete() } catch (_: Throwable) {} }
+            bmp?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 

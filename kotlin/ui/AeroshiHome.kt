@@ -635,6 +635,9 @@ private fun PhotoCompressPreviewDialog(
             fallbackPngFile?.let { f ->
                 try { if (f.exists()) f.delete() } catch (_: Throwable) {}
             }
+            bmp?.let {
+                if (!it.isRecycled) it.recycle()
+            }
         }
     }
 
