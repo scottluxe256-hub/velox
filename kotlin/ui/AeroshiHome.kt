@@ -1056,6 +1056,17 @@ fun AeroshiAudioHomeScreen(
         }
     }
 
+    threeTopState.previewResult?.let { result ->
+        AeroshiAudioPreviewDialog(
+            result = result,
+            isFromDraft = false,
+            onClearInput = { threeTopState.clearPickedInput(silent = true) },
+            onDraftSaved = { draftState.refresh() },
+            enableAudioBooster = !threeTopState.isCompressing,
+            onClose = threeTopState::dismissPreview,
+        )
+    }
+
     if (showJsonMenu) {
         AeroshiOptionPopup(
             title = stringResource(R.string.preset_json_title),

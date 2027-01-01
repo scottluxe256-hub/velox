@@ -55,18 +55,19 @@ fun AeroshiThreeTopSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Row(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 AudioSourceInputCard(
                     title = when {
                         state.isProbing && isVideoSelected -> stringResource(R.string.top_reading_video)
-                        isVideoSelected -> picked!!.displayName
+                        isVideoSelected -> picked.displayName
                         else -> stringResource(R.string.top_extract_video)
                     },
                     subtitle = when {
-                        isVideoSelected -> picked!!.metaLine
+                        isVideoSelected -> picked.metaLine
                         else -> stringResource(R.string.top_extract_video_sub)
                     },
                     icon = Lucide.Video,
@@ -74,16 +75,17 @@ fun AeroshiThreeTopSection(
                     enabled = !state.isCompressing && !state.isProbing,
                     onClick = state::openVideoInputPicker,
                     onClear = { state.clearPickedInput() },
+                    modifier = Modifier.weight(1f),
                 )
 
                 AudioSourceInputCard(
                     title = when {
                         state.isProbing && isAudioSelected -> stringResource(R.string.top_reading_audio)
-                        isAudioSelected -> picked!!.displayName
+                        isAudioSelected -> picked.displayName
                         else -> stringResource(R.string.top_select_audio)
                     },
                     subtitle = when {
-                        isAudioSelected -> picked!!.metaLine
+                        isAudioSelected -> picked.metaLine
                         else -> stringResource(R.string.top_select_audio_sub)
                     },
                     icon = Lucide.Music,
@@ -91,6 +93,7 @@ fun AeroshiThreeTopSection(
                     enabled = !state.isCompressing && !state.isProbing,
                     onClick = state::openAudioInputPicker,
                     onClear = { state.clearPickedInput() },
+                    modifier = Modifier.weight(1f),
                 )
             }
 
