@@ -74,11 +74,7 @@ class ThreeGeneralState(val topState: ThreeTopState) {
             AudioCodec.AC3, AudioCodec.EAC3 -> 64..640
             else -> 0..0
         }
-
-    private fun markModified() {
-        if (topState.presetsEnabled) isCustom = true
-    }
-
+        
     fun onSelectCodec(codec: AudioCodec) {
         audioCodec = codec
         if (container !in allowedContainers) container = allowedContainers.first()
