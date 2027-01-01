@@ -183,18 +183,18 @@ class VideoPreviewState(
                         val values = android.content.ContentValues().apply {
                             put(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME, displayName)
                             put(android.provider.MediaStore.Files.FileColumns.MIME_TYPE, "application/octet-stream")
-                            put(android.provider.MediaStore.Files.FileColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_MUSIC}/Aeroshi")
+                            put(android.provider.MediaStore.Files.FileColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_DOWNLOADS}/Aeroshi")
                             put(android.provider.MediaStore.Files.FileColumns.IS_PENDING, 1)
                         }
                         val uri = resolver.insert(android.provider.MediaStore.Files.getContentUri("external"), values)
-                            ?: error("Gagal membuat entry file di Music/Aeroshi")
+                            ?: error("Gagal membuat entry file di Download/Aeroshi")
                         resolver.openOutputStream(uri)?.use { out ->
                             snapResult.tempFile.inputStream().use { inp -> inp.copyTo(out) }
                         } ?: error("Gagal membuka stream tujuan")
                         values.clear()
                         values.put(android.provider.MediaStore.Files.FileColumns.IS_PENDING, 0)
                         resolver.update(uri, values, null, null)
-                        "Music/Aeroshi/$displayName"
+                        "Download/Aeroshi/$displayName"
                     }
                 } else {
                     AeroshiMediaHelper.saveFileToPublicMediaStore(
