@@ -41,6 +41,7 @@ private const val KEY_LAST_ADV_JSON = "last_advanced_json"
 private const val KEY_LAST_OUT_JSON = "last_output_json"
 private const val KEY_LAST_MOVFLAGS = "last_mp4_movflags"
 private const val KEY_LAST_PHOTO_JSON = "last_photo_preset_json"
+private const val KEY_LAST_AUDIO_JSON = "last_audio_preset_json"
 
 @Composable
 fun AeroshiHomeScreen(
@@ -866,5 +867,211 @@ private fun PhotoCompressPreviewDialog(
                 }
             }
         }
+    }
+}
+
+enum class AudioConfigTab(@StringRes val labelRes: Int) {
+    GENERAL(R.string.tab_general), ADVANCED(R.string.tab_advanced),
+}
+
+@Composable
+fun AeroshiAudioHomeScreen(
+    modifier: Modifier = Modifier,
+    draftState: DraftTabState = rememberDraftTabState(),
+    threeTopState: ThreeTopState = rememberThreeTopState(),
+    generalState: ThreeGeneralState = rememberThreeGeneralState(threeTopState),
+    advancedState: ThreeAdvancedState = rememberThreeAdvancedState(generalState),
+) {
+    var activeTab by rememberSaveable { mutableStateOf(AudioConfigTab.GENERAL) }
+    val ctx = LocalContext.current
+    var showJsonMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val buildAudioSnapshotJson: () -> String = {
+        val (cfg, ext) = generalState.buildExportSnapshot()
+        AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+    }
+
+    val applyAudioSnapshotJson: (String) -> String? = { raw ->
+        val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
+        generalState.applyFullSnapshot(cfg)
+    }
+
+    val audioExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val json = buildAudioSnapshotJson()
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    (ctx.contentResolver.openOutputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_src_failed)))
+                        .bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                }
+            }
+            Toast.makeText(
+                ctx,
+                res.exceptionOrNull()?.message ?: ctx.getString(R.string.audio_preset_toast_exported),
+                if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    val audioImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    (ctx.contentResolver.openInputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_src_failed)))
+                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+            }
+            res.onSuccess { raw ->
+                runCatching { applyAudioSnapshotJson(raw) }.onSuccess { warn ->
+                    Toast.makeText(ctx, warn ?: ctx.getString(R.string.audio_preset_toast_imported), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_invalid_json), Toast.LENGTH_LONG).show()
+                }
+            }.onFailure { err ->
+                Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_read_failed), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val showPlaceholder = !generalState.hasInput && !threeTopState.presetsEnabled && !generalState.hasImportedSnapshot
+    val compressSub = if (showPlaceholder) "— · —" else generalState.buildCompressSublabel()
+
+    SideEffect {
+        threeTopState.attachGeneralProviders(
+            cfg = generalState::buildExportSnapshot,
+            sublabel = generalState::buildCompressSublabel,
+            validate = generalState::validateBeforeCompress,
+        )
+    }
+
+    LaunchedEffect(threeTopState.activePresetIndex, threeTopState.presetsEnabled) {
+        val key = threeTopState.activePresetIndex to threeTopState.presetsEnabled
+        if (generalState.lastPresetEffectKey == key) return@LaunchedEffect
+        generalState.lastPresetEffectKey = key
+        if (threeTopState.presetsEnabled) {
+            generalState.applyPreset(threeTopState.activePreset)
+            advancedState.applyPresetDefaults(threeTopState.activePreset.profile)
+        } else {
+            generalState.onPresetsDisabled()
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val w = maxWidth
+        val hPad = horizontalPadFor(w)
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 104.dp)) {
+            AeroshiThreeTopSection(
+                state = threeTopState,
+                containerWidth = w,
+                horizontalPad = hPad,
+                compressSublabelOverride = compressSub,
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = hPad),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AudioConfigTab.entries.forEachIndexed { idx, tab ->
+                        val sel = tab == activeTab
+                        val textColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(180, easing = AeroshiMotion.Easing), label = "aTabTxt")
+                        val lineColor by animateColorAsState(if (sel) AeroshiColors.TextActiveTab else Color.Transparent, tween(180, easing = AeroshiMotion.Easing), label = "aTabLine")
+                        val lineW by androidx.compose.animation.core.animateDpAsState(if (sel) 24.dp else 0.dp, tween(200, easing = AeroshiMotion.Easing), label = "aTabLineW")
+                        Column(
+                            Modifier
+                                .aeroshiEnter(delayMs = idx * AeroshiMotion.STAGGER_STEP_MS, offsetY = 8.dp, durationMs = 260)
+                                .clickable(remember { MutableInteractionSource() }, null, role = Role.Tab) { activeTab = tab }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(stringResource(tab.labelRes), color = textColor, fontSize = 13.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                            Spacer(Modifier.height(6.dp))
+                            Box(Modifier.size(lineW, 2.dp).clip(CircleShape).background(lineColor))
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AeroshiIconButton(
+                        Lucide.Save, stringResource(R.string.cd_save_preset), {
+                            val json = buildAudioSnapshotJson()
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                                            .edit()
+                                            .putString(KEY_LAST_AUDIO_JSON, json)
+                                            .apply()
+                                    }.isSuccess
+                                }
+                                Toast.makeText(ctx, if (ok) "Audio preset saved" else "Failed to save preset", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = 0),
+                    )
+                    AeroshiIconButton(
+                        Lucide.History, stringResource(R.string.cd_last_preset), {
+                            scope.launch {
+                                val raw = withContext(Dispatchers.IO) {
+                                    ctx.applicationContext.getSharedPreferences(AEROSHI_PREFS, 0)
+                                        .getString(KEY_LAST_AUDIO_JSON, null)
+                                }
+                                if (raw.isNullOrBlank()) {
+                                    Toast.makeText(ctx, ctx.getString(R.string.preset_toast_none), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    runCatching { applyAudioSnapshotJson(raw) }.onSuccess { warn ->
+                                        Toast.makeText(ctx, warn ?: ctx.getString(R.string.preset_toast_loaded), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_load_failed), Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS),
+                    )
+                    AeroshiIconButton(
+                        Lucide.Ellipsis, stringResource(R.string.cd_more_options), { showJsonMenu = true },
+                        size = 30.dp, iconSize = 14.5.dp, shape = RoundedCornerShape(9.dp),
+                        borderColor = AeroshiColors.SlateBorder.copy(0.65f),
+                        modifier = Modifier.aeroshiEnter(delayMs = AeroshiMotion.STAGGER_STEP_MS * 2),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            key(activeTab) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = hPad).aeroshiEnter(offsetY = 10.dp, durationMs = 260)) {
+                    when (activeTab) {
+                        AudioConfigTab.GENERAL -> AeroshiThreeGeneralSection(generalState, hPad)
+                        AudioConfigTab.ADVANCED -> AeroshiThreeAdvancedSection(advancedState, hPad)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showJsonMenu) {
+        AeroshiOptionPopup(
+            title = stringResource(R.string.preset_json_title),
+            options = listOf(
+                SheetOption("export", stringResource(R.string.preset_json_export), stringResource(R.string.preset_json_export_sub)),
+                SheetOption("import", stringResource(R.string.preset_json_import), stringResource(R.string.preset_json_import_sub)),
+            ),
+            selected = "",
+            onSelect = {
+                if (it == "export") {
+                    audioExportLauncher.launch("aeroshi_audio_preset_${SimpleDateFormat("ddMMMyyyy_HHmm", Locale.ENGLISH).format(Date())}.json")
+                } else {
+                    audioImportLauncher.launch(arrayOf("*/*"))
+                }
+            },
+            onDismiss = { showJsonMenu = false },
+        )
     }
 }

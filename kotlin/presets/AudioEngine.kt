@@ -83,6 +83,8 @@ data class AudioAdvancedParams(
     val speedEnabled: Boolean = false, val speedRatio: Float = 0.90f,
     val reverbEnabled: Boolean = false, val reverbPreset: ReverbPreset = ReverbPreset.OFF, val reverbMix: Float = 0.30f,
     val djBassSplit: Boolean = false, val normalizeEnabled: Boolean = false,
+    val loudnormEnabled: Boolean = false, val loudnormTargetLufs: Int = -14,
+    val fadeInSec: Float = 0.0f, val fadeOutSec: Float = 0.0f,
     val limiterEnabled: Boolean = true, val limiterProfile: LimiterProfile = LimiterProfile.FAST,
 ) {
     fun sanitized(): AudioAdvancedParams = copy(
@@ -93,6 +95,9 @@ data class AudioAdvancedParams(
         highFreqHz = highFreqHz.coerceIn(8_000, 14_000), highGainDb = clampFloat(highGainDb, -4.0f, 6.0f, 0.0f),
         stereoWidth = clampFloat(stereoWidth, 1.00f, 1.60f, 1.15f), speedRatio = clampFloat(speedRatio, 0.75f, 1.25f, 1.0f),
         reverbMix = clampFloat(reverbMix, 0.0f, 0.50f, 0.30f),
+        loudnormTargetLufs = loudnormTargetLufs.coerceIn(-24, -6),
+        fadeInSec = clampFloat(fadeInSec, 0.0f, 10.0f, 0.0f),
+        fadeOutSec = clampFloat(fadeOutSec, 0.0f, 10.0f, 0.0f),
     )
 
     companion object {
@@ -127,6 +132,8 @@ data class AudioAdvancedParams(
                     o.optBoolean("speed_enabled", d.speedEnabled), f("speed_ratio", d.speedRatio),
                     o.optBoolean("reverb_enabled", d.reverbEnabled), ReverbPreset.fromWire(o.optString("reverb_preset", d.reverbPreset.wireName)), f("reverb_mix", d.reverbMix),
                     o.optBoolean("dj_bass_split", d.djBassSplit), o.optBoolean("normalize_enabled", d.normalizeEnabled),
+                    o.optBoolean("loudnorm_enabled", d.loudnormEnabled), o.optInt("loudnorm_target_lufs", d.loudnormTargetLufs),
+                    f("fade_in_sec", d.fadeInSec), f("fade_out_sec", d.fadeOutSec),
                     o.optBoolean("limiter_enabled", d.limiterEnabled), LimiterProfile.fromWire(o.optString("limiter_profile", d.limiterProfile.wireName)),
                 )
             }.onFailure { Log.w(LOG_TAG, "Gagal parse JSON AudioAdvancedParams: ${it.message}") }.getOrNull()
@@ -136,7 +143,7 @@ data class AudioAdvancedParams(
 
 data class AudioOptions(
     val audioMode: String, val audioCodec: String, val bitrateKbps: Int? = null, val vbrMode: String? = null,
-    val sampleRate: Int? = null, val bitDepth: Int? = null, val useSoxr: Boolean = true, val paramsEnabled: Boolean = false,
+    val sampleRate: Int? = null, val bitDepth: Int? = null, val channels: String? = null, val useSoxr: Boolean = true, val paramsEnabled: Boolean = false,
     val tuneProfile: String? = null, val customParams: String? = null, val advanced: AudioAdvancedParams? = null,
     val padAudioToVideo: Boolean = false, val durationMs: Long? = null, val containerExt: String,
 )
@@ -216,7 +223,7 @@ private fun dualEcho(
     "[rv_wr]aecho=0.82:0.84:$dR1:$g1,aecho=0.84:0.86:$dR2:$g2[rv_r]," +
     "[rv_l][rv_r]amerge=inputs=2,aformat=sample_fmts=fltp:channel_layouts=stereo[rv_o],$tail"
 
-fun buildAudioAdvancedFilters(params: AudioAdvancedParams, effectiveSr: Int, useSoxr: Boolean): String? {
+fun buildAudioAdvancedFilters(params: AudioAdvancedParams, effectiveSr: Int, useSoxr: Boolean, durationMs: Long? = null): String? {
     val p = params.sanitized(); val sr = effectiveSr.coerceAtLeast(1); val nyq = sr * 0.45f; val s = mutableListOf<String>()
     if (p.speedEnabled && abs(p.speedRatio - 1.0f) >= 0.005f) {
         val scaled = (sr * p.speedRatio).roundToInt().coerceAtLeast(1_000)
@@ -240,6 +247,20 @@ fun buildAudioAdvancedFilters(params: AudioAdvancedParams, effectiveSr: Int, use
     }
     if (p.reverbEnabled) buildReverbBranch(p.reverbPreset, p.reverbMix, nyq)?.let { s += it }
     if (p.normalizeEnabled) s += "dynaudnorm=f=150:g=15:p=0.95"
+    if (p.loudnormEnabled) {
+        s += "loudnorm=I=${p.loudnormTargetLufs}:TP=-1.5:LRA=11"
+    } else if (p.normalizeEnabled) {
+        s += "dynaudnorm=f=150:g=15:p=0.95"
+    }
+    if (p.fadeInSec >= 0.05f) {
+        s += "afade=t=in:st=0:d=${p.fadeInSec.fmt2()}"
+    }
+    if (p.fadeOutSec >= 0.05f && durationMs != null && durationMs > 0L) {
+        val rawSec = durationMs / 1000.0f
+        val effectiveSec = if (p.speedEnabled && abs(p.speedRatio - 1.0f) >= 0.005f) rawSec / p.speedRatio else rawSec
+        val startOut = (effectiveSec - p.fadeOutSec).coerceAtLeast(0.0f)
+        s += "afade=t=out:st=${startOut.fmt2()}:d=${p.fadeOutSec.fmt2()}"
+    }
     if (p.limiterEnabled) s += if (p.limiterProfile == LimiterProfile.SMOOTH) "alimiter=limit=0.98:attack=7:release=100" else "alimiter=limit=0.98:attack=5:release=60"
     return s.takeIf { it.isNotEmpty() }?.joinToString(",")
 }
@@ -284,10 +305,18 @@ fun buildAudioArgs(opts: AudioOptions): Result<AudioPlan> {
     val sr = resolveSampleRate(codec, opts.sampleRate?.takeIf { it > 0 } ?: 48_000)
     args += listOf("-ar", "$sr")
 
+    // HE-V2 sudah di-lock stereo (-ac 2) di atas
+    if (codec != AudioCodec.FDK_AAC_HE_V2) {
+        when (opts.channels?.trim()?.lowercase(Locale.ROOT)) {
+            "mono", "1" -> args += listOf("-ac", "1")
+            "stereo", "2" -> args += listOf("-ac", "2")
+        }
+    }
+
     val profile = AudioTuneProfile.from(opts.tuneProfile)
     val filter = if (!opts.paramsEnabled) null else {
         val adv = if (profile == AudioTuneProfile.CUSTOM) opts.advanced ?: AudioAdvancedParams.fromJson(opts.customParams) else AudioAdvancedParams.fromProfile(profile)
-        adv?.let { buildAudioAdvancedFilters(it, sr, opts.useSoxr) }
+        adv?.let { buildAudioAdvancedFilters(it, sr, opts.useSoxr, opts.durationMs) }
     }
 
     val af = mutableListOf<String>()

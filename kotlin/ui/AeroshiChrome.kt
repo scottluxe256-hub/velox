@@ -63,6 +63,7 @@ fun AeroshiShell(onInfoClick: () -> Unit = {}, onSettingsClick: () -> Unit = {})
                 when {
                     selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.VIDEO -> AeroshiHomeScreen(draftState = draftState, oneTopState = oneTopState) 
                     selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.PHOTO -> AeroshiPhotoHomeScreen(draftState = draftState)
+                    selectedNavTab == AeroshiNavTab.HOME && selectedMode == AeroshiMode.AUDIO -> AeroshiAudioHomeScreen(draftState = draftState)
                     selectedNavTab == AeroshiNavTab.DRAFT -> AeroshiDraftScreen(isCompressing = oneTopState.isCompressing, state = draftState, horizontalPad = hPad, modifier = Modifier.fillMaxSize())
                     else -> {
                         val labelRes = if (selectedNavTab != AeroshiNavTab.HOME) selectedNavTab.labelRes else selectedMode.labelRes

@@ -419,6 +419,63 @@
     <string name="hint_only_vp9">VP9 only</string>
     <string name="hint_only_h265_10bit">H.265 10-bit only</string>
     <string name="hint_only_hevc_mp4">HEVC + MP4/MOV only</string>
+
+    <string name="top_extract_video">Extract from Video</string>
+    <string name="top_extract_video_sub">MP4, MKV, MOV</string>
+    <string name="top_select_audio">Select Audio File</string>
+    <string name="top_select_audio_sub">MP3, M4A, FLAC, WAV</string>
+    <string name="top_reading_audio">Reading audio…</string>
+    <string name="top_cd_clear_audio">Clear audio</string>
+
+    <!-- Audio General -->
+    <string name="audio_gen_codec">Audio Codec</string>
+    <string name="audio_gen_container">Container</string>
+    <string name="audio_gen_rate_mode">Rate Mode</string>
+    <string name="audio_gen_bitrate">Bitrate</string>
+    <string name="audio_gen_lossless">Lossless</string>
+    <string name="audio_gen_lossy">Lossy</string>
+    <string name="audio_gen_sample_rate">Sample Rate</string>
+    <string name="audio_gen_channels">Channels</string>
+    <string name="audio_gen_channels_locked">Stereo (Locked)</string>
+    <string name="audio_gen_channels_keep">Keep Original</string>
+    <string name="audio_gen_channels_mono">Mono (1.0)</string>
+    <string name="audio_gen_channels_stereo">Stereo (2.0)</string>
+    <string name="audio_gen_bit_depth">Bit Depth (FLAC)</string>
+    <string name="audio_gen_auto">Auto</string>
+    <string name="audio_gen_soxr">SoXR Resampler</string>
+    <string name="audio_gen_soxr_sub">28-bit high precision resampling</string>
+    <string name="audio_gen_strip_meta">Strip Metadata</string>
+    <string name="audio_gen_strip_meta_sub">Remove tags &amp; chapters</string>
+    <string name="audio_gen_title_label">Custom Title (Optional)</string>
+    <string name="audio_preset_toast_saved">Audio preset saved</string>
+    <string name="audio_preset_toast_save_failed">Failed to save preset</string>
+    <string name="audio_preset_toast_exported">Audio preset exported</string>
+    <string name="audio_preset_toast_imported">Audio preset imported</string>
+
+<!-- Audio Advanced -->
+<string name="audio_adv_eq_group">4-Band Equalizer &amp; Filter</string>
+<string name="audio_adv_sub_bass">Sub-Bass (60 Hz)</string>
+<string name="audio_adv_mid_low">Low-Mid (250 Hz)</string>
+<string name="audio_adv_mid_high">High-Mid (2 kHz)</string>
+<string name="audio_adv_treble">Treble (8 kHz)</string>
+<string name="audio_adv_highpass">High-Pass Filter</string>
+<string name="audio_adv_lowpass">Low-Pass Filter</string>
+<string name="audio_adv_space_group">Space, Tempo &amp; Club</string>
+<string name="audio_adv_stereo_width">Stereo Width</string>
+<string name="audio_adv_speed">Speed / Tempo</string>
+<string name="audio_adv_reverb">Reverb Room</string>
+<string name="audio_adv_reverb_sub">Add subtle acoustic ambience</string>
+<string name="audio_adv_reverb_wet">Reverb Mix</string>
+<string name="audio_adv_dj_bass">DJ Bass Split</string>
+<string name="audio_adv_dj_bass_sub">Sub-bass emphasis with tight punch</string>
+<string name="audio_adv_dyn_group">Dynamics &amp; Finishing</string>
+<string name="audio_adv_loudnorm">Loudnorm (EBU R128)</string>
+<string name="audio_adv_loudnorm_sub">Normalize integrated loudness</string>
+<string name="audio_adv_target_lufs">Target Loudness</string>
+<string name="audio_adv_limiter">True-Peak Limiter</string>
+<string name="audio_adv_limiter_sub">Prevent clipping on loud peaks</string>
+<string name="audio_adv_fade_in">Fade In</string>
+<string name="audio_adv_fade_out">Fade Out</string>
 </resources>
 
 
