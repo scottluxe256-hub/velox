@@ -172,15 +172,39 @@ class VideoPreviewState(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val appContext = context.applicationContext
         val snapResult = result
+        val ext = snapResult.outputExt.lowercase().trimStart('.')
+        val useFilesForSpecialAudio = snapResult.isAudio && (ext == "eac3" || ext == "ac3")
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
-                AeroshiMediaHelper.saveFileToPublicMediaStore(
-                    context = appContext,
-                    sourceFile = snapResult.tempFile,
-                    displayName = snapResult.tempFile.name,
-                    mimeType = snapResult.mimeType,
-                    folder = if (snapResult.isAudio) AeroshiMediaFolder.AUDIO else AeroshiMediaFolder.VIDEO,
-                )
+                if (useFilesForSpecialAudio && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    runCatching {
+                        val resolver = appContext.contentResolver
+                        val displayName = snapResult.tempFile.name
+                        val values = android.content.ContentValues().apply {
+                            put(android.provider.MediaStore.Files.FileColumns.DISPLAY_NAME, displayName)
+                            put(android.provider.MediaStore.Files.FileColumns.MIME_TYPE, "application/octet-stream")
+                            put(android.provider.MediaStore.Files.FileColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_MUSIC}/Aeroshi")
+                            put(android.provider.MediaStore.Files.FileColumns.IS_PENDING, 1)
+                        }
+                        val uri = resolver.insert(android.provider.MediaStore.Files.getContentUri("external"), values)
+                            ?: error("Gagal membuat entry file di Music/Aeroshi")
+                        resolver.openOutputStream(uri)?.use { out ->
+                            snapResult.tempFile.inputStream().use { inp -> inp.copyTo(out) }
+                        } ?: error("Gagal membuka stream tujuan")
+                        values.clear()
+                        values.put(android.provider.MediaStore.Files.FileColumns.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        "Music/Aeroshi/$displayName"
+                    }
+                } else {
+                    AeroshiMediaHelper.saveFileToPublicMediaStore(
+                        context = appContext,
+                        sourceFile = snapResult.tempFile,
+                        displayName = snapResult.tempFile.name,
+                        mimeType = snapResult.mimeType,
+                        folder = if (snapResult.isAudio) AeroshiMediaFolder.AUDIO else AeroshiMediaFolder.VIDEO,
+                    )
+                }
             }
             isSaving = false
             saved.onSuccess { location ->

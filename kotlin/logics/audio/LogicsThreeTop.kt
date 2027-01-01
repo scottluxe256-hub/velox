@@ -304,8 +304,7 @@ class ThreeTopState(
                             "ogg" -> "audio/ogg"
                             "flac" -> "audio/flac"
                             "wav" -> "audio/wav"
-                            "ac3" -> "audio/ac3"
-                            "eac3" -> "audio/eac3"
+                            "ac3", "eac3" -> "application/octet-stream"
                             else -> "audio/mp4"
                         }
                         previewResult = PreviewResult(
