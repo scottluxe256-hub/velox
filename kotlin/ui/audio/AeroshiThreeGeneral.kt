@@ -1,5 +1,6 @@
 package com.scott.aeroshi.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,15 @@ fun AeroshiThreeGeneralSection(
             .padding(horizontal = horizontalPad),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        AnimatedVisibility(!state.hasInput) {
+            Text(
+                stringResource(R.string.general_pick_audio_hint),
+                color = AeroshiColors.TextMuted,
+                fontSize = 11.5.sp,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+
         // Card 1: Codec & Container
         AeroshiGlassCard(
             cornerRadius = 16.dp,

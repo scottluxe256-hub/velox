@@ -41,6 +41,7 @@ private const val KEY_LAST_ADV_JSON = "last_advanced_json"
 private const val KEY_LAST_OUT_JSON = "last_output_json"
 private const val KEY_LAST_MOVFLAGS = "last_mp4_movflags"
 private const val KEY_LAST_PHOTO_JSON = "last_photo_preset_json"
+private const val KEY_LAST_PHOTO_ADV_JSON = "last_photo_advanced_json"
 private const val KEY_LAST_AUDIO_JSON = "last_audio_preset_json"
 
 @Composable
@@ -329,16 +330,27 @@ fun AeroshiPhotoHomeScreen(
             imageChroma = if (advancedState.isAvif || advancedState.isJpg) advancedState.chroma else null,
             stripMetadata = advancedState.stripMetadata,
         )
-        AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        val baseJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        runCatching {
+            JSONObject(baseJson).apply {
+                put("photo_advanced", JSONObject(advancedState.exportJson()))
+            }.toString(2)
+        }.getOrDefault(baseJson)
     }
 
     val applyPhotoSnapshotJson: (String) -> String? = { raw ->
+        val root = runCatching { JSONObject(raw.trim()) }.getOrNull()
         val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
         val warn = generalState.applyFullSnapshot(cfg)
-        cfg.imageScaleAlgo?.let(advancedState::onSelectScaleAlgo)
-        cfg.imageBitDepth?.let(advancedState::onSelectBitDepth)
-        cfg.imageChroma?.let(advancedState::onSelectChroma)
-        advancedState.onStripMetadataToggle(cfg.stripMetadata)
+        val advObj = root?.optJSONObject("photo_advanced")
+        if (advObj != null) {
+            advancedState.importJson(advObj.toString())
+        } else {
+            cfg.imageScaleAlgo?.let(advancedState::onSelectScaleAlgo)
+            cfg.imageBitDepth?.let(advancedState::onSelectBitDepth)
+            cfg.imageChroma?.let(advancedState::onSelectChroma)
+            advancedState.onStripMetadataToggle(cfg.stripMetadata)
+        }
         warn
     }
 
@@ -348,19 +360,15 @@ fun AeroshiPhotoHomeScreen(
         scope.launch {
             val res = withContext(Dispatchers.IO) {
                 runCatching {
-                     (ctx.contentResolver.openInputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_src_failed)))
-                        .bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    (ctx.contentResolver.openOutputStream(uri) ?: error(ctx.getString(R.string.preset_toast_open_dest_failed)))
+                        .bufferedWriter(Charsets.UTF_8).use { it.write(json) }
                 }
             }
-            res.onSuccess { raw ->
-                runCatching { applyPhotoSnapshotJson(raw) }.onSuccess { warn ->
-                    Toast.makeText(ctx, warn ?: ctx.getString(R.string.photo_preset_toast_imported), if (warn != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-                }.onFailure { err ->
-                    Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_invalid_json), Toast.LENGTH_LONG).show()
-                }
-            }.onFailure { err ->
-                Toast.makeText(ctx, err.message ?: ctx.getString(R.string.preset_toast_read_failed), Toast.LENGTH_LONG).show()
-            }
+            Toast.makeText(
+                ctx,
+                res.exceptionOrNull()?.message ?: ctx.getString(R.string.photo_preset_toast_exported),
+                if (res.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
         }
     }
 

@@ -100,10 +100,8 @@ class ThreeGeneralState(val topState: ThreeTopState) {
     fun onTitleChange(title: String) { customTitle = title; markModified() }
 
     private fun markModified() {
-        if (topState.presetsEnabled) {
-            isCustom = true
-            activeConfigName = "Custom"
-        }
+        isCustom = true
+        activeConfigName = "Custom"
     }
 
     fun applyPreset(preset: AudioPresetTemplate) {

@@ -428,6 +428,7 @@
     <string name="top_cd_clear_audio">Clear audio</string>
 
     <!-- Audio General -->
+    <string name="general_pick_audio_hint">Pick an audio file or video to extract and configure automatically.</string>
     <string name="audio_gen_codec">Audio Codec</string>
     <string name="audio_gen_container">Container</string>
     <string name="audio_gen_rate_mode">Rate Mode</string>
@@ -452,30 +453,30 @@
     <string name="audio_preset_toast_exported">Audio preset exported</string>
     <string name="audio_preset_toast_imported">Audio preset imported</string>
 
-<!-- Audio Advanced -->
-<string name="audio_adv_eq_group">4-Band Equalizer &amp; Filter</string>
-<string name="audio_adv_sub_bass">Sub-Bass (60 Hz)</string>
-<string name="audio_adv_mid_low">Low-Mid (250 Hz)</string>
-<string name="audio_adv_mid_high">High-Mid (2 kHz)</string>
-<string name="audio_adv_treble">Treble (8 kHz)</string>
-<string name="audio_adv_highpass">High-Pass Filter</string>
-<string name="audio_adv_lowpass">Low-Pass Filter</string>
-<string name="audio_adv_space_group">Space, Tempo &amp; Club</string>
-<string name="audio_adv_stereo_width">Stereo Width</string>
-<string name="audio_adv_speed">Speed / Tempo</string>
-<string name="audio_adv_reverb">Reverb Room</string>
-<string name="audio_adv_reverb_sub">Add subtle acoustic ambience</string>
-<string name="audio_adv_reverb_wet">Reverb Mix</string>
-<string name="audio_adv_dj_bass">DJ Bass Split</string>
-<string name="audio_adv_dj_bass_sub">Sub-bass emphasis with tight punch</string>
-<string name="audio_adv_dyn_group">Dynamics &amp; Finishing</string>
-<string name="audio_adv_loudnorm">Loudnorm (EBU R128)</string>
-<string name="audio_adv_loudnorm_sub">Normalize integrated loudness</string>
-<string name="audio_adv_target_lufs">Target Loudness</string>
-<string name="audio_adv_limiter">True-Peak Limiter</string>
-<string name="audio_adv_limiter_sub">Prevent clipping on loud peaks</string>
-<string name="audio_adv_fade_in">Fade In</string>
-<string name="audio_adv_fade_out">Fade Out</string>
+    <!-- Audio Advanced -->
+    <string name="audio_adv_eq_group">4-Band Equalizer &amp; Filter</string>
+    <string name="audio_adv_sub_bass">Sub-Bass (60 Hz)</string>
+    <string name="audio_adv_mid_low">Low-Mid (250 Hz)</string>
+    <string name="audio_adv_mid_high">High-Mid (2 kHz)</string>
+    <string name="audio_adv_treble">Treble (8 kHz)</string>
+    <string name="audio_adv_highpass">High-Pass Filter</string>
+    <string name="audio_adv_lowpass">Low-Pass Filter</string>
+    <string name="audio_adv_space_group">Space, Tempo &amp; Club</string>
+    <string name="audio_adv_stereo_width">Stereo Width</string>
+    <string name="audio_adv_speed">Speed / Tempo</string>
+    <string name="audio_adv_reverb">Reverb Room</string>
+    <string name="audio_adv_reverb_sub">Add subtle acoustic ambience</string>
+    <string name="audio_adv_reverb_wet">Reverb Mix</string>
+    <string name="audio_adv_dj_bass">DJ Bass Split</string>
+    <string name="audio_adv_dj_bass_sub">Sub-bass emphasis with tight punch</string>
+    <string name="audio_adv_dyn_group">Dynamics &amp; Finishing</string>
+    <string name="audio_adv_loudnorm">Loudnorm (EBU R128)</string>
+    <string name="audio_adv_loudnorm_sub">Normalize integrated loudness</string>
+    <string name="audio_adv_target_lufs">Target Loudness</string>
+    <string name="audio_adv_limiter">True-Peak Limiter</string>
+    <string name="audio_adv_limiter_sub">Prevent clipping on loud peaks</string>
+    <string name="audio_adv_fade_in">Fade In</string>
+    <string name="audio_adv_fade_out">Fade Out</string>
     <string name="audio_preset_toast_none">No saved audio preset yet</string>
     <string name="audio_preset_toast_loaded">Loaded last audio preset</string>
     <string name="audio_status_manual">Manual</string>

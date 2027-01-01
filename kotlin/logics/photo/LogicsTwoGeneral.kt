@@ -38,13 +38,14 @@ class TwoGeneralState(
     var sourcePresetId by mutableStateOf<String?>("signature"); private set
     var sourcePresetName by mutableStateOf<String?>("Signature"); private set
     var hasImportedSnapshot by mutableStateOf(false); private set
+    var isManualModified by mutableStateOf(false); private set
 
     private var baselineSnapshot: PhotoPresetSnapshot? = null
     internal var lastPresetEffectKey: Pair<Int, Boolean>? = null
 
     val hasPhoto: Boolean get() = twoTopState.pickedPhoto != null
     val controlsEnabled: Boolean get() = !twoTopState.isCompressing
-    val isCustom: Boolean get() = sourcePresetId == "custom" || (baselineSnapshot != null && currentSnapshot() != baselineSnapshot)
+    val isCustom: Boolean get() = isManualModified || sourcePresetId == "custom" || (baselineSnapshot != null && currentSnapshot() != baselineSnapshot)
     val canResetToSource: Boolean get() = isCustom && (sourcePresetId != null || baselineSnapshot != null)
 
     val outputExt: String get() = imageCodec.defaultExt
@@ -70,12 +71,15 @@ class TwoGeneralState(
 
     internal fun syncDirtyState() {
         val base = baselineSnapshot ?: run {
+            isManualModified = true
             activeConfigName = "Custom"
             return
         }
         if (currentSnapshot() == base) {
+            isManualModified = false
             activeConfigName = sourcePresetName ?: "Signature"
         } else {
+            isManualModified = true
             activeConfigName = "Custom"
         }
     }
