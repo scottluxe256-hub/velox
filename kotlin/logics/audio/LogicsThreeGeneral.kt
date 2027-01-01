@@ -28,6 +28,7 @@ class ThreeGeneralState(val topState: ThreeTopState) {
     var customTitle by mutableStateOf(""); private set
 
     var isCustom by mutableStateOf(false); private set
+    var activeConfigName by mutableStateOf("Manual"); private set
     var sourcePresetName by mutableStateOf<String?>(null); private set
     var hasImportedSnapshot by mutableStateOf(false); private set
     var lastPresetEffectKey: Pair<Int, Boolean>? = null
@@ -102,13 +103,22 @@ class ThreeGeneralState(val topState: ThreeTopState) {
     fun onStripMetadataToggle(enabled: Boolean) { stripMetadata = enabled; markModified() }
     fun onTitleChange(title: String) { customTitle = title; markModified() }
 
+    private fun markModified() {
+        if (topState.presetsEnabled) {
+            isCustom = true
+            activeConfigName = "Custom"
+        }
+    }
+
     fun applyPreset(preset: AudioPresetTemplate) {
+        activeConfigName = preset.title
         sourcePresetName = preset.title
         isCustom = false
         hasImportedSnapshot = false
     }
 
     fun onPresetsDisabled() {
+        activeConfigName = "Manual"
         sourcePresetName = null
         isCustom = false
     }

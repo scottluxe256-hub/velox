@@ -520,7 +520,7 @@ fun AeroshiPhotoHomeScreen(
                     generalState.isCustom && srcName != null -> stringResource(R.string.general_modified_from_fmt, srcName)
                     generalState.isCustom -> stringResource(R.string.general_custom_badge)
                     srcName != null -> stringResource(R.string.general_preset_active_fmt, srcName)
-                    else -> generalState.activeConfigName
+                    else -> stringResource(R.string.audio_status_manual)
                 }
                 val canReset = generalState.controlsEnabled && generalState.canResetToSource
                 val labelColor by animateColorAsState(if (generalState.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(140), label = "pStatusTxt")

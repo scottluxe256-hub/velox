@@ -476,6 +476,9 @@
 <string name="audio_adv_limiter_sub">Prevent clipping on loud peaks</string>
 <string name="audio_adv_fade_in">Fade In</string>
 <string name="audio_adv_fade_out">Fade Out</string>
+    <string name="audio_preset_toast_none">No saved audio preset yet</string>
+    <string name="audio_preset_toast_loaded">Loaded last audio preset</string>
+    <string name="audio_status_manual">Manual</string>
 </resources>
 
 
