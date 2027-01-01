@@ -618,7 +618,7 @@ private fun audioPresetIconFor(key: AudioPresetIconKey): ImageVector = when (key
     AudioPresetIconKey.ENHANCED -> Lucide.Sparkles
     AudioPresetIconKey.SLOWED -> Lucide.Clock
     AudioPresetIconKey.FLOW -> Lucide.Waves
-    AudioPresetIconKey.CLEAR -> Lucide.Filter
+    AudioPresetIconKey.CLEAR -> Lucide.SlidersHorizontal
     AudioPresetIconKey.DJ -> Lucide.Disc3
     AudioPresetIconKey.BALANCED -> Lucide.Scale
     AudioPresetIconKey.BASS -> Lucide.Speaker

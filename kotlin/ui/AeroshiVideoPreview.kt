@@ -277,3 +277,163 @@ private fun UnsupportedVideoStage(message: String) {
         )
     }
 }
+
+@Composable
+fun AeroshiAudioPreviewDialog(
+    result: PreviewResult,
+    isFromDraft: Boolean = false,
+    onClearInput: () -> Unit = {},
+    onDraftSaved: () -> Unit = {},
+    onShareDraft: () -> Unit = {},
+    enableAudioBooster: Boolean = true,
+    onClose: () -> Unit,
+) {
+    val state = rememberVideoPreviewState(result, isFromDraft, onClearInput, onDraftSaved, onShareDraft, enableAudioBooster, onClose)
+    Dialog(
+        onDismissRequest = state::onCloseClick,
+        DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        BackHandler(onBack = state::onCloseClick)
+        val res = state.result
+        val codecText = state.displayCodecLabel
+        val sizeLine = remember(res.sourceSizeBytes, res.outputSizeBytes) {
+            when {
+                res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L ->
+                    "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)}"
+                res.outputSizeBytes > 0L -> formatFileSize(res.outputSizeBytes)
+                else -> ""
+            }
+        }
+        val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
+        val secondLabel = stringResource(when { state.isFromDraft -> R.string.draft_share; state.isDrafting -> R.string.preview_drafting; state.isDrafted -> R.string.preview_drafted; else -> R.string.preview_draft })
+        val secondIcon = when { state.isFromDraft -> Lucide.Share2; state.isDrafted -> Lucide.Check; else -> Lucide.History }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.58f))
+                .clickable(remember { MutableInteractionSource() }, null, onClick = state::onCloseClick)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AeroshiGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(remember { MutableInteractionSource() }, null) {},
+                cornerRadius = 22.dp,
+                fillBrush = AeroshiGradients.GlassCardStrong,
+                topRimAlpha = 0.22f,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // Header: Preview + ukuran before→after + codec + tombol X
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = stringResource(R.string.preview_title),
+                                color = AeroshiColors.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            if (sizeLine.isNotBlank()) {
+                                Text(
+                                    text = sizeLine,
+                                    color = AeroshiColors.TextMuted,
+                                    style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ).tabular(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (codecText.isNotBlank()) {
+                                Text(
+                                    text = codecText,
+                                    color = AeroshiColors.TextMuted.copy(0.75f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(0.06f))
+                                .border(1.dp, AeroshiColors.SlateBorder.copy(0.6f), CircleShape)
+                                .clickable(!state.isSaving && !state.isDrafting, role = Role.Button, onClick = state::onCloseClick),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Lucide.X, stringResource(R.string.preview_close), tint = AeroshiColors.TextMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.4f))
+
+                    // Player: Tombol Pause/Resume kiri + slider durasi
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(0.08f))
+                                .border(1.dp, AeroshiColors.SlateBorder.copy(0.7f), CircleShape)
+                                .clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClick = state::togglePlayPause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Lucide.Pause else Lucide.Play,
+                                contentDescription = stringResource(if (state.isPlaying) R.string.preview_cd_pause else R.string.preview_cd_play),
+                                tint = AeroshiColors.TextActiveTab,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            AeroshiScrubberBar(state.progressFraction, state::onSeekChange, state::onSeekFinished)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(formatDurationMs(state.displayPositionMs), color = AeroshiColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                Text(formatDurationMs(state.durationMs), color = AeroshiColors.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+
+                    // Tombol aksi: Simpan & Draft (atau Simpan & Bagikan dari Draft)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AeroshiGlassButton(
+                            label = stringResource(when { state.isSaving -> R.string.preview_saving; state.isSaved -> R.string.preview_saved; else -> R.string.preview_save }),
+                            icon = if (state.isSaved) Lucide.Check else Lucide.Download,
+                            onClick = state::onSaveClick,
+                            modifier = Modifier.weight(1f),
+                            loading = state.isSaving,
+                            enabled = !state.isSaving && !state.isSaved && !state.isDrafting,
+                            activeTint = if (state.isSaved) AeroshiColors.Success else null,
+                            height = 44.dp,
+                        )
+                        AeroshiGlassButton(
+                            label = secondLabel,
+                            icon = secondIcon,
+                            onClick = state::onDraftClick,
+                            modifier = Modifier.weight(1f),
+                            loading = !state.isFromDraft && state.isDrafting,
+                            enabled = secondEnabled,
+                            activeTint = if (!state.isFromDraft && state.isDrafted) AeroshiColors.Success else null,
+                            height = 44.dp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

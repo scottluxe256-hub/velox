@@ -224,6 +224,12 @@ object AeroshiDraftStore {
         sourceSizeBytes = result.sourceSizeBytes, outputSizeBytes = result.outputSizeBytes, durationMs = 0L,
     )
 
+    fun saveAudioDraft(context: Context, result: PreviewResult): Result<DraftItem> = saveDraft(
+        context = context, sourceFile = result.tempFile, type = DraftMediaType.AUDIO,
+        displayName = result.tempFile.name, mimeType = result.mimeType, codecLabel = result.codecLabel,
+        sourceSizeBytes = result.sourceSizeBytes, outputSizeBytes = result.outputSizeBytes, durationMs = result.durationMs,
+    )
+
     fun saveDraft(
         context: Context, sourceFile: File, type: DraftMediaType, displayName: String,
         mimeType: String, codecLabel: String, sourceSizeBytes: Long, outputSizeBytes: Long, durationMs: Long,
@@ -416,6 +422,7 @@ class DraftTabState(
     var pendingDelete by mutableStateOf<DraftItem?>(null); private set
     var previewVideoDraft by mutableStateOf<DraftItem?>(null); private set
     var previewPhotoDraft by mutableStateOf<DraftItem?>(null); private set
+    var previewAudioDraft by mutableStateOf<DraftItem?>(null); private set
 
     fun filteredDrafts(type: DraftMediaType): List<DraftItem> = allDrafts.filter { it.type == type }
 
@@ -434,14 +441,13 @@ class DraftTabState(
         when (item.type) {
             DraftMediaType.VIDEO -> previewVideoDraft = item
             DraftMediaType.PHOTO -> previewPhotoDraft = item
-            DraftMediaType.AUDIO -> AeroshiDraftStore.openExternalAudioPreview(context, item).onFailure {
-                Toast.makeText(context, context.getString(R.string.draft_toast_no_player), Toast.LENGTH_SHORT).show()
-            }
+            DraftMediaType.AUDIO -> previewAudioDraft = item
         }
     }
 
     fun dismissVideoPreview() { previewVideoDraft = null }
     fun dismissPhotoPreview() { previewPhotoDraft = null }
+    fun dismissAudioPreview() { previewAudioDraft = null }
 
     fun onSaveClick(item: DraftItem) {
         if (savingDraftId != null) return

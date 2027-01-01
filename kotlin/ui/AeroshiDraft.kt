@@ -87,7 +87,8 @@ fun AeroshiDraftScreen(isCompressing: Boolean = false, state: DraftTabState, hor
 
     state.pendingDelete?.let { AeroshiConfirmDialog(stringResource(R.string.draft_delete_title), stringResource(R.string.draft_delete_message), stringResource(R.string.draft_delete_confirm), stringResource(R.string.draft_delete_cancel), state::onConfirmDelete, state::onCancelDelete, it.fileName) }
     state.previewVideoDraft?.let { d -> AeroshiVideoPreviewDialog(remember(d.id) { d.toPreviewResult(ctx) }, isFromDraft = true, enableAudioBooster = remember(d.id) { !isCompressing }, onShareDraft = { state.onShareClick(d) }, onClose = state::dismissVideoPreview) }
-        state.previewPhotoDraft?.let { d ->
+    state.previewAudioDraft?.let { d -> AeroshiAudioPreviewDialog(remember(d.id) { d.toPreviewResult(ctx) }, isFromDraft = true, enableAudioBooster = remember(d.id) { !isCompressing }, onShareDraft = { state.onShareClick(d) }, onClose = state::dismissAudioPreview) }
+    state.previewPhotoDraft?.let { d ->
         DraftPhotoPreviewDialog(
             item = d,
             isSaving = state.savingDraftId == d.id,
@@ -119,7 +120,7 @@ private fun DraftItemCard(item: DraftItem, isSaving: Boolean, isSaved: Boolean, 
         value = withContext(Dispatchers.IO) { AeroshiDraftStore.resolveFullCodecLabel(ctx, item) }
     }
     val typeLabel = stringResource(when (item.type) { DraftMediaType.VIDEO -> R.string.draft_type_video; DraftMediaType.PHOTO -> R.string.draft_type_photo; DraftMediaType.AUDIO -> R.string.draft_type_audio })
-    val previewIcon = when (item.type) { DraftMediaType.PHOTO -> Lucide.Eye; DraftMediaType.VIDEO -> Lucide.Play; DraftMediaType.AUDIO -> Lucide.Music }
+    val previewIcon = when (item.type) { DraftMediaType.PHOTO -> Lucide.Eye; DraftMediaType.VIDEO -> Lucide.Play; DraftMediaType.AUDIO -> Lucide.Headphones }
     val fallbackIcon = when (item.type) { DraftMediaType.VIDEO -> Lucide.Video; DraftMediaType.PHOTO -> Lucide.Image; DraftMediaType.AUDIO -> Lucide.Music }
     val expiry = remember(item.expiresAtMs) { AeroshiDraftStore.formatExpiry(ctx, item.expiresAtMs) }
     val sizeSummary = remember(item.sourceSizeBytes, item.outputSizeBytes) {

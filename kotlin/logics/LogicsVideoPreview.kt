@@ -179,7 +179,7 @@ class VideoPreviewState(
                     sourceFile = snapResult.tempFile,
                     displayName = snapResult.tempFile.name,
                     mimeType = snapResult.mimeType,
-                    folder = AeroshiMediaFolder.VIDEO,
+                    folder = if (snapResult.isAudio) AeroshiMediaFolder.AUDIO else AeroshiMediaFolder.VIDEO,
                 )
             }
             isSaving = false
@@ -207,7 +207,10 @@ class VideoPreviewState(
         val appContext = context.applicationContext
         val snapResult = result
         scope.launch {
-            val saved = withContext(Dispatchers.IO) { AeroshiDraftStore.saveVideoDraft(appContext, snapResult) }
+            val saved = withContext(Dispatchers.IO) {
+                if (snapResult.isAudio) AeroshiDraftStore.saveAudioDraft(appContext, snapResult)
+                else AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
+            }
             isDrafting = false
             saved.onSuccess {
                 isDrafted = true
@@ -245,7 +248,8 @@ class VideoPreviewState(
         val appContext = context.applicationContext
         val snapResult = result
         CoroutineScope(NonCancellable + Dispatchers.IO).launch {
-            val saved = AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
+            val saved = if (snapResult.isAudio) AeroshiDraftStore.saveAudioDraft(appContext, snapResult)
+            else AeroshiDraftStore.saveVideoDraft(appContext, snapResult)
             if (saved.isSuccess) try { if (snapResult.tempFile.exists()) snapResult.tempFile.delete() } catch (_: Throwable) { }
             withContext(Dispatchers.Main) {
                 isDrafting = false
