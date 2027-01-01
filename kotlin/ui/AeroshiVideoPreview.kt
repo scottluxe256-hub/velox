@@ -290,93 +290,66 @@ fun AeroshiAudioPreviewDialog(
 ) {
     val state = rememberVideoPreviewState(result, isFromDraft, onClearInput, onDraftSaved, onShareDraft, enableAudioBooster, onClose)
     Dialog(
-        onDismissRequest = state::onCloseClick,
-        DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        onDismissRequest = { /* Dikunci: hanya bisa tutup lewat tombol X */ },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+        ),
     ) {
-        BackHandler(onBack = state::onCloseClick)
-        val res = state.result
-        val codecText = state.displayCodecLabel
-        val sizeLine = remember(res.sourceSizeBytes, res.outputSizeBytes) {
-            when {
-                res.sourceSizeBytes > 0L && res.outputSizeBytes > 0L ->
-                    "${formatFileSize(res.sourceSizeBytes)} → ${formatFileSize(res.outputSizeBytes)}"
-                res.outputSizeBytes > 0L -> formatFileSize(res.outputSizeBytes)
-                else -> ""
-            }
-        }
-        val secondEnabled = if (state.isFromDraft) !state.isSaving else (!state.isSaving && !state.isDrafting && !state.isDrafted && !state.isSaved)
-        val secondLabel = stringResource(when { state.isFromDraft -> R.string.draft_share; state.isDrafting -> R.string.preview_drafting; state.isDrafted -> R.string.preview_drafted; else -> R.string.preview_draft })
-        val secondIcon = when { state.isFromDraft -> Lucide.Share2; state.isDrafted -> Lucide.Check; else -> Lucide.History }
-
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.58f))
-                .clickable(remember { MutableInteractionSource() }, null, onClick = state::onCloseClick)
-                .padding(horizontal = 20.dp),
+                .background(Color.Black.copy(alpha = 0.72f)), // Background belakang lebih gelap
             contentAlignment = Alignment.Center,
         ) {
-            AeroshiGlassCard(
-                modifier = Modifier
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .clickable(remember { MutableInteractionSource() }, null) {},
-                cornerRadius = 22.dp,
-                fillBrush = AeroshiGradients.GlassCardStrong,
-                topRimAlpha = 0.22f,
-                contentPadding = PaddingValues(18.dp),
+                    .padding(horizontal = 20.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(AeroshiColors.PreviewBar.copy(alpha = 0.96f)) // Opacity card dinaikkan biar solid
+                    .border(1.dp, AeroshiColors.SlateBorder.copy(0.65f), RoundedCornerShape(18.dp)),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // Header: Preview + ukuran before→after + codec + tombol X
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = stringResource(R.string.preview_title),
-                                color = AeroshiColors.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                            if (sizeLine.isNotBlank()) {
-                                Text(
-                                    text = sizeLine,
-                                    color = AeroshiColors.TextMuted,
-                                    style = androidx.compose.material3.LocalTextStyle.current.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ).tabular(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (codecText.isNotBlank()) {
-                                Text(
-                                    text = codecText,
-                                    color = AeroshiColors.TextMuted.copy(0.75f),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(0.06f))
-                                .border(1.dp, AeroshiColors.SlateBorder.copy(0.6f), CircleShape)
-                                .clickable(!state.isSaving && !state.isDrafting, role = Role.Button, onClick = state::onCloseClick),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Lucide.X, stringResource(R.string.preview_close), tint = AeroshiColors.TextMuted, modifier = Modifier.size(16.dp))
-                        }
-                    }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.preview_title),
+                        color = AeroshiColors.TextActiveTab,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+                    Text(
+                        meta, // contoh: "2.4 MB → 1.1 MB · EAC3"
+                        color = AeroshiColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 72.dp),
+                    )
+                    Icon(
+                        imageVector = Lucide.X,
+                        contentDescription = stringResource(R.string.preview_close),
+                        tint = AeroshiColors.TextPrimary,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = handleClose)
+                            .padding(4.dp),
+                    )
+                }
 
-                    AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.4f))
+                AeroshiDivider(color = AeroshiColors.SlateBorder.copy(0.45f))
 
                     // Player: Tombol Pause/Resume kiri + slider durasi
                     Row(

@@ -889,12 +889,25 @@ fun AeroshiAudioHomeScreen(
 
     val buildAudioSnapshotJson: () -> String = {
         val (cfg, ext) = generalState.buildExportSnapshot()
-        AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        val baseJson = AeroshiMediaHelper.exportPresetJson(cfg, outputExt = ext, sourcePreset = cfg.sourcePreset)
+        runCatching {
+            JSONObject(baseJson).apply {
+                put("audio_advanced", JSONObject(advancedState.exportJson()))
+            }.toString(2)
+        }.getOrDefault(baseJson)
     }
 
     val applyAudioSnapshotJson: (String) -> String? = { raw ->
+        val root = runCatching { JSONObject(raw.trim()) }.getOrNull()
         val cfg = AeroshiMediaHelper.importPresetJson(raw).getOrThrow()
-        generalState.applyFullSnapshot(cfg)
+        val warn = generalState.applyFullSnapshot(cfg)
+        val advObj = root?.optJSONObject("audio_advanced")
+        if (advObj != null) {
+            advancedState.importJson(advObj.toString())
+        } else if (threeTopState.presetsEnabled) {
+            advancedState.applyPresetDefaults(threeTopState.activePreset.profile)
+        }
+        warn
     }
 
     val audioExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -1044,9 +1057,43 @@ fun AeroshiAudioHomeScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = hPad)
+                    .heightIn(min = 28.dp)
+                    .aeroshiEnter(delayMs = 80, offsetY = 8.dp, durationMs = 260),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val srcName = generalState.sourcePresetName
+                val label = when {
+                    generalState.isCustom && srcName != null -> stringResource(R.string.general_modified_from_fmt, srcName)
+                    generalState.isCustom -> stringResource(R.string.general_custom_badge)
+                    srcName != null -> stringResource(R.string.general_preset_active_fmt, srcName)
+                    else -> generalState.activeConfigName
+                }
+                val canReset = generalState.controlsEnabled && generalState.canResetToSource
+                val labelColor by animateColorAsState(if (generalState.isCustom) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted, tween(140), label = "aStatusTxt")
+                val resetTxt by animateColorAsState(if (canReset) AeroshiColors.TextActiveTab else AeroshiColors.TextMuted.copy(0.40f), tween(140), label = "aResetTxt")
+                val resetBdr by animateColorAsState(if (canReset) AeroshiColors.SlateBorderStrong else AeroshiColors.SlateBorder.copy(0.40f), tween(140), label = "aResetBdr")
+                Text(label, color = labelColor, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                Text(
+                    stringResource(R.string.general_reset_preset), color = resetTxt, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).border(1.dp, resetBdr, RoundedCornerShape(8.dp))
+                        .clickable(enabled = canReset, interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = {
+                            generalState.resetToSourcePreset()
+                            if (threeTopState.presetsEnabled) {
+                                advancedState.applyPresetDefaults(threeTopState.activePreset.profile)
+                            }
+                        })
+                        .padding(9.dp, 4.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             key(activeTab) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = hPad).aeroshiEnter(offsetY = 10.dp, durationMs = 260)) {
+                Box(Modifier.fillMaxWidth().aeroshiEnter(offsetY = 10.dp, durationMs = 260)) {
                     when (activeTab) {
                         AudioConfigTab.GENERAL -> AeroshiThreeGeneralSection(generalState, hPad)
                         AudioConfigTab.ADVANCED -> AeroshiThreeAdvancedSection(advancedState, hPad)
