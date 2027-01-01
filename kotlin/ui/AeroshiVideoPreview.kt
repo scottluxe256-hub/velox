@@ -412,24 +412,24 @@ fun AeroshiAudioPreviewDialog(
                     // Tombol aksi: Simpan & Draft (atau Simpan & Bagikan dari Draft)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AeroshiGlassButton(
-                            label = stringResource(when { state.isSaving -> R.string.preview_saving; state.isSaved -> R.string.preview_saved; else -> R.string.preview_save }),
-                            icon = if (state.isSaved) Lucide.Check else Lucide.Download,
-                            onClick = state::onSaveClick,
-                            modifier = Modifier.weight(1f),
-                            loading = state.isSaving,
-                            enabled = !state.isSaving && !state.isSaved && !state.isDrafting,
-                            activeTint = if (state.isSaved) AeroshiColors.Success else null,
-                            height = 44.dp,
+                            stringResource(when { state.isSaving -> R.string.preview_saving; state.isSaved -> R.string.preview_saved; else -> R.string.preview_save }),
+                            if (state.isSaved) Lucide.Check else Lucide.Download,
+                            state::onSaveClick,
+                            Modifier.weight(1f),
+                            state.isSaving,
+                            !state.isSaving && !state.isSaved && !state.isDrafting,
+                            if (state.isSaved) AeroshiColors.Success else null,
+                            44.dp,
                         )
                         AeroshiGlassButton(
-                            label = secondLabel,
-                            icon = secondIcon,
-                            onClick = state::onDraftClick,
-                            modifier = Modifier.weight(1f),
-                            loading = !state.isFromDraft && state.isDrafting,
-                            enabled = secondEnabled,
-                            activeTint = if (!state.isFromDraft && state.isDrafted) AeroshiColors.Success else null,
-                            height = 44.dp,
+                            secondLabel,
+                            secondIcon,
+                            state::onDraftClick,
+                            Modifier.weight(1f),
+                            !state.isFromDraft && state.isDrafting,
+                            secondEnabled,
+                            if (!state.isFromDraft && state.isDrafted) AeroshiColors.Success else null,
+                            44.dp,
                         )
                     }
                 }
