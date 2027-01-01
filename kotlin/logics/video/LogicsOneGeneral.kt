@@ -358,7 +358,7 @@ fun rememberAudioTrackState(): AudioTrackState {
             } else {
                 Toast.makeText(ctx, ctx.getString(R.string.picker_perm_denied), Toast.LENGTH_SHORT).show()
                 browseMode = mode
-                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("audio/*"))
+                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("*/*"))
             }
         }
     }
@@ -383,7 +383,7 @@ fun rememberAudioTrackState(): AudioTrackState {
             },
             onBrowseFiles = {
                 browseMode = mode
-                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("audio/*"))
+                fallbackPicker.launch(if (mode == MediaPickerMode.VIDEO) arrayOf("video/*") else arrayOf("*/*"))
             },
             onDismiss = { state.dismissMediaPickerSheet() },
         )

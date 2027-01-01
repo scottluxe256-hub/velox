@@ -364,7 +364,7 @@ fun rememberThreeTopState(): ThreeTopState {
         if (results.values.all { it }) state.openPickerSheet(MediaPickerMode.AUDIO)
         else {
             Toast.makeText(ctx, ctx.getString(R.string.picker_perm_denied), Toast.LENGTH_SHORT).show()
-            audioFallback.launch(arrayOf("audio/*"))
+            audioFallback.launch(arrayOf("*/*"))
         }
     }
 
@@ -399,7 +399,7 @@ fun rememberThreeTopState(): ThreeTopState {
             },
             onBrowseFiles = {
                 if (mode == MediaPickerMode.VIDEO) videoFallback.launch(arrayOf("video/*"))
-                else audioFallback.launch(arrayOf("audio/*"))
+                else audioFallback.launch(arrayOf("*/*"))
             },
             onDismiss = { state.dismissPickerSheet() },
         )
