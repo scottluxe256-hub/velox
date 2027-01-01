@@ -43,7 +43,8 @@ fun AeroshiGlassSlider(
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableFloatStateOf(rawFrac) }
-    val settledFrac = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settledFrac = remember { Animatable(rawFrac) }
     var didIntro by remember { mutableStateOf(false) }
 
     val latestOnChange by rememberUpdatedState(onValueChange)
@@ -58,14 +59,7 @@ fun AeroshiGlassSlider(
                 settledFrac.snapTo(0f)
                 settledFrac.animateTo(rawFrac, tween(AeroshiMotion.SLIDER_INTRO_MS, easing = AeroshiMotion.Easing))
             } else {
-                // Sinkron halus tanpa loncatan kaku setelah jari dilepas
-                settledFrac.animateTo(
-                    targetValue = rawFrac,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                )
+                settledFrac.snapTo(rawFrac)
             }
         }
     }
@@ -127,6 +121,8 @@ fun AeroshiGlassSlider(
                             }
                         } finally {
                             if (isDragging) {
+                                val finalFrac = dragFrac
+                                scope.launch { settledFrac.snapTo(finalFrac) }
                                 isDragging = false
                                 if (last != latestCurrent) {
                                     latestOnChange(last)
